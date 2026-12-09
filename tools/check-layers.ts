@@ -17,10 +17,6 @@ export interface Dependency {
 
 const ROOT = join(import.meta.dir.replaceAll('\\', '/'), '..')
 
-/** Today's upward dependencies, as `<from> -> <to>`. The check fails when one is added or when one listed here is gone, so the list only shrinks. */
-export const ALLOWED_UPWARD: readonly string[] = [
-]
-
 const PATTERNS: ReadonlyArray<[RegExp, Dependency['kind']]> = [
   [/\b(?:from|import)\s*['"]([^'"\n]+)['"]/g, 'import'],
   [/\bimport\(\s*['"]([^'"\n]+)['"]\s*\)/g, 'dynamic-import'],
@@ -65,25 +61,18 @@ export function upward(deps: readonly Dependency[]): Dependency[] {
   })
 }
 
-const pair = (dep: Dependency): string => `${dep.from} -> ${dep.to}`
-
-export function check(deps: readonly Dependency[], allowed: readonly string[]): { fresh: Dependency[]; stale: string[] } {
-  const up = upward(deps)
-  const seen = new Set(up.map(pair))
-  return {
-    fresh: up.filter((dep) => !allowed.includes(pair(dep))),
-    stale: allowed.filter((entry) => !seen.has(entry)),
-  }
+/** The upward dependencies in the given files' text, each a failure of the check. */
+export function check(files: ReadonlyArray<{ path: string; text: string }>): Dependency[] {
+  return upward(files.flatMap(({ path, text }) => dependenciesOf(path, text)))
 }
 
-export function repoDependencies(root = ROOT): Dependency[] {
+export function repoFiles(root = ROOT): Array<{ path: string; text: string }> {
   const files = Bun.spawnSync(['git', 'ls-files', 'src'], { cwd: root }).stdout.toString().trim().split('\n').filter((file) => /\.tsx?$/.test(file))
-  return files.flatMap((file) => dependenciesOf(file, readFileSync(join(root, file), 'utf8')))
+  return files.map((path) => ({ path, text: readFileSync(join(root, path), 'utf8') }))
 }
 
 if (import.meta.main) {
-  const { fresh, stale } = check(repoDependencies(), ALLOWED_UPWARD)
-  for (const dep of fresh) console.log(`${dep.from}:${dep.line} imports ${dep.to} (${group(dep.from)} -> ${group(dep.to)})`)
-  for (const entry of stale) console.log(`stale exception: ${entry}`)
-  process.exit(fresh.length + stale.length === 0 ? 0 : 1)
+  const found = check(repoFiles())
+  for (const dep of found) console.log(`${dep.from}:${dep.line} imports ${dep.to} (${group(dep.from)} -> ${group(dep.to)})`)
+  process.exit(found.length === 0 ? 0 : 1)
 }

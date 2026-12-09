@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ALLOWED_UPWARD, check, dependenciesOf, repoDependencies, upward } from './check-layers'
+import { check, dependenciesOf, repoFiles, upward } from './check-layers'
 
 describe('check-layers', () => {
   test('a static import into a higher group is upward; one into the same or a lower group is not', () => {
@@ -52,16 +53,15 @@ describe('check-layers', () => {
     expect(deps).toEqual([{ from: 'src/resources/a.ts', to: 'src/controllers/b.ts', line: 1, kind: 'import' }])
   })
 
-  test('check reports an upward dependency the list does not hold, and an entry that no longer occurs', () => {
-    const deps = dependenciesOf('src/resources/a.ts', "import { b } from '../controllers/b'")
-    expect(check(deps, ['src/resources/a.ts -> src/controllers/b.ts'])).toEqual({ fresh: [], stale: [] })
-    expect(check(deps, []).fresh).toHaveLength(1)
-    expect(check([], ['src/resources/a.ts -> src/controllers/b.ts']).stale).toEqual(['src/resources/a.ts -> src/controllers/b.ts'])
+  test('the repo has no upward dependency', () => {
+    expect(check(repoFiles())).toEqual([])
   })
 
-  test('the repo has no upward dependency outside ALLOWED_UPWARD, and every entry still occurs', () => {
-    const result = check(repoDependencies(), ALLOWED_UPWARD)
-    expect(result.fresh).toEqual([])
-    expect(result.stale).toEqual([])
+  test('a new upward import fails the check', () => {
+    const path = 'src/resources/observer/once.ts'
+    const text = readFileSync(join(import.meta.dir, '..', path), 'utf8')
+    expect(check([{ path, text }])).toEqual([])
+    const found = check([{ path, text: `import '../../controllers/x'\n${text}` }])
+    expect(found).toEqual([{ from: path, to: 'src/controllers/x.ts', line: 1, kind: 'import' }])
   })
 })
