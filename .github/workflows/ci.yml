@@ -125,6 +125,11 @@ jobs:
         timeout-minutes: 5
         run: bun run typecheck
 
+      # No file under src/ imports from a higher group (tools/check-layers.ts).
+      - name: Check the layers
+        timeout-minutes: 2
+        run: bun tools/check-layers.ts
+
   # A change that reaches users carries a changeset, which becomes its changelog
   # line and its version bump. tools/changesets.ts says which paths count.
   changeset:
