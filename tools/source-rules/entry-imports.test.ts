@@ -7,7 +7,7 @@ import { describe, expect, test } from 'bun:test'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 
-const ROOT = resolve(import.meta.dir, '..', '..', '..', '..')
+const ROOT = resolve(import.meta.dir, '..', '..')
 const ENTRY = join(ROOT, 'src', 'controllers', 'cli', 'kinfold.ts')
 const SCANNED = ['src', 'tools']
 

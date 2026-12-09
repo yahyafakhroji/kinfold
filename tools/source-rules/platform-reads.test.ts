@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 
-const SRC = join(import.meta.dir, '..', '..', '..')
+const SRC = join(import.meta.dir, '..', '..', 'src')
 const ROOT = join(SRC, '..')
 const OWNER = 'src/system/platform/platform.ts'
 const READS = [/process\.platform/, /\bplatform\s*[!=]==\s*'(darwin|linux|win32)'/]

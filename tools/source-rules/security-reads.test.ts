@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { posixOnly } from '../../../../test/platform-guards'
+import { posixOnly } from '../../test/platform-guards'
 
-const SRC = join(import.meta.dir, '..', '..', '..')
+const SRC = join(import.meta.dir, '..', '..', 'src')
 const KEYCHAIN_MODULE = 'resources/secrets/stores/keychain.ts'
 const MARKERS = ['/usr/bin/security', 'find-generic-password', 'add-generic-password'] as const
 

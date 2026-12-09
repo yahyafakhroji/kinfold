@@ -9,7 +9,7 @@ import { expect, test } from 'bun:test'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 
-const SRC = resolve(import.meta.dir, '..', '..', '..')
+const SRC = resolve(import.meta.dir, '..', '..', 'src')
 
 /** The installer's folders under src. */
 const INSTALLER = ['controllers/install/', 'resources/install-plan/']
