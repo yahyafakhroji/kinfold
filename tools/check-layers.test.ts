@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { check, dependenciesOf, repoFiles, upward } from './check-layers'
+import { check, dependenciesOf, misplacedTests, repoFiles, trackedFiles, upward } from './check-layers'
 
 describe('check-layers', () => {
   test('a static import into a higher group is upward; one into the same or a lower group is not', () => {
@@ -53,8 +53,27 @@ describe('check-layers', () => {
     expect(deps).toEqual([{ from: 'src/resources/a.ts', to: 'src/controllers/b.ts', line: 1, kind: 'import' }])
   })
 
+  test('a string path to a tracked src file counts in a test', () => {
+    const deps = dependenciesOf('src/resources/tests/a.test.ts', "const p = 'src/controllers/b.ts'", new Set(['src/controllers/b.ts']))
+    expect(upward(deps)).toEqual([{ from: 'src/resources/tests/a.test.ts', to: 'src/controllers/b.ts', line: 1, kind: 'path' }])
+    const helper = dependenciesOf('src/resources/x/test-support.ts', 'const p = `src/controllers/b.ts`', new Set(['src/controllers/b.ts']))
+    expect(upward(helper).map((dep) => dep.kind)).toEqual(['path'])
+  })
+
+  test('a string path in source code or to an untracked file does not count', () => {
+    const text = "const p = 'src/controllers/b.ts'"
+    expect(dependenciesOf('src/resources/a.ts', text, new Set(['src/controllers/b.ts']))).toEqual([])
+    expect(dependenciesOf('src/resources/tests/a.test.ts', text, new Set())).toEqual([])
+    expect(dependenciesOf('src/resources/tests/a.test.ts', 'const p = `src/controllers/${name}.ts`', new Set(['src/controllers/b.ts']))).toEqual([])
+  })
+
+  test('every src test lives in a tests folder', () => {
+    expect(misplacedTests(['src/controllers/tests/a.test.ts', 'src/ui/tests/x/p.dom.tsx', 'src/controllers/b.test.ts', 'src/c.test.ts'])).toEqual(['src/controllers/b.test.ts', 'src/c.test.ts'])
+    expect(misplacedTests([...trackedFiles()])).toEqual([])
+  })
+
   test('the repo has no upward dependency', () => {
-    expect(check(repoFiles())).toEqual([])
+    expect(check(repoFiles(), trackedFiles())).toEqual([])
   })
 
   test('a new upward import fails the check', () => {

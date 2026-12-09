@@ -1,7 +1,10 @@
 // The import rule for src/: a group may import from itself and from groups
 // below it, never from a group above. Static and dynamic imports, re-exports
 // and new URL('<file>', import.meta.url) paths all count, type-only imports
-// included. CI runs this in the types job.
+// included. In tests and test helpers a string that names a tracked file
+// under src/ counts too, since tools/affected-tests.ts selects tests by group.
+// Every test under src/ sits in its group's tests/ folder. CI runs this in
+// the types job.
 
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, normalize } from 'node:path/posix'
@@ -12,7 +15,7 @@ export interface Dependency {
   from: string
   to: string
   line: number
-  kind: 'import' | 'dynamic-import' | 'url'
+  kind: 'import' | 'dynamic-import' | 'url' | 'path'
 }
 
 const ROOT = join(import.meta.dir.replaceAll('\\', '/'), '..')
@@ -32,16 +35,28 @@ const resolve = (from: string, specifier: string): string => {
   return `${base}.ts`
 }
 
-export function dependenciesOf(file: string, text: string): Dependency[] {
+const SRC_PATH = /(['"`])(src\/[^'"`\n]*)\1/g
+
+const isTestCode = (path: string): boolean => path.includes('/tests/') || path.endsWith('test-support.ts')
+
+export function dependenciesOf(file: string, text: string, tracked: ReadonlySet<string> = new Set()): Dependency[] {
   const from = file.replaceAll('\\', '/')
   const found: Array<Dependency & { at: number }> = []
+  const lineAt = (at: number): number => text.slice(0, at).split('\n').length
   for (const [pattern, kind] of PATTERNS) {
     for (const match of text.matchAll(pattern)) {
       const specifier = match[1]!
       if (!specifier.startsWith('.')) continue
       const at = match.index! + match[0].indexOf(specifier)
-      const line = text.slice(0, at).split('\n').length
-      found.push({ from, to: resolve(from, specifier), line, kind, at })
+      found.push({ from, to: resolve(from, specifier), line: lineAt(at), kind, at })
+    }
+  }
+  if (isTestCode(from)) {
+    for (const match of text.matchAll(SRC_PATH)) {
+      const path = match[2]!
+      if (path.includes('${') || !tracked.has(path)) continue
+      const at = match.index! + 1
+      found.push({ from, to: path, line: lineAt(at), kind: 'path', at })
     }
   }
   return found.sort((a, b) => a.at - b.at).map(({ at: _at, ...dep }) => dep)
@@ -62,17 +77,32 @@ export function upward(deps: readonly Dependency[]): Dependency[] {
 }
 
 /** The upward dependencies in the given files' text, each a failure of the check. */
-export function check(files: ReadonlyArray<{ path: string; text: string }>): Dependency[] {
-  return upward(files.flatMap(({ path, text }) => dependenciesOf(path, text)))
+export function check(files: ReadonlyArray<{ path: string; text: string }>, tracked: ReadonlySet<string> = new Set()): Dependency[] {
+  return upward(files.flatMap(({ path, text }) => dependenciesOf(path, text, tracked)))
+}
+
+/** The src/ test files that sit outside their group's tests/ folder, which the test selection would never run. */
+export function misplacedTests(paths: readonly string[]): string[] {
+  const inTests = new RegExp(`^src/(${GROUPS.join('|')})/tests/`)
+  return paths.filter((path) => path.startsWith('src/') && /\.(test\.tsx?|dom\.tsx)$/.test(path) && !inTests.test(path))
+}
+
+export function trackedFiles(root = ROOT): Set<string> {
+  const listed = Bun.spawnSync(['git', 'ls-files', 'src'], { cwd: root })
+  if (listed.exitCode !== 0) throw new Error(`git ls-files src failed: ${listed.stderr.toString().trim()}`)
+  return new Set(listed.stdout.toString().trim().split('\n').filter((file) => file !== ''))
 }
 
 export function repoFiles(root = ROOT): Array<{ path: string; text: string }> {
-  const files = Bun.spawnSync(['git', 'ls-files', 'src'], { cwd: root }).stdout.toString().trim().split('\n').filter((file) => /\.tsx?$/.test(file))
+  const files = [...trackedFiles(root)].filter((file) => /\.tsx?$/.test(file))
   return files.map((path) => ({ path, text: readFileSync(join(root, path), 'utf8') }))
 }
 
 if (import.meta.main) {
-  const found = check(repoFiles())
-  for (const dep of found) console.log(`${dep.from}:${dep.line} imports ${dep.to} (${group(dep.from)} -> ${group(dep.to)})`)
-  process.exit(found.length === 0 ? 0 : 1)
+  const tracked = trackedFiles()
+  const found = check(repoFiles(), tracked)
+  for (const dep of found) console.log(`${dep.from}:${dep.line} ${dep.kind === 'path' ? 'names' : 'imports'} ${dep.to} (${group(dep.from)} -> ${group(dep.to)})`)
+  const misplaced = misplacedTests([...tracked])
+  for (const path of misplaced) console.log(`${path} is a test outside its group's tests/ folder`)
+  process.exit(found.length === 0 && misplaced.length === 0 ? 0 : 1)
 }
