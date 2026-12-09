@@ -12,7 +12,7 @@ import type { InstallEnv } from './env'
 import { entryCommand, entryIdentity } from './entry'
 import { plannedBackup, readJsonObject, serializeJson } from './files'
 import { LEGACY_MCP_SERVER_NAME } from '../../system/names'
-import { MCP_HOST_ENV } from '../../controllers/mcp/read-reporter'
+import { MCP_HOST_ENV } from '../reads/read-reporter'
 import { MCP_SERVER_NAME, type McpEntryState, type McpTarget, claudeMcpEntry, hasOurMcpEntryNamed, openCodeMcpEntry, inspectMcpEntry, mergeMcpEntry, removeMcpEntry, removeMcpEntryNamed } from './mcp-config'
 import type { Action } from './action'
 

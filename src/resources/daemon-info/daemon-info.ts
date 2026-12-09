@@ -11,7 +11,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { currentPlatform } from '../../system/platform/platform'
-import { DAEMON_INFO_FILE, TOKEN_FILE } from '../../resources/store/data-dir'
+import { DAEMON_INFO_FILE, TOKEN_FILE } from '../store/data-dir'
 
 export interface DaemonEndpoint {
   port: number

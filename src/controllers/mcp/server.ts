@@ -5,7 +5,7 @@
 // opened read-only on first use and kept, so it works with the daemon up or
 // down and never writes. A missing database is asked for again on each
 // call, so memory recorded after start is picked up. Each answered tool call
-// is reported to the daemon after the reply (src/controllers/mcp/read-reporter.ts), which
+// is reported to the daemon after the reply (src/resources/reads/read-reporter.ts), which
 // writes the mcp_reads row; the host comes from KINFOLD_MCP_HOST. Search asks the
 // daemon for semantic matches too (src/controllers/mcp/semantic-client.ts) and falls
 // back to keyword-only when the daemon is down or slow.
@@ -16,7 +16,7 @@ import { DAEMON_GIT_TIMEOUT_MS, type GitRunner, GitTimeoutError, gitRunnerWithTi
 import { currentPlatform } from '../../system/platform/platform'
 import { mcpToolCallerFor } from '../wsl/mcp-backend'
 import { MAX_LINE_CHARS, handleLine, oversizeReply } from './protocol'
-import { type ReadReporter, createReadReporter, hostFromEnv } from './read-reporter'
+import { type ReadReporter, createReadReporter, hostFromEnv } from '../../resources/reads/read-reporter'
 import { type MemoryReader, openMemoryReader } from './reader'
 import { type SemanticClient, createSemanticClient } from './semantic-client'
 import type { ToolCaller } from './tools'

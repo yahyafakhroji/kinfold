@@ -5,12 +5,12 @@
 // running answers with isError, as MCP asks, never with a crash. The log line
 // carries the tool name, status, row count, ms and the read reporter's drop
 // count; never arguments or text. Each answered call is also reported to the
-// daemon, after the fact and without waiting (read-reporter.ts).
+// daemon, after the fact and without waiting (resources/reads/read-reporter.ts).
 
 import { isRecord } from '../../system/contract/event'
 import { MCP_SERVER_NAME } from '../../system/names'
 import { MCP_READ_STATUSES, MCP_TOOLS, type McpReadStatus, type McpTool } from '../../resources/store/mcp-read-store'
-import type { ReadReporter } from './read-reporter'
+import type { ReadReporter } from '../../resources/reads/read-reporter'
 import { TOOL_DEFINITIONS, type ToolCaller, type ToolContext, type ToolOutcome, callTool } from './tools'
 import { VERSION } from '../../system/version'
 

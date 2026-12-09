@@ -10,7 +10,7 @@
 // that runs anything else is foreign and is never replaced or removed.
 
 import { isRecord } from '../../system/contract/event'
-import { MCP_HOST_ENV } from '../../controllers/mcp/read-reporter'
+import { MCP_HOST_ENV } from '../reads/read-reporter'
 import { MCP_SERVER_NAME } from '../../system/names'
 import type { Settings } from './files'
 import { entryPath, entryRole, type EntryCommand } from './entry'

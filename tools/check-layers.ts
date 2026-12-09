@@ -19,17 +19,8 @@ const ROOT = join(import.meta.dir.replaceAll('\\', '/'), '..')
 
 /** Today's upward dependencies, as `<from> -> <to>`. The check fails when one is added or when one listed here is gone, so the list only shrinks. */
 export const ALLOWED_UPWARD: readonly string[] = [
-  'src/plugins/agents/families/json-agent.ts -> src/controllers/mcp/read-reporter.ts',
-  'src/plugins/agents/profiles/continue.ts -> src/controllers/mcp/read-reporter.ts',
-  'src/plugins/agents/profiles/crush.ts -> src/controllers/mcp/read-reporter.ts',
-  'src/plugins/agents/profiles/goose.ts -> src/controllers/mcp/read-reporter.ts',
-  'src/plugins/agents/profiles/kilo-code.ts -> src/controllers/mcp/read-reporter.ts',
-  'src/plugins/plugins/recorder.ts -> src/controllers/cli/record.ts',
-  'src/resources/context/daemon.ts -> src/controllers/daemon/daemon-info.ts',
   'src/resources/context/prompt-query.ts -> src/controllers/mcp/fts.ts',
   'src/resources/context/related.ts -> src/controllers/mcp/fusion.ts',
-  'src/resources/install-plan/mcp-config.ts -> src/controllers/mcp/read-reporter.ts',
-  'src/resources/install-plan/mcp-wiring.ts -> src/controllers/mcp/read-reporter.ts',
   'src/resources/install-plan/setup/record.ts -> src/controllers/central/mode.ts',
   'src/resources/observer/once.ts -> src/controllers/daemon/main.ts',
   'src/resources/reports/metrics.ts -> src/controllers/dashboard/kept-report.ts',

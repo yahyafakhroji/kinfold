@@ -8,9 +8,9 @@
 // shows. The report carries the tool, scope, returned ids and counts; never
 // the query, arguments or any text.
 
-import { readDaemonEndpoint } from '../daemon/daemon-info'
+import { readDaemonEndpoint } from '../daemon-info/daemon-info'
 import { envName, readEnv } from '../../system/env-names'
-import type { McpRead } from '../../resources/store/mcp-read-store'
+import type { McpRead } from '../store/mcp-read-store'
 import { HOST_NAME_PATTERN } from '../../system/names'
 
 export const REPORT_TIMEOUT_MS = 200

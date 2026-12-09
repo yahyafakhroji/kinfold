@@ -11,7 +11,7 @@
 
 import { HELD_OUT_LINE, type Recalled, cleanTitle, lateLine, recallLine } from '../../resources/context/recall-line'
 import { isRecord } from '../../system/contract/event'
-import { readDaemonEndpoint } from '../daemon/daemon-info'
+import { readDaemonEndpoint } from '../../resources/daemon-info/daemon-info'
 import type { WatchArgs } from '../install/args'
 import type { InstallEnv } from '../../resources/install-plan/env'
 import type { WatchRow } from './reads'

@@ -2,7 +2,7 @@
 // is its own, the hub's for its devices, or a hub's it uses; and for a
 // device, whether the hub answers and how many captures wait for it.
 
-import { readDaemonEndpoint } from '../daemon/daemon-info'
+import { readDaemonEndpoint } from '../../resources/daemon-info/daemon-info'
 import type { CentralStatus } from './daemon-central'
 import { centralModeOf } from './mode'
 

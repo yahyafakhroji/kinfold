@@ -19,7 +19,7 @@ import { applyRestore, inspectBackup, stageSnapshot } from '../../resources/back
 import { snapshotStoreFile } from '../../resources/backup/snapshot'
 import { applyUndo } from '../../resources/backup/undo'
 import { isRecord } from '../../system/contract/event'
-import { readDaemonEndpoint } from '../daemon/daemon-info'
+import { readDaemonEndpoint } from '../../resources/daemon-info/daemon-info'
 import { DB_KEY_REF } from '../../resources/secrets/credentials'
 import { dbKeyStoreOf } from '../../resources/sqlite/keys'
 import { fileState, maintenancePath } from '../../resources/sqlite/open'
