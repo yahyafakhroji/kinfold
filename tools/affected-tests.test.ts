@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { ALWAYS_RUN, changedFiles, select } from './affected-tests'
@@ -127,6 +127,23 @@ describe('affected-tests', () => {
     const run = Bun.spawnSync([process.execPath, join(import.meta.dir, 'affected-tests.ts'), 'main'], { cwd: root })
     expect(run.exitCode).toBe(0)
     expect(run.stdout.toString()).toBe('all\n')
+  })
+
+  test('ci test step selects on pull requests only', () => {
+    const ci = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8')
+    const job = ci.slice(ci.indexOf('\n  test:'), ci.indexOf('\n  types:'))
+    expect(job).toMatch(/- uses: actions\/checkout@\S+ # v[\d.]+\n {8}with:\n {10}persist-credentials: false\n {10}fetch-depth: 0\n/)
+    const step = job.slice(job.indexOf('- name: Test\n'))
+    const run = step.slice(step.indexOf('run: |'))
+    expect(run).toContain("ignore=(--path-ignore-patterns '**/*.bench.test.ts')")
+    expect(run).toContain("ignore+=(--path-ignore-patterns '**/semantic-client.test.ts' --path-ignore-patterns '**/embedder.test.ts')")
+    const guarded = /if \[ "\$GITHUB_EVENT_NAME" = "pull_request" \]; then\n([\s\S]*?)\n {10}fi\n/.exec(run)
+    expect(guarded).not.toBeNull()
+    expect(guarded![1]).toContain('selection="$(bun tools/affected-tests.ts "origin/$GITHUB_BASE_REF")"')
+    const outside = run.replace(guarded![0], '')
+    expect(outside).not.toContain('affected-tests')
+    expect(outside).toContain('bun test --timeout 20000 "${ignore[@]}" "${targets[@]}"')
+    expect(ci.slice(ci.indexOf('\n  types:'))).not.toContain('affected-tests')
   })
 
   test('the CLI fails without a base or with one git cannot resolve', () => {
