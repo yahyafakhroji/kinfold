@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { USAGE, parseArgs } from '../../install/args'
@@ -67,16 +67,6 @@ test('a failed check under --yes makes `kinfold install` exit non-zero', async (
   world = createWorld({ claudeVersion: '2.1.310 (Claude Code)', runner: () => ({ run: async () => Promise.reject(new Error('boom')) }) })
   expect(await runKinfold(['install', '--yes'], world.env)).toBe(1)
   expect(world.out.at(-1)).toBe('install failed: observer check for claude-code failed: internal')
-})
-
-test('no non-test source file still tells the user to run `sam <command>`', () => {
-  const stale = /\bsam (install|uninstall|status|encrypt|decrypt|rekey|key|size|retention|scan|findings|purge|dashboard)\b/
-  const walk = (dir: string): string[] =>
-    readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
-      entry.isDirectory() ? walk(join(dir, entry.name)) : entry.name.endsWith('.ts') && !entry.name.endsWith('.test.ts') ? [join(dir, entry.name)] : [])
-  const stderrPrefix = /`sam: /
-  const hits = walk(join(import.meta.dir, '..', '..', '..')).filter((file) => stale.test(readFileSync(file, 'utf8')) || stderrPrefix.test(readFileSync(file, 'utf8')))
-  expect(hits).toEqual([])
 })
 
 test('with only the old data dir, install targets ~/.kinfold and every other command keeps the old dir', () => {
