@@ -6,7 +6,7 @@ import './styles.css'
 
 applyTheme(readTheme())
 
-// Read before React renders anything, so the code leaves the address bar at once.
+// Read before React renders anything, so the code leaves the address bar right away.
 const attempt = signIn({ fetch: (input, init) => fetch(input, init), hash: location.hash, forget: () => history.replaceState(null, '', '/dashboard/login') })
 
 function Login() {
