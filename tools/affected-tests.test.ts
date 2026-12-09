@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { ALWAYS_RUN, changedFiles, select } from './affected-tests'
+import { ALWAYS_RUN, changedFiles, preloadFiles, select } from './affected-tests'
 import { GROUPS } from './check-layers'
 
 const ROOT = join(import.meta.dir, '..')
@@ -129,21 +129,77 @@ describe('affected-tests', () => {
     expect(run.stdout.toString()).toBe('all\n')
   })
 
-  test('ci test step selects on pull requests only', () => {
+  test('a change to a file test/preload.ts loads runs the whole suite', () => {
+    const preload = preloadFiles()
+    expect(preload.has('src/controllers/dashboard/app-files.ts')).toBe(true)
+    expect(preload.has('src/resources/sqlite/keys.ts')).toBe(true)
+    expect(select(['src/controllers/dashboard/app-files.ts'], preload)).toMatchObject({ kind: 'all' })
+    expect(select(['src/controllers/dashboard/routes.ts'], preload)).toMatchObject({ kind: 'some' })
+  })
+
+  test('ci test step checks out full history on pull requests only', () => {
     const ci = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8')
     const job = ci.slice(ci.indexOf('\n  test:'), ci.indexOf('\n  types:'))
-    expect(job).toMatch(/- uses: actions\/checkout@\S+ # v[\d.]+\n {8}with:\n {10}persist-credentials: false\n {10}fetch-depth: 0\n/)
-    const step = job.slice(job.indexOf('- name: Test\n'))
-    const run = step.slice(step.indexOf('run: |'))
-    expect(run).toContain("ignore=(--path-ignore-patterns '**/*.bench.test.ts')")
-    expect(run).toContain("ignore+=(--path-ignore-patterns '**/semantic-client.test.ts' --path-ignore-patterns '**/embedder.test.ts')")
-    const guarded = /if \[ "\$GITHUB_EVENT_NAME" = "pull_request" \]; then\n([\s\S]*?)\n {10}fi\n/.exec(run)
-    expect(guarded).not.toBeNull()
-    expect(guarded![1]).toContain('selection="$(bun tools/affected-tests.ts "origin/$GITHUB_BASE_REF")"')
-    const outside = run.replace(guarded![0], '')
-    expect(outside).not.toContain('affected-tests')
-    expect(outside).toContain('bun test --timeout 20000 "${ignore[@]}" "${targets[@]}"')
+    expect(job).toContain("fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}")
     expect(ci.slice(ci.indexOf('\n  types:'))).not.toContain('affected-tests')
+  })
+
+  // Runs the Test step's own script from ci.yml in bash, with a stand-in bun
+  // that answers the selection and records what `bun test` was given.
+  describe('ci test step', () => {
+    const script = (): string => {
+      const ci = readFileSync(join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8')
+      const job = ci.slice(ci.indexOf('\n  test:'), ci.indexOf('\n  types:'))
+      const step = job.slice(job.indexOf('- name: Test\n'))
+      const lines = step.slice(step.indexOf('run: |\n') + 'run: |\n'.length).split('\n')
+      const body: string[] = []
+      for (const line of lines) {
+        if (line.trim() !== '' && !line.startsWith(' '.repeat(10))) break
+        body.push(line.slice(10))
+      }
+      return body.join('\n')
+    }
+
+    const run = (env: Record<string, string>, selection: string, exit = 0): { code: number; args: string[] } => {
+      const dir = mkdtempSync(join(tmpdir(), 'ci-step-'))
+      repos.push(dir)
+      const log = join(dir, 'args')
+      write(dir, 'bin/bun', [
+        '#!/bin/bash',
+        'if [ "$1" = tools/affected-tests.ts ]; then printf "%s" "$FAKE_SELECTION"; exit "$FAKE_EXIT"; fi',
+        `if [ "$1" = test ]; then shift; for arg in "$@"; do printf '%s\\n' "$arg" >> ${JSON.stringify(log)}; done; fi`,
+      ].join('\n'))
+      chmodSync(join(dir, 'bin/bun'), 0o755)
+      write(dir, 'step.sh', script())
+      // GitHub runs a bash step as `bash --noprofile --norc -eo pipefail`.
+      const result = Bun.spawnSync(['bash', '--noprofile', '--norc', '-eo', 'pipefail', join(dir, 'step.sh')], {
+        env: { PATH: `${join(dir, 'bin')}:${process.env.PATH}`, RUNNER_OS: 'Linux', FAKE_SELECTION: selection, FAKE_EXIT: String(exit), ...env },
+      })
+      return { code: result.exitCode, args: existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((line) => line !== '') : [] }
+    }
+
+    const IGNORE = ['--timeout', '20000', '--path-ignore-patterns', '**/*.bench.test.ts']
+    // On Windows `bash` can be WSL's launcher, which sees none of these paths.
+    const shellTest = process.platform === 'win32' ? test.skip : test
+    const PR = { GITHUB_EVENT_NAME: 'pull_request', GITHUB_BASE_REF: 'main' }
+
+    shellTest('a folder list reaches bun test after the ignore flags, carriage returns stripped', () => {
+      expect(run(PR, './src/ui/tests\r\n./tools\r\n./test')).toEqual({ code: 0, args: [...IGNORE, './src/ui/tests', './tools', './test'] })
+    })
+
+    shellTest('`all` runs the whole suite and is never passed to bun test', () => {
+      expect(run(PR, 'all\n')).toEqual({ code: 0, args: IGNORE })
+    })
+
+    shellTest('a push runs the whole suite without asking for a selection', () => {
+      expect(run({ GITHUB_EVENT_NAME: 'push' }, './src/ui/tests')).toEqual({ code: 0, args: IGNORE })
+    })
+
+    shellTest('a failing selection fails the step before any test runs', () => {
+      const result = run(PR, '', 1)
+      expect(result.code).not.toBe(0)
+      expect(result.args).toEqual([])
+    })
   })
 
   test('the CLI fails without a base or with one git cannot resolve', () => {

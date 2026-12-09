@@ -2,14 +2,19 @@
 // src/<group>/ runs that group's tests/ folder and the tests/ folder of every
 // group above it, which the import rule in tools/check-layers.ts makes safe.
 // The folders outside src/ always run. Any other change, a file directly
-// under src/ included, runs the whole suite. CI's test jobs run this on a
+// under src/ included, runs the whole suite, and so does a change to any
+// file test/preload.ts loads, since that code runs before every test. CI's test jobs run this on a
 // pull request; a push to main always runs everything.
 //
 //   bun tools/affected-tests.ts <base>
 //
 // prints `all`, or one folder per line for `bun test`, and the reason on stderr.
 
-import { GROUPS } from './check-layers'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { GROUPS, dependenciesOf } from './check-layers'
+
+const ROOT = join(import.meta.dir, '..')
 
 export const ALWAYS_RUN = ['./tools', './test', './scripts', './npm'] as const
 
@@ -30,8 +35,26 @@ export type Selection = { kind: 'all'; reason: string } | { kind: 'some'; folder
 
 const GROUP_PATH = new RegExp(`^src/(${GROUPS.join('|')})/`)
 
-export function select(changed: readonly string[]): Selection {
+/** Every file under src/ that test/preload.ts loads, directly or through other files. */
+export function preloadFiles(root = ROOT): Set<string> {
+  const seen = new Set<string>()
+  const queue = ['test/preload.ts']
+  while (queue.length > 0) {
+    const file = queue.pop()!
+    if (!existsSync(join(root, file))) continue
+    for (const dep of dependenciesOf(file, readFileSync(join(root, file), 'utf8'))) {
+      if (!dep.to.startsWith('src/') || seen.has(dep.to)) continue
+      seen.add(dep.to)
+      queue.push(dep.to)
+    }
+  }
+  return seen
+}
+
+export function select(changed: readonly string[], preload: ReadonlySet<string> = new Set()): Selection {
   const counted = changed.filter((path) => !IGNORED.some((pattern) => pattern.test(path)))
+  const loaded = counted.find((path) => preload.has(path))
+  if (loaded !== undefined) return { kind: 'all', reason: `${loaded} is loaded by test/preload.ts` }
   const outside = counted.find((path) => !GROUP_PATH.test(path))
   if (outside !== undefined) return { kind: 'all', reason: `${outside} is outside the src/ groups` }
   const ranks = counted.map((path) => GROUPS.indexOf(GROUP_PATH.exec(path)![1] as (typeof GROUPS)[number]))
@@ -58,7 +81,7 @@ if (import.meta.main) {
     console.error('usage: bun tools/affected-tests.ts <base>')
     process.exit(2)
   }
-  const selection = select(changedFiles(base))
+  const selection = select(changedFiles(base), preloadFiles())
   console.error(`affected tests: ${selection.reason}`)
   console.log(selection.kind === 'all' ? 'all' : selection.folders.join('\n'))
 }
