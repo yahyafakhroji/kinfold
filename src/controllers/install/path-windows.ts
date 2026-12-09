@@ -8,9 +8,8 @@
 
 import { powershellArgv, psDecodedString } from './access/windows-acl'
 import type { InstallEnv } from '../../resources/install-plan/env'
-import type { StepNote } from '../../resources/install-plan/plan'
-
-export type UserPathChange = 'add' | 'remove'
+import type { StepNote } from './plan'
+import type { UserPathChange } from '../../resources/install-plan/action'
 
 /** The broadcast waits up to a second for each window that does not answer. */
 const USER_PATH_TIMEOUT_MS = 60_000

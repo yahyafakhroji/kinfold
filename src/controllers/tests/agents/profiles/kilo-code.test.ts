@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from 'node:path'
 import { MCP_SERVER_NAME } from '../../../../resources/install-plan/mcp-config'
 import { mcpTarget, opencodeMcpInstallActions } from '../../../../resources/install-plan/mcp-wiring'
-import type { Action } from '../../../../resources/install-plan/plan'
+import type { Action } from '../../../../resources/install-plan/action'
 import { type FakeWorld, createWorld } from '../../install/test-support'
 import { MCP_HOST_ENV } from '../../../mcp/read-reporter'
 import { assertWriterContract, fileWriter } from '../../../../plugins/tests/agents/families/writer-contract.test-support'

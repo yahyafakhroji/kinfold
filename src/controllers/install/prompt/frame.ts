@@ -8,30 +8,12 @@
 
 import { VERSION } from '../../../system/version'
 import type { InstallEnv } from '../../../resources/install-plan/env'
-import { type Busy, PromptCancelled, type Row } from './prompts'
+import { PromptCancelled } from './prompts'
+import type { Busy } from '../../../resources/install-plan/ports'
 import { uiFor } from './ui'
 
 /** 128 + SIGINT, as a shell reports a Ctrl-C. */
 export const EXIT_CANCELLED = 130
-
-export interface CommandBusy {
-  /** What the spinner says while the wait goes on. */
-  label(text: string): void
-  /** Ends the wait; the last line the command printed becomes the result line. */
-  done(): void
-  fail(): void
-}
-
-/** What a command can draw beyond lines. Present only on a terminal run, so `env.ui === undefined` is the plain path. */
-export interface CommandUi {
-  section(title: string, rows: readonly Row[]): void
-  busy(label: string): CommandBusy
-  error(line: string): void
-  /** A yes or no, with the answer Enter gives. */
-  confirm(question: string, initial: boolean): Promise<boolean>
-  /** The run's last line: the command to run next. */
-  next(line: string): void
-}
 
 /** A question as a prompt shows it: the layer draws its own cue, so the trailing "> " or space goes. */
 const questionOf = (text: string): string => text.replace(/[\s>]+$/, '')

@@ -29,7 +29,8 @@ import { checkHealth, readDaemonInfo } from './daemon-client'
 import { type InstallEnv, errorMessage } from '../../resources/install-plan/env'
 import { existingBackups, writeFileAtomic } from '../../resources/install-plan/files'
 import { keyStoreOf, noStoreWord, secretDeleteAction } from './key-store-choice'
-import type { Action, StepNote } from '../../resources/install-plan/plan'
+import type { StepNote } from './plan'
+import type { Action } from '../../resources/install-plan/action'
 
 export function backupRemovalSummary(storeLabel: string): string {
   return `plain-text backup of epoch 0; the value is in ${storeLabel} entry ${HMAC_LEGACY_REF}`

@@ -12,8 +12,8 @@
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { isRecord } from '../../system/contract/event'
+import { HOST_VERSIONS_FILE } from '../../system/names'
 
-export const HOST_VERSIONS_FILE = 'host-versions.json'
 export const HOST_VERSIONS_SCHEMA = 1
 export const UNPINNED_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000
 

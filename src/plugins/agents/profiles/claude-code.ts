@@ -3,10 +3,9 @@
 // (src/plugins/adapters/claude-code.ts), not from documentation. Its observer can run
 // on the user's own `claude` login.
 
-import { claudeHookInstallActions, claudeHookLine, claudeHookState, claudeHookUninstallActions } from '../../../resources/install-plan/claude-wiring'
-import { detectClaudeCode } from '../../../resources/install-plan/detectors'
-import { claudeMcpInstallActions, claudeMcpState, claudeMcpUninstallActions } from '../../../resources/install-plan/mcp-wiring'
-import { legacyClaudeMcpRemoval } from '../../../resources/install-plan/rename-migration'
+import { claudeHookInstallActions, claudeHookLine, claudeHookState, claudeHookUninstallActions } from '../claude-wiring'
+import { detectClaudeCode } from '../detectors'
+import { claudeMcpInstallActions, claudeMcpState, claudeMcpUninstallActions, legacyClaudeMcpRemoval } from '../../../resources/install-plan/mcp-wiring'
 import type { AgentProfile, Capabilities } from '../profile'
 
 const CAPABILITIES: Capabilities = { capture: 'full', context: { sessionStart: true, prompt: true }, search: true, observer: true }

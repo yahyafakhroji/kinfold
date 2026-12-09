@@ -14,82 +14,13 @@
 
 import { createBar } from './bar'
 import { clean } from './clean'
-import type { Key } from './keys'
-import type { TerminalIO } from './terminal'
+import type { Choice, Key, Mark, Prompts, TerminalIO } from '../../../resources/install-plan/ports'
 
 export class PromptCancelled extends Error {
   constructor() {
     super('cancelled')
     this.name = 'PromptCancelled'
   }
-}
-
-export interface Choice<T extends string> {
-  value: T
-  label: string
-  hint?: string
-  /** A caution about a choice that can still be taken; shown on its row whether or not the row is focused. */
-  warn?: string
-  /** Why the choice cannot be taken; a disabled choice is shown but skipped. */
-  disabled?: string
-}
-
-/** How a row reads at a glance: fine, worth a look, broken, or no mark at all. */
-export type Mark = 'ok' | 'warn' | 'fail' | 'none'
-
-export interface Row {
-  mark: Mark
-  text: string
-}
-
-/** One bar for a run of steps. */
-export interface Progress {
-  /** The next step starts; its short label sits beside the bar. */
-  step(label: string): void
-  /** A line shown above the bar while it runs. */
-  note(line: string, mark?: Mark): void
-  done(message: string): void
-  fail(message: string): void
-}
-
-/** A wait with no count: a download, a check. */
-export interface Busy {
-  /** What the spinner says from now on. */
-  label(text: string): void
-  /** A line shown above the spinner while it runs. */
-  note(line: string, mark?: Mark): void
-  done(message: string): void
-  fail(message: string): void
-}
-
-/** What a command says. Both renderers implement it; neither asks anything. */
-export interface Output {
-  /** True for a terminal frame; false for plain lines. */
-  readonly framed: boolean
-  intro(title: string): void
-  outro(message: string): void
-  /** The last line of a run the person stopped. */
-  cancelled(message: string): void
-  /** One line of running text. */
-  say(line: string): void
-  warn(line: string): void
-  error(line: string): void
-  /** A titled group of rows, each with its mark. */
-  section(title: string, rows: readonly Row[]): void
-  progress(total: number): Progress
-  busy(label: string): Busy
-}
-
-/** The questions, which only a terminal can answer. */
-export interface Prompts extends Output {
-  select<T extends string>(question: string, choices: readonly Choice<T>[], initial: T): Promise<T>
-  multiSelect<T extends string>(question: string, choices: readonly Choice<T>[], initial: readonly T[]): Promise<T[]>
-  text(question: string, initial: string, validate?: (value: string) => string | null): Promise<string>
-  /** A line typed without echo, for a key or a recovery code. */
-  password(question: string): Promise<string>
-  confirm(question: string, initial: boolean): Promise<boolean>
-  /** A display-only line: the label, the value and a note; takes no input. */
-  locked(label: string, value: string, note: string): void
 }
 
 const HIDE_CURSOR = '\u001b[?25l'

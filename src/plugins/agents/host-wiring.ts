@@ -12,17 +12,17 @@
 // CODEX_HOME would have put our entries.
 
 import { existsSync } from 'node:fs'
-import { normalizeVersion, parseHostVersions, serializeHostVersions, statMtime, type HostVersionRecord, type HostVersionRecords } from '../../plugins/adapters/host-version'
+import { normalizeVersion, parseHostVersions, serializeHostVersions, statMtime, type HostVersionRecord, type HostVersionRecords } from '../adapters/host-version'
 import { type EmbeddedAssets, embeddedAssets } from '../../system/runtime/embedded'
-import { DATA_FILE_MODE } from '../store/data-dir'
-import type { HostDetection } from '../../controllers/install/detect'
-import { type InstallEnv, codexHomeProblem, errorMessage, installPaths , noticeOf } from './env'
-import { describeTextChange, plannedBackup, readJsonObject, readTextOrNull, serializeJson } from './files'
-import type { WiringState } from './claude-hooks'
-import { CODEX_HOOK_SPEC, CURSOR_HOOK_SPEC, type CommandHookHost, type CommandHookSpec, inspectHostHooks, mergeHostHooks, removeHostHooks } from '../../controllers/install/host-hooks'
-import { hookTarget } from '../../plugins/agents/families/json-hooks'
-import type { Action } from './plan'
-import { type PluginFileSpec, pluginFileActions, pluginFileLine, pluginFileState, pluginFileUninstallActions } from '../../plugins/agents/families/plugin-file'
+import { DATA_FILE_MODE } from '../../resources/store/data-dir'
+import type { HostDetection } from './detectors'
+import { type InstallEnv, codexHomeProblem, errorMessage, installPaths , noticeOf } from '../../resources/install-plan/env'
+import { describeTextChange, plannedBackup, readJsonObject, readTextOrNull, serializeJson } from '../../resources/install-plan/files'
+import type { WiringState } from './families/claude-hooks'
+import { CODEX_HOOK_SPEC, CURSOR_HOOK_SPEC, type CommandHookHost, type CommandHookSpec, inspectHostHooks, mergeHostHooks, removeHostHooks } from './families/host-hooks'
+import { hookTarget } from './families/json-hooks'
+import type { Action } from '../../resources/install-plan/action'
+import { type PluginFileSpec, isOwnShim, pluginFileActions, pluginFileLine, pluginFileState, pluginFileUninstallActions } from './families/plugin-file'
 import { PLUGIN_FILE_NAME } from '../../system/names'
 
 const DIR_MODE = 0o755
@@ -169,4 +169,16 @@ export function hostVersionActions(env: InstallEnv, detections: readonly HostDet
   const next: HostVersionRecords = { ...current, ...Object.fromEntries(fresh) }
   const summary = `record host_version for ${fresh.map(([host, record]) => `${host} ${record.version}`).join(', ')}`
   return [{ kind: 'write', path, content: serializeHostVersions(next), mode: DATA_FILE_MODE, summary }]
+}
+
+/** The plugin shim under its old name, when we wrote it; the install plan puts this after kinfold.js is written. */
+export function legacyShimRemoval(env: InstallEnv): Action[] {
+  const path = installPaths(env).legacyOpencodePlugin
+  const text = readTextOrNull(path)
+  if (text === null) return []
+  if (!isOwnShim(text)) {
+    env.out(`opencode: ${path} is not a plugin shim we wrote; left alone`)
+    return []
+  }
+  return [{ kind: 'remove', path, summary: 'the plugin shim under its old name, now that kinfold.js is in place' }]
 }

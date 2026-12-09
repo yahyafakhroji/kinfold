@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 
 import { join } from 'node:path'
 import { resolveCodexHome } from '../../../resources/install-plan/codex-home'
 import { installPaths } from '../../../resources/install-plan/env'
-import { CODEX_HOOK_SPEC } from '../../install/host-hooks'
+import { CODEX_HOOK_SPEC } from '../../../plugins/agents/families/host-hooks'
 import { EXIT_OK, install } from '../../install/install'
 import { status } from '../../install/status'
 import { type FakeWorld, YES, createWorld } from '../install/test-support'

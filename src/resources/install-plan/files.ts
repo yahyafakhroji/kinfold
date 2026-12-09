@@ -16,6 +16,9 @@ export const BACKUP_INFIX = '.kinfold-backup-'
 const LEGACY_BACKUP_INFIX = '.sam-backup-'
 const BACKUP_MODE = 0o600
 
+/** A parsed JSON object, as an agent's config file holds it. */
+export type Settings = Readonly<Record<string, unknown>>
+
 export type JsonFile =
   | { exists: false }
   | { exists: true; value: Readonly<Record<string, unknown>>; text: string; mode: number }

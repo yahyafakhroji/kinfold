@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { OPENCODE_PLUGIN_SPEC } from '../../../../resources/install-plan/host-wiring'
+import { OPENCODE_PLUGIN_SPEC } from '../../../../plugins/agents/host-wiring'
 import type { InstallMode } from '../../../../resources/install-plan/entry'
 import { createWorld } from '../../install/test-support'
 import { posixOnly } from '../../../../../test/platform-guards'

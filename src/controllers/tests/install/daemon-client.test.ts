@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { START_WAIT_MS, getQuietForMs, projectMergeLines, waitForStart } from '../../install/daemon-client'
 import type { InstallEnv } from '../../../resources/install-plan/env'
 import { installPaths } from '../../../resources/install-plan/env'
-import { applyAction } from '../../../resources/install-plan/plan'
+import { applyAction } from '../../install/plan'
 import { type FakeWorld, createWorld, fakeService } from './test-support'
 
 let world: FakeWorld | null = null

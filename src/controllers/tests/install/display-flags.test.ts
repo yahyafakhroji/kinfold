@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { USAGE, displayChangeOf, parseArgs } from '../../install/args'
 import { putDisplaySettings } from '../../install/daemon-client'
 import { displayActions } from '../../install/install'
-import { describeAction } from '../../../resources/install-plan/plan'
+import { describeAction } from '../../install/plan'
 import { type FakeWorld, createWorld } from './test-support'
 
 let world: FakeWorld | null = null

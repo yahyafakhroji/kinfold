@@ -3,7 +3,7 @@
 
 import type { CommandResult } from '../../../resources/install-plan/env'
 import { WINDOWS_QUERY_TIMEOUT_MS, powershellArgv, psLiteral } from '../access/windows-acl'
-import type { DiskEncryptionCheck, DiskEncryptionState } from './check'
+import type { DiskEncryptionCheck, DiskEncryptionState } from '../../../resources/install-plan/ports'
 
 const OFF_ADVICE = 'Turn on BitLocker or Device encryption in Settings > Privacy & security > Device encryption'
 

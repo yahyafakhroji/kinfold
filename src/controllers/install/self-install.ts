@@ -16,7 +16,7 @@ import { compareVersions, parseVersion } from '../update/version-order'
 import { VERSION } from '../../system/version'
 import type { InstallEnv } from '../../resources/install-plan/env'
 import { programFilesOf } from './program-files'
-import type { Action } from '../../resources/install-plan/plan'
+import type { Action } from '../../resources/install-plan/action'
 
 export const DEVELOPMENT_VERSION = '0.0.0-dev'
 export const RELEASE_BASE = 'https://github.com/yahyafakhroji/kinfold/releases/download'

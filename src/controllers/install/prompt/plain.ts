@@ -2,7 +2,8 @@
 // terminal, or under --yes. Lines only, no escape codes, nothing that waits,
 // so a script, a log and the auto-updater read what they always read.
 
-import { type Busy, type Output, type Progress, clean } from './prompts'
+import { clean } from './prompts'
+import type { Busy, Output, Progress } from '../../../resources/install-plan/ports'
 
 export function createPlainOutput(out: (line: string) => void): Output {
   const line = (text: string): void => {

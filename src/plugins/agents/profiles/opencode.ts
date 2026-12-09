@@ -3,10 +3,9 @@
 // recorded payloads in test/fixtures/opencode/ (src/plugins/adapters/opencode.ts).
 // The plugin captures every event itself, and takes no context back.
 
-import { detectOpenCode } from '../../../resources/install-plan/detectors'
-import { opencodeInstallActions, opencodeUninstallActions, opencodeWiringLine, opencodeWiringState } from '../../../resources/install-plan/host-wiring'
+import { detectOpenCode } from '../detectors'
+import { legacyShimRemoval, opencodeInstallActions, opencodeUninstallActions, opencodeWiringLine, opencodeWiringState } from '../host-wiring'
 import { opencodeMcpInstallActions, opencodeMcpUninstallActions } from '../../../resources/install-plan/mcp-wiring'
-import { legacyShimRemoval } from '../../../resources/install-plan/rename-migration'
 import { opencodeTuiInstallActions, opencodeTuiUninstallActions } from '../families/opencode-tui'
 import type { AgentProfile, Capabilities } from '../profile'
 

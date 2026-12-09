@@ -32,7 +32,7 @@ import { checkHealth, readDaemonInfo } from './daemon-client'
 import { type InstallEnv, errorMessage } from '../../resources/install-plan/env'
 import { EXIT_FAILED, EXIT_OK } from './install'
 import { keyStoreOf } from './key-store-choice'
-import type { CommandBusy } from './prompt/frame'
+import type { CommandBusy } from '../../resources/install-plan/ports'
 import { PromptCancelled } from './prompt/prompts'
 
 class Refusal extends Error {}

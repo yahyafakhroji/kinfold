@@ -7,7 +7,7 @@
 import { existsSync } from 'node:fs'
 import type { CommandResult, InstallEnv } from '../../../resources/install-plan/env'
 import { windowsSystemTool } from '../windows-system-path'
-import type { DataDirAccess } from './check'
+import type { DataDirAccess } from '../../../resources/install-plan/ports'
 
 export const WINDOWS_QUERY_TIMEOUT_MS = 15_000
 

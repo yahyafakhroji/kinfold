@@ -28,7 +28,7 @@ import { type InstallEnv, errorMessage } from '../../resources/install-plan/env'
 import { BACKUP_INFIX, backupStamp, existingBackups } from '../../resources/install-plan/files'
 import { hmacBackupRemovals } from './hmac-cleanup'
 import { type KeyStoreRead, keyStoreOf, noStoreWord, readKeyStore, secretSetAction } from './key-store-choice'
-import type { Action } from '../../resources/install-plan/plan'
+import type { Action } from '../../resources/install-plan/action'
 
 export interface HmacMigration {
   actions: Action[]

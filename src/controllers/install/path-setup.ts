@@ -18,7 +18,8 @@ import { osOf } from '../../system/platform/platform'
 import { type InstallEnv, platformOf } from '../../resources/install-plan/env'
 import { installedProgramPath } from '../../resources/install-plan/entry'
 import { plannedBackup, readTextOrNull } from '../../resources/install-plan/files'
-import type { Action, StepNote } from '../../resources/install-plan/plan'
+import type { StepNote } from './plan'
+import type { Action } from '../../resources/install-plan/action'
 import type { InstallRecord, PathSetup } from '../../resources/install-plan/setup/record'
 
 export type { PathSetup }

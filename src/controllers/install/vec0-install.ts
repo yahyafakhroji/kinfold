@@ -19,7 +19,7 @@ import { VEC0_VERSION, type Vec0Asset, vec0AssetFor } from '../../resources/vect
 import type { Health } from './daemon-client'
 import type { InstallEnv } from '../../resources/install-plan/env'
 import { writeFileAtomic } from '../../resources/install-plan/files'
-import type { Action } from '../../resources/install-plan/plan'
+import type { Action } from '../../resources/install-plan/action'
 import { hasBuiltLibrary } from './sqlite3mc-install'
 
 export const VEC0_DOWNLOAD_TIMEOUT_MS = 60_000

@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
 import { fakeTerminal } from './fake-terminal'
 import { decodeKeys } from '../../../install/prompt/keys'
-import { type Choice, PromptCancelled, createPrompts } from '../../../install/prompt/prompts'
+import { PromptCancelled, createPrompts } from '../../../install/prompt/prompts'
+import type { Choice } from '../../../../resources/install-plan/ports'
 
 const choices: Choice<string>[] = [
   { value: 'a', label: 'Alpha' },

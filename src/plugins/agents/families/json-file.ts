@@ -9,11 +9,9 @@
 import { existsSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { type InstallEnv, errorMessage } from '../../../resources/install-plan/env'
-import { plannedBackup, serializeJson } from '../../../resources/install-plan/files'
-import type { Action } from '../../../resources/install-plan/plan'
+import { plannedBackup, serializeJson, type Settings } from '../../../resources/install-plan/files'
+import type { Action } from '../../../resources/install-plan/action'
 import { readPlainJsonObject, uninstallText } from './plain-json'
-
-export type Settings = Readonly<Record<string, unknown>>
 
 export type JsonEditResult =
   | {

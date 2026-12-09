@@ -14,7 +14,7 @@
 import { INSTALL_PROFILES } from '../../plugins/agents/install-profiles'
 import type { AgentId, ProfileTable } from '../../plugins/agents/profile'
 import { KNOWN_HOSTS } from '../../system/contract/event'
-import { type HostDetection, detectFromSpec } from '../../resources/install-plan/detectors'
+import { type HostDetection, detectFromSpec } from '../../plugins/agents/detectors'
 import type { InstallEnv } from '../../resources/install-plan/env'
 
 export {
@@ -27,8 +27,8 @@ export {
   parseOpenCodeVersion,
   resolveBinary,
   versionOf,
-} from '../../resources/install-plan/detectors'
-export type { HostDetection, Semver, VersionAnswer } from '../../resources/install-plan/detectors'
+} from '../../plugins/agents/detectors'
+export type { HostDetection, Semver, VersionAnswer } from '../../plugins/agents/detectors'
 
 export const INSTALL_HOSTS = KNOWN_HOSTS
 export type InstallHost = AgentId

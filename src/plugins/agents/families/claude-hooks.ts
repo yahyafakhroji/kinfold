@@ -17,8 +17,8 @@ import {
   jsonHookScriptsIn,
   mergeJsonHooks,
   removeJsonHooks,
-} from '../../plugins/agents/families/json-hooks'
-import type { EntryCommand } from './entry'
+} from './json-hooks'
+import type { EntryCommand } from '../../../resources/install-plan/entry'
 
 export type { HookTarget, Settings, WiringState }
 

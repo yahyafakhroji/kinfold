@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from 'bun:test'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Action, type PlanEvent, linesListener, runPlan, shortLabel } from '../../../resources/install-plan/plan'
+import { type PlanEvent, linesListener, runPlan, shortLabel } from '../../install/plan'
+import type { Action } from '../../../resources/install-plan/action'
 import { type FakeWorld, createWorld } from './test-support'
 
 let world: FakeWorld | null = null

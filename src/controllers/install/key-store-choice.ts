@@ -17,7 +17,7 @@ import {
 } from '../../resources/secrets/key-store-record'
 import { KEY_STORE_MODULES, type KeyStoreRefusal, candidateKeyStores, openKeyStore, probeKeyStores } from '../../resources/secrets/stores/select'
 import { type InstallEnv, errorMessage, platformOf } from '../../resources/install-plan/env'
-import type { Action } from '../../resources/install-plan/plan'
+import type { Action } from '../../resources/install-plan/action'
 
 type ModuleTable = Readonly<Record<KeyStoreKind, KeyStoreModule>>
 

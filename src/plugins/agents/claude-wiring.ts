@@ -5,11 +5,11 @@
 // atomically. Uninstall takes only our entries out.
 
 import { existsSync } from 'node:fs'
-import { type WiringState, inspectSamHooks, mergeSamHooks, removeSamHooks } from './claude-hooks'
-import { type InstallEnv, errorMessage, installPaths } from './env'
-import { entryCommand } from './entry'
-import { plannedBackup, readJsonObject, serializeJson } from './files'
-import type { Action } from './plan'
+import { type WiringState, inspectSamHooks, mergeSamHooks, removeSamHooks } from './families/claude-hooks'
+import { type InstallEnv, errorMessage, installPaths } from '../../resources/install-plan/env'
+import { entryCommand } from '../../resources/install-plan/entry'
+import { plannedBackup, readJsonObject, serializeJson } from '../../resources/install-plan/files'
+import type { Action } from '../../resources/install-plan/action'
 
 const DIR_MODE = 0o755
 const FILE_MODE = 0o644

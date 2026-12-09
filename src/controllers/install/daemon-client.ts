@@ -14,7 +14,7 @@ import type { DisplayChange } from '../../resources/store/display-settings'
 import type { ObserverSettingsInput } from '../../resources/store/observer-settings-store'
 import { DAEMON_INFO_FILE } from '../../resources/store/data-dir'
 import type { InstallEnv } from '../../resources/install-plan/env'
-import type { ServiceControl } from './service/control'
+import type { ServiceControl } from '../../resources/install-plan/ports'
 
 const HEALTH_TIMEOUT_MS = 1_000
 const REQUEST_TIMEOUT_MS = 5_000

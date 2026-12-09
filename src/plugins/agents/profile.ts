@@ -2,10 +2,10 @@
 // hook path can import this without pulling in installer code.
 
 import type { KnownHost } from '../../system/contract/event'
-import type { WiringState } from '../../resources/install-plan/claude-hooks'
-import type { HostDetection, Semver } from '../../resources/install-plan/detectors'
+import type { WiringState } from './families/claude-hooks'
+import type { HostDetection, Semver } from './detectors'
 import type { InstallEnv } from '../../resources/install-plan/env'
-import type { Action } from '../../resources/install-plan/plan'
+import type { Action } from '../../resources/install-plan/action'
 import type { ObserverProvider } from '../../resources/observer/types'
 import type { OsName } from '../../system/platform/platform'
 import type { EmbeddedAssets } from '../../system/runtime/embedded'

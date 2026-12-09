@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import type { PlanEvent } from '../../../../resources/install-plan/plan'
+import type { PlanEvent } from '../../../install/plan'
 import { fakeTerminal } from '../prompt/fake-terminal'
 import { createPrompts } from '../../../install/prompt/prompts'
 import { uiFor } from '../../../install/prompt/ui'

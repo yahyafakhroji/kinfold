@@ -1,7 +1,7 @@
 import { afterEach, expect, mock, test } from 'bun:test'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { CLAUDE_HOOK_EVENTS, samHookGroup } from '../../../resources/install-plan/claude-hooks'
+import { CLAUDE_HOOK_EVENTS, samHookGroup } from '../../../plugins/agents/families/claude-hooks'
 import { getObserverSettings } from '../../install/daemon-client'
 import { installPaths } from '../../../resources/install-plan/env'
 import { type DaemonSituation, EXIT_BLOCKED, EXIT_OK, SETTINGS_NOT_SENT_LINE, install, serviceActions, takeInstallLock } from '../../install/install'

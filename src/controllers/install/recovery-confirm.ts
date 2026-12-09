@@ -4,7 +4,7 @@
 
 import { RECOVERY_GROUP } from '../../resources/sqlite/recovery'
 import type { InstallEnv } from '../../resources/install-plan/env'
-import type { Prompts } from './prompt/prompts'
+import type { Prompts } from '../../resources/install-plan/ports'
 
 const normalize = (text: string): string => text.toUpperCase().replace(/[\s-]/g, '').replace(/[IL]/g, '1').replace(/O/g, '0')
 

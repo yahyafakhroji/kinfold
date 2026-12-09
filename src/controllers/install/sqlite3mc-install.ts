@@ -17,7 +17,7 @@ import { MAX_SQLITE3MC_ZIP_BYTES, SQLITE3MC_VERSION, SQLITE3MC_ZIP_SHA256, SQLIT
 import { DATA_DIR_MODE, DATA_FILE_MODE } from '../../resources/store/data-dir'
 import type { InstallEnv } from '../../resources/install-plan/env'
 import { writeFileAtomic } from '../../resources/install-plan/files'
-import type { Action } from '../../resources/install-plan/plan'
+import type { Action } from '../../resources/install-plan/action'
 
 export const SQLITE3MC_DOWNLOAD_TIMEOUT_MS = 60_000
 const BUILD_DIR_PREFIX = '.sqlite3mc-build-'

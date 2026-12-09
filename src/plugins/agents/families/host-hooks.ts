@@ -8,7 +8,7 @@
 // Codex has no wildcard matcher documented, so our groups carry none, which
 // matches every tool. Codex caps SessionEnd hooks at 3 s.
 // On Windows the string is written for the shell each host runs it through
-// (agents/families/hook-shell.ts), checked 2026-11-14:
+// (resources/install-plan/hook-shell.ts), checked 2026-11-14:
 //   Codex:  %COMSPEC% /C "<command>", from build_command in
 //           github.com/openai/codex/blob/main/codex-rs/hooks/src/engine/command_runner.rs
 //           (the hooks page, learn.chatgpt.com/docs/hooks, names no shell)
@@ -27,8 +27,8 @@ import {
   mergeJsonHooks,
   removeJsonHooks,
   shellCommand,
-} from '../../plugins/agents/families/json-hooks'
-import type { EntryCommand } from '../../resources/install-plan/entry'
+} from './json-hooks'
+import type { EntryCommand } from '../../../resources/install-plan/entry'
 
 export type CommandHookHost = 'codex' | 'cursor'
 

@@ -21,22 +21,19 @@
 
 import { existsSync, lstatSync, renameSync, symlinkSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { DAEMON_INFO_FILE } from '../store/data-dir'
+import { DAEMON_INFO_FILE } from '../../resources/store/data-dir'
 import { envName } from '../../system/env-names'
-import { DATA_DIR_NAME, LEGACY_KEYCHAIN_SERVICE, LEGACY_LAUNCH_AGENT_LABEL, LEGACY_MCP_SERVER_NAME } from '../../system/names'
-import { DB_KEY_NEXT_REF, DB_KEY_REF, KEYCHAIN_SERVICE } from '../secrets/credentials'
-import { HMAC_LEGACY_REF, HMAC_MASTER_REF } from '../secrets/hmac-keys'
-import type { KeyStore } from '../secrets/key-store'
-import { type LegacyKeychain, describeLegacyDelete, legacyKeychainOf, readKeychainValue } from '../secrets/stores/keychain'
-import { checkHealth, readDaemonInfo } from '../../controllers/install/daemon-client'
-import { type InstallEnv, errorMessage, installPaths, platformOf } from './env'
-import { readJsonObject, readTextOrNull } from './files'
-import { keyStoreOf } from '../../controllers/install/key-store-choice'
-import { isAgentLoaded, legacyBootoutArgv, legacyPrintArgv } from '../../controllers/install/launch-agent'
-import { hasOurMcpEntryNamed } from './mcp-config'
-import { mcpPaths } from './mcp-wiring'
-import { isOwnShim } from '../../controllers/install/opencode-shim'
-import { type Action, TAKEOVER_WAIT_MS } from './plan'
+import { DATA_DIR_NAME, LEGACY_KEYCHAIN_SERVICE, LEGACY_LAUNCH_AGENT_LABEL } from '../../system/names'
+import { DB_KEY_NEXT_REF, DB_KEY_REF, KEYCHAIN_SERVICE } from '../../resources/secrets/credentials'
+import { HMAC_LEGACY_REF, HMAC_MASTER_REF } from '../../resources/secrets/hmac-keys'
+import type { KeyStore } from '../../resources/secrets/key-store'
+import { type LegacyKeychain, describeLegacyDelete, legacyKeychainOf, readKeychainValue } from '../../resources/secrets/stores/keychain'
+import { checkHealth, readDaemonInfo } from './daemon-client'
+import { type InstallEnv, errorMessage, installPaths, platformOf } from '../../resources/install-plan/env'
+import { keyStoreOf } from './key-store-choice'
+import { isAgentLoaded, legacyBootoutArgv, legacyPrintArgv } from './launch-agent'
+import { TAKEOVER_WAIT_MS } from './plan'
+import type { Action } from '../../resources/install-plan/action'
 
 /** Every entry a pre-rename install could hold; the migration copies the ones it finds. */
 export const LEGACY_KEYCHAIN_REFS: readonly string[] = ['openrouter', HMAC_MASTER_REF, HMAC_LEGACY_REF, DB_KEY_REF, DB_KEY_NEXT_REF]
@@ -62,39 +59,6 @@ function legacyOf(store: KeyStore | null): LegacyKeychain | null {
 
 function legacyRefs(legacy: LegacyKeychain | null): string[] {
   return legacy === null ? [] : LEGACY_KEYCHAIN_REFS.filter((ref) => legacy.exists(ref))
-}
-
-/**
- * `claude mcp remove` for the entry under the old name, when it runs our
- * server. The install plan puts it after the kinfold add-json, so Claude Code
- * is never left without a memory server.
- */
-export function legacyClaudeMcpRemoval(env: InstallEnv): Action[] {
-  const path = mcpPaths(env).claudeUserConfig
-  try {
-    const file = readJsonObject(path)
-    if (!file.exists || !hasOurMcpEntryNamed(file.value, 'claude-code', LEGACY_MCP_SERVER_NAME)) return []
-  } catch {
-    env.out(`claude-code: ${path} could not be read; a ${LEGACY_MCP_SERVER_NAME} MCP entry in it is left alone`)
-    return []
-  }
-  return [{
-    kind: 'command',
-    argv: ['claude', 'mcp', 'remove', '--scope', 'user', LEGACY_MCP_SERVER_NAME],
-    summary: 'unregister the MCP server under its old name from Claude Code, now that the kinfold one is registered',
-  }]
-}
-
-/** The plugin shim under its old name, when we wrote it; the install plan puts this after kinfold.js is written. */
-export function legacyShimRemoval(env: InstallEnv): Action[] {
-  const path = installPaths(env).legacyOpencodePlugin
-  const text = readTextOrNull(path)
-  if (text === null) return []
-  if (!isOwnShim(text)) {
-    env.out(`opencode: ${path} is not a plugin shim we wrote; left alone`)
-    return []
-  }
-  return [{ kind: 'remove', path, summary: 'the plugin shim under its old name, now that kinfold.js is in place' }]
 }
 
 /** The old data dir move: none, a rename then a link, or only the link (a run stopped between the two). */

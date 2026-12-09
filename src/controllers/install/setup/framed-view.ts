@@ -4,8 +4,8 @@
 // command or the step that failed, its reason and where the full log is. The
 // plan tells it what happens through plan events; it never runs anything.
 
-import type { PlanListener } from '../../../resources/install-plan/plan'
-import type { Output, Progress, Row } from '../prompt/prompts'
+import type { PlanListener } from '../plan'
+import type { Output, Progress, Row } from '../../../resources/install-plan/ports'
 
 export interface FramedViewOptions {
   /** The word in "stopped" and "did not finish" lines. */

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { CODEX_HOOK_SPEC, CURSOR_HOOK_SPEC, inspectHostHooks, mergeHostHooks, removeHostHooks, samCommand, samCommandScript, samItem } from '../../install/host-hooks'
+import { CODEX_HOOK_SPEC, CURSOR_HOOK_SPEC, inspectHostHooks, mergeHostHooks, removeHostHooks, samCommand, samCommandScript, samItem } from '../../../agents/families/host-hooks'
 
 const TARGET = { bunPath: '/Users/dev/.bun/bin/bun', hookScript: '/Users/dev/sam/src/controllers/cli/hook.ts', entry: { command: '/Users/dev/.bun/bin/bun', args: ['/Users/dev/sam/src/controllers/cli/hook.ts'] } }
 const OLD = { bunPath: '/Users/dev/.bun/bin/bun', hookScript: "/Users/dev/old's checkout/src/controllers/cli/hook.ts", entry: { command: '/Users/dev/.bun/bin/bun', args: ["/Users/dev/old's checkout/src/controllers/cli/hook.ts"] } }
@@ -13,7 +13,7 @@ const cursorFile = () => ({
   version: 1,
   hooks: { beforeSubmitPrompt: [FOREIGN_CURSOR], stop: [FOREIGN_CURSOR], preToolUse: [FOREIGN_CURSOR], beforeMCPExecution: [FOREIGN_CURSOR] },
 })
-const FOREIGN_CODEX = { matcher: 'Bash', hooks: [{ type: 'command', command: './check.sh', timeout: 30 }] }
+const FOREIGN_CODEX = { matcher: 'Bash', hooks: [{ type: 'command', command: '../../../../controllers/tests/install/check.sh', timeout: 30 }] }
 const codexFile = () => ({ description: 'mine', hooks: { PreToolUse: [FOREIGN_CODEX], PostToolUse: [FOREIGN_CODEX] } })
 
 describe('our command', () => {
