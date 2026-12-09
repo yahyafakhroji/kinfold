@@ -5,10 +5,11 @@
 import { afterEach, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { claudeHookInstallActions } from '../../../resources/install-plan/claude-wiring'
+import { claudeHookInstallActions } from '../../../plugins/agents/claude-wiring'
 import { installPaths } from '../../../resources/install-plan/env'
 import { readTextOrNull } from '../../../resources/install-plan/files'
-import { type Action, ChangedSincePlannedError, applyAction, runPlan } from '../../../resources/install-plan/plan'
+import { ChangedSincePlannedError, applyAction, runPlan } from '../../install/plan'
+import type { Action } from '../../../resources/install-plan/action'
 import { type FakeWorld, createWorld } from './test-support'
 
 let world: FakeWorld | null = null

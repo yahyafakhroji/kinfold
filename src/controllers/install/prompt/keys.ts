@@ -3,9 +3,7 @@
 // or escape sequence this module does not know is dropped, so stray input
 // cannot reach a prompt as text.
 
-export type Key =
-  | { name: 'up' | 'down' | 'left' | 'right' | 'space' | 'enter' | 'backspace' | 'tab' | 'escape' | 'ctrl-c' | 'ctrl-d' }
-  | { name: 'char'; char: string }
+import type { Key } from '../../../resources/install-plan/ports'
 
 const ESC = '\u001b'
 const ARROWS: Readonly<Record<string, 'up' | 'down' | 'right' | 'left'>> = { A: 'up', B: 'down', C: 'right', D: 'left' }

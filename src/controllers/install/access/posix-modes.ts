@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs'
 import type { InstallEnv } from '../../../resources/install-plan/env'
 import { describeModeChange, scanDataDirModes } from '../permissions'
-import type { DataDirAccess } from './check'
+import type { DataDirAccess } from '../../../resources/install-plan/ports'
 
 export function posixModeAccess(_env: InstallEnv): DataDirAccess {
   return {

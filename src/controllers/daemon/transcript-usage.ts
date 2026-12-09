@@ -16,18 +16,9 @@ import { closeSync, fstatSync, lstatSync, openSync, readSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import type { Database } from '../../resources/sqlite/types'
 import { isRecord } from '../../system/contract/event'
+import type { TurnUsage } from '../../system/debug/trace'
 
 export const MAX_TRANSCRIPT_TAIL_BYTES = 8 * 1024 * 1024
-
-export interface TurnUsage {
-  inputTokens: number
-  outputTokens: number
-  cacheReadTokens: number
-  cacheCreationTokens: number
-  toolCalls: number
-  /** From the prompt to the last model entry; null when the transcript gives no usable times. */
-  durationMs: number | null
-}
 
 /** A turn_end ingest saw, for an agent whose transcript can be read. */
 export interface TurnEnd {

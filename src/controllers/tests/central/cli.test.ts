@@ -9,7 +9,7 @@ import { openStore } from '../../../resources/store/db'
 import { upsertProject, upsertSession } from '../../../resources/store/writes'
 import { parseCentralArgs, runCentralCommand } from '../../central/cli'
 import { addDevice, listDevices } from '../../central/devices'
-import { centralModeOf } from '../../central/mode'
+import { centralModeOf } from '../../../resources/central/mode'
 import type { Tailscale, TailscaleIdentity } from '../../central/tailscale'
 
 const RECORD: InstallRecord = { channel: 'curl', updateCheck: true, autoUpdate: true, autoUpdateIntro: false, agentHomes: {}, firstInstalledAt: 1_792_900_000_000 }

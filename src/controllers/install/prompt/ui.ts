@@ -5,7 +5,8 @@
 
 import type { InstallEnv } from '../../../resources/install-plan/env'
 import { createPlainOutput } from './plain'
-import { type Output, type Prompts, withShortHome } from './prompts'
+import { withShortHome } from './prompts'
+import type { Output, Prompts } from '../../../resources/install-plan/ports'
 
 export interface Ui {
   framed: boolean

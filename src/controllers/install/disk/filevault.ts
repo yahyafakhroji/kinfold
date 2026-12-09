@@ -1,6 +1,6 @@
 // The macOS disk check: `fdesetup status`, which needs no admin rights.
 
-import type { DiskEncryptionCheck } from './check'
+import type { DiskEncryptionCheck } from '../../../resources/install-plan/ports'
 
 export const FDESETUP = '/usr/bin/fdesetup'
 

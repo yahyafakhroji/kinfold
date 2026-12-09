@@ -4,7 +4,7 @@
 
 import { readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import type { DiskEncryptionCheck } from './check'
+import type { DiskEncryptionCheck } from '../../../resources/install-plan/ports'
 
 export interface LuksRoots { mountinfo: string; sys: string; dev: string }
 

@@ -10,7 +10,7 @@
 import { INSTALL_PROFILES } from '../../../plugins/agents/install-profiles'
 import type { AgentProfile, ProfileTable } from '../../../plugins/agents/profile'
 import { createPrompts } from '../../install/prompt/prompts'
-import type { TerminalIO } from '../../install/prompt/terminal'
+import type { ServiceControl, TerminalIO } from '../../../resources/install-plan/ports'
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -30,7 +30,6 @@ import type { CliObserverRunner } from '../../../resources/observer/runners/cli-
 import type { ObserverRunner, ObserverSettings } from '../../../resources/observer/types'
 import type { CommandRequest, CommandResult, InstallEnv } from '../../../resources/install-plan/env'
 import { LAUNCHCTL } from '../../install/launch-agent'
-import type { ServiceControl } from '../../install/service/control'
 import { currentPlatform } from '../../../system/platform/platform'
 
 export interface WorldOptions {

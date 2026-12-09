@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { CLAUDE_HOOK_EVENTS, inspectSamHooks, mergeSamHooks, removeSamHooks, samHookGroup, samHookScript } from '../../install-plan/claude-hooks'
+import { CLAUDE_HOOK_EVENTS, inspectSamHooks, mergeSamHooks, removeSamHooks, samHookGroup, samHookScript } from '../../../agents/families/claude-hooks'
 
 const TARGET = { bunPath: '/Users/dev/.bun/bin/bun', hookScript: '/Users/dev/sam/src/controllers/cli/hook.ts', entry: { command: '/Users/dev/.bun/bin/bun', args: ['/Users/dev/sam/src/controllers/cli/hook.ts'] } }
 const OLD = { bunPath: '/Users/dev/.bun/bin/bun', hookScript: '/Users/dev/old-checkout/src/controllers/cli/hook.ts', entry: { command: '/Users/dev/.bun/bin/bun', args: ['/Users/dev/old-checkout/src/controllers/cli/hook.ts'] } }

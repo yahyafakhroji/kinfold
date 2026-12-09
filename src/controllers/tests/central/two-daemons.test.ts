@@ -15,7 +15,7 @@ import { upsertProject, upsertSession } from '../../../resources/store/writes'
 import { loadOrCreateKey, pairWithHub } from '../../central/client'
 import { listDevices, removeDevice } from '../../central/devices'
 import { createInvite } from '../../central/invites'
-import type { CentralMode } from '../../central/mode'
+import type { CentralMode } from '../../../resources/central/mode'
 import { UNREACHABLE_PROMPT_LINE } from '../../central/relay'
 import type { Tailscale, TailscaleIdentity } from '../../central/tailscale'
 

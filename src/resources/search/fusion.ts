@@ -6,7 +6,7 @@
 // k neighbours, related or not, so hits past MAX_VECTOR_DISTANCE are not
 // matches and are dropped before fusing.
 
-import type { IndexRow } from './reader'
+import type { IndexRow } from '../store/reader'
 
 /** The constant from Cormack et al. (2009); it damps how much rank 1 beats rank 2. */
 export const RRF_K = 60

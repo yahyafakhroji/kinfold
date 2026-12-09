@@ -6,7 +6,7 @@
 import type { InstallEnv } from '../../resources/install-plan/env'
 import { type CentralArgs, runCentralCommand, splitHub } from './cli'
 import { DEFAULT_HUB_PORT } from './hub-server'
-import { centralModeOf } from './mode'
+import { centralModeOf } from '../../resources/central/mode'
 
 export interface CentralOffer {
   hub: string

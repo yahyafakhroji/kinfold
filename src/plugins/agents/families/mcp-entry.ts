@@ -12,9 +12,10 @@ import { isRecord } from '../../../system/contract/event'
 import type { InstallEnv } from '../../../resources/install-plan/env'
 import { MCP_SERVER_NAME, type McpEntryState, type McpTarget, mcpServerScript } from '../../../resources/install-plan/mcp-config'
 import { mcpTarget } from '../../../resources/install-plan/mcp-wiring'
-import type { Action } from '../../../resources/install-plan/plan'
+import type { Action } from '../../../resources/install-plan/action'
 import type { AgentId } from '../profile'
-import { type JsonEdit, type Settings, plainJsonFileActions, plainJsonFileUninstallActions } from './json-file'
+import { type JsonEdit, plainJsonFileActions, plainJsonFileUninstallActions } from './json-file'
+import type { Settings } from '../../../resources/install-plan/files'
 import { readPlainJsonObject } from './plain-json'
 
 export interface McpEntrySpec {

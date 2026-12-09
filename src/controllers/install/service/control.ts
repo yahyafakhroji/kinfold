@@ -4,53 +4,10 @@
 
 import { linkedServiceFor } from '../../wsl/linked-service'
 import { type InstallEnv, platformOf } from '../../../resources/install-plan/env'
-import type { TextEncoding } from '../../../resources/install-plan/files'
 import { LaunchAgentService } from './launch-agent-service'
 import { ScheduledTaskService } from './scheduled-task-service'
 import { SystemdUserService } from './systemd-service'
-
-export type ServiceStep = 'start' | 'stop'
-
-export interface ServiceControl {
-  /** Shown to the user: "LaunchAgent". */
-  readonly label: string
-  /** The service's config file exists. */
-  isConfigured(): boolean
-  /** The OS has the service loaded. */
-  isRunning(): Promise<boolean>
-  /**
-   * The OS still knows the service though nothing of it runs, as a scheduled
-   * task does between runs; uninstall removes it then. Absent where a
-   * registered service is always a loaded one.
-   */
-  isRegistered?(): Promise<boolean>
-  /** Loads and starts it; retries the busy exit as the install plan does. */
-  start(): Promise<void>
-  /** Stops and unloads it; resolves once the OS no longer runs it. */
-  stop(): Promise<void>
-  /** The data folder the service config names; null when not configured. */
-  configuredDataDir(): string | null
-  /** KINFOLD_PORT in the service config; null when unset. */
-  configuredPort(): number | null
-  /** Pids and command names holding a file, for a refusal message; '' when unknown. */
-  fileHolders(path: string): Promise<string>
-  /** The config file install writes; null where this service has none yet. */
-  configPath(): string | null
-  /** That file's content for this port; null where configPath is null. */
-  configContent(port: number): string | null
-  /** How install writes that file; absent means UTF-8. */
-  readonly configEncoding?: TextEncoding
-  /**
-   * A second file the daemon reads at start, written and removed with the
-   * config; a change to it restarts the daemon like a config change. Only the
-   * scheduled task has one, its PATH, since task XML carries no environment.
-   */
-  sidecar?(): { path: string; content: string } | null
-  /** The dry-run line for a step: the launchctl argv on macOS. */
-  describe(step: ServiceStep): string
-  /** Why install cannot set the service up here, for the manual-start line; null when it can. */
-  unavailableReason(): string | null
-}
+import type { ServiceControl } from '../../../resources/install-plan/ports'
 
 /** The service for this platform; a WSL distro linked to a Windows install sees that install's task. */
 export function serviceFor(env: InstallEnv): ServiceControl {

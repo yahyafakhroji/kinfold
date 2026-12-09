@@ -2,13 +2,8 @@
 // for output. nodeTerminal() is null unless both ends are a TTY, so a pipe or
 // a CI run never reaches a prompt (and never prints a secret).
 
-import { type Key, decodeKeys } from './keys'
-
-export interface TerminalIO {
-  keys(): AsyncIterable<Key>
-  write(text: string): void
-  setRaw(on: boolean): void
-}
+import { decodeKeys } from './keys'
+import type { Key, TerminalIO } from '../../../resources/install-plan/ports'
 
 export function nodeTerminal(): TerminalIO | null {
   const stdin = process.stdin

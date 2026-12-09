@@ -12,7 +12,7 @@
 // arguments therefore never matches.
 
 import { join } from 'node:path'
-import { cmdWords, powershellWords } from '../../plugins/agents/families/hook-shell'
+import { cmdWords, powershellWords } from './hook-shell'
 import { osOf } from '../../system/platform/platform'
 import { LEGACY_CHECKOUT_PATHS, legacyCheckoutRoot } from './legacy-checkout-paths'
 

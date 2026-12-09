@@ -10,7 +10,7 @@ import { existsSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { InstallEnv } from '../../../resources/install-plan/env'
 import { readTextOrNull } from '../../../resources/install-plan/files'
-import type { Action } from '../../../resources/install-plan/plan'
+import type { Action } from '../../../resources/install-plan/action'
 import { osOf } from '../../../system/platform/platform'
 
 export type OwnedFileState = 'no' | 'yes' | 'stale' | 'foreign'

@@ -5,7 +5,7 @@
 // before there was a bar.
 
 import { clean } from './clean'
-import type { Mark, Progress } from './prompts'
+import type { Mark, Progress } from '../../../resources/install-plan/ports'
 
 export interface BarOptions {
   /** How many steps the bar counts; 0 draws a spinner with no bar. */

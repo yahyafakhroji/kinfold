@@ -7,7 +7,7 @@
 import { afterEach, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { CLAUDE_HOOK_EVENTS, samHookGroup } from '../../../resources/install-plan/claude-hooks'
+import { CLAUDE_HOOK_EVENTS, samHookGroup } from '../../../plugins/agents/families/claude-hooks'
 import { entryCommand, isOurEntry } from '../../../resources/install-plan/entry'
 import { installPaths } from '../../../resources/install-plan/env'
 import { LEGACY_CHECKOUT_PATHS } from '../../../resources/install-plan/legacy-checkout-paths'

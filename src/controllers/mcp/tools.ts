@@ -8,11 +8,11 @@
 import {
   type Parsed, type ProjectArg, type SearchArgs, type TimelineArgs, parseGetObservationsArgs, parseSearchArgs, parseTimelineArgs,
 } from './args'
-import { type FtsMode, ftsMatch, parseSearchQuery } from './fts'
+import { type FtsMode, ftsMatch, parseSearchQuery } from '../../resources/search/fts'
 import { MAX_FACT_CHARS, MAX_NARRATIVE_CHARS, MAX_SUMMARY_FIELD_CHARS, MAX_TITLE_CHARS, block, framed, indexLine, observationBlock, summaryLine } from './format'
-import { type VectorRow, fuseRanks } from './fusion'
+import { type VectorRow, fuseRanks } from '../../resources/search/fusion'
 import { oneLine } from '../../resources/context/pack'
-import type { FullObservation, IndexRow, MemoryReader, SearchFilters, SummaryItem } from './reader'
+import type { FullObservation, IndexRow, MemoryReader, SearchFilters, SummaryItem } from '../../resources/store/reader'
 import type { SemanticClient } from './semantic-client'
 import { MAX_K, type SemanticAnswer } from '../../resources/vectors/search'
 import { TOOL_DEFINITIONS } from './tool-definitions'

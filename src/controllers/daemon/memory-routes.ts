@@ -1,14 +1,14 @@
 // The memory browser's read routes: GET /memory/observations (filters,
 // search, pages), GET /memory/observations/:id and GET /memory/facets. Search
-// text goes through the MCP server's sanitizer (src/controllers/mcp/fts.ts), so the
+// text goes through the MCP server's sanitizer (src/resources/search/fts.ts), so the
 // dashboard and agents share one rule for what reaches FTS5 MATCH. Answers
 // hold observations only, never an event payload. Errors name the parameter,
 // never echo it, and the log line holds counts and the duration.
 
 import type { Parsed } from '../../resources/context/types'
 import { EVIDENCE_FILTERS } from '../mcp/args'
-import { ftsMatch, parseSearchQuery } from '../mcp/fts'
-import type { IndexRow } from '../mcp/reader'
+import { ftsMatch, parseSearchQuery } from '../../resources/search/fts'
+import type { IndexRow } from '../../resources/store/reader'
 import { OBSERVATION_TYPES, type ObservationType } from '../../resources/observer/types'
 import type { Database } from '../../resources/sqlite/types'
 import { type BrowseFilters, type Facets, type ObservationDetail, observationDetail } from '../../resources/store/memory-reads'

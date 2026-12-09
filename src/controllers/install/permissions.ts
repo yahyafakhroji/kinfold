@@ -7,14 +7,7 @@ import { chmodSync, existsSync, lstatSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { DATA_DIR_MODE, DATA_FILE_MODE } from '../../resources/store/data-dir'
 import { PROGRAM_MODE } from './self-install'
-
-export interface ModeChange {
-  /** Relative to the data dir; "." is the dir itself. */
-  path: string
-  kind: 'dir' | 'file'
-  from: number
-  to: number
-}
+import type { ModeChange } from '../../resources/install-plan/action'
 
 export interface ModeScan {
   changes: ModeChange[]

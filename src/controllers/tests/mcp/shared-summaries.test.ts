@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { insertLinks } from '../../../resources/store/observation-links'
 import { writeSharedSummary } from '../../../resources/store/summary-share'
 import { insertPrompt } from '../../../resources/store/writes'
-import { type MemoryReader, openMemoryReader } from '../../mcp/reader'
+import { type MemoryReader, openMemoryReader } from '../../../resources/store/reader'
 import { type McpFixture, NOW, PROJECT_A, T0, openMcpFixture, seedMcpObservation, seedMcpSession } from './test-support'
 import { type ToolResult, callTool } from '../../mcp/tools'
 

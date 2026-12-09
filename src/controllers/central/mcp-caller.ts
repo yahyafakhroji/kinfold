@@ -3,7 +3,7 @@
 // the data-folder token), and the daemon's relay asks the hub. Any failure is
 // an answer with no memory that says why.
 
-import { readDaemonEndpoint } from '../daemon/daemon-info'
+import { readDaemonEndpoint } from '../../resources/daemon-info/daemon-info'
 import { READ_TOOLS } from '../daemon/read-routes'
 import type { ToolCaller, ToolOutcome } from '../mcp/tools'
 import { parseToolOutcome, unavailableOutcome } from '../mcp/outcome'

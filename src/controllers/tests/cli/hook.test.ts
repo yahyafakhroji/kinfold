@@ -12,7 +12,7 @@ import { rebuildProjectPacks } from '../../../resources/context/packs'
 import { hideRecallLine, seedObservation } from '../../../resources/tests/context/test-support'
 import { upsertProject, upsertSession } from '../../../resources/store/writes'
 import { runHook as runHookInProcess } from '../../cli/hook'
-import { NUDGE_BUDGET_MS } from '../../cli/record'
+import { NUDGE_BUDGET_MS } from '../../../resources/capture/record'
 
 const HOOK = join(import.meta.dir, '../../cli/hook.ts')
 const FIXTURES = join(import.meta.dir, '../../../../test/fixtures/claude-code')

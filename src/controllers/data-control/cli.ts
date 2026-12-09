@@ -5,11 +5,11 @@
 // answers non-200 is exit 1 with the daemon's field message.
 
 import { isRecord } from '../../system/contract/event'
-import { readDaemonEndpoint } from '../daemon/daemon-info'
+import { readDaemonEndpoint } from '../../resources/daemon-info/daemon-info'
 import type { FindingsView } from '../daemon/data-routes'
 import type { DataArgs } from '../install/args'
 import type { InstallEnv } from '../../resources/install-plan/env'
-import type { Mark, Row } from '../install/prompt/prompts'
+import type { Mark, Row } from '../../resources/install-plan/ports'
 import { type DataSettings, RETENTION_TABLES } from '../../resources/store/data-settings-store'
 import type { Finding } from '../../resources/store/findings-store'
 import type { PurgeReport } from '../../resources/data-control/purge'

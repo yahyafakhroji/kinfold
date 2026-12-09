@@ -6,7 +6,7 @@
 
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { daemonSecrets } from '../../controllers/daemon/main'
+import { daemonSecrets } from './daemon-secrets'
 import { readEnv } from '../../system/env-names'
 import { processKeyStoreDeps } from '../secrets/key-store-record'
 import { DAEMON_INFO_FILE } from '../store/data-dir'

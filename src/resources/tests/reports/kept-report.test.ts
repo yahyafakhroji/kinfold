@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { keptReport } from '../../dashboard/kept-report'
+import { keptReport } from '../../reports/kept-report'
 
 function controlled() {
   let calls = 0

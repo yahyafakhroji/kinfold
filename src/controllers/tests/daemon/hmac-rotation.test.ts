@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalizeClaudeCode } from '../../../plugins/adapters/claude-code'
-import { recordEvent } from '../../cli/record'
+import { recordEvent } from '../../../resources/capture/record'
 import { ulid } from '../../../system/contract/ulid'
 import { markerRefs, redactText, refMatches } from '../../../resources/redaction/redact'
 import type { CredentialProvider } from '../../../resources/secrets/credentials'

@@ -4,7 +4,7 @@
 // so there is never more than one code that can pair a device.
 
 import { newInviteCode, newSalt, verifierFor } from './code'
-import { INVITES_FILE, centralPath, readJsonFile, removeCentralFile, writePrivateJson } from './paths'
+import { INVITES_FILE, centralPath, readJsonFile, removeCentralFile, writePrivateJson } from '../../resources/central/paths'
 
 export const INVITE_LIFE_MS = 10 * 60_000
 export const INVITE_TRIES = 5

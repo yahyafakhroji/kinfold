@@ -9,7 +9,8 @@ import * as clack from '@clack/prompts'
 import type { Readable, Writable } from 'node:stream'
 import { styleText } from 'node:util'
 import { createBar } from './bar'
-import { type Busy, type Choice, type Mark, type Progress, PromptCancelled, type Prompts, clean } from './prompts'
+import { PromptCancelled, clean } from './prompts'
+import type { Busy, Choice, Mark, Progress, Prompts } from '../../../resources/install-plan/ports'
 
 export interface PromptStreams {
   input: Readable

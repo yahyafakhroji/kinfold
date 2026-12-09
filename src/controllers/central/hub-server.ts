@@ -10,7 +10,7 @@
 // every route but the capture batch and the import, which carry many events.
 
 import { type AuthDeps, HEADER, checkSender, sameNode, verifyCentralRequest } from './auth'
-import { isPlainName } from './mode'
+import { isPlainName } from '../../resources/central/mode'
 import { hubProof, proofKey, verifyDeviceProof } from './code'
 import { addDevice, findDevice } from './devices'
 import { pendingInvite, redeemInvite } from './invites'

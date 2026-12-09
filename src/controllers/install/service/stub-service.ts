@@ -4,7 +4,7 @@
 
 import { notSupportedYet } from '../../../system/platform/platform'
 import type { InstallEnv } from '../../../resources/install-plan/env'
-import type { ServiceControl, ServiceStep } from './control'
+import type { ServiceControl, ServiceStep } from '../../../resources/install-plan/ports'
 
 export const NOT_SET_UP_REASON = 'not set up on this platform yet'
 

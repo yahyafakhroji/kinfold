@@ -20,6 +20,9 @@ export const LEGACY_MCP_SERVER_NAME = 'shared-agent-memory'
 export const PLUGIN_FILE_NAME = 'kinfold.js'
 export const LEGACY_PLUGIN_FILE_NAME = 'shared-agent-memory.js'
 
+/** In the data dir: the agent versions `kinfold install` recorded, which a hook reads (plugins/adapters/host-version.ts). */
+export const HOST_VERSIONS_FILE = 'host-versions.json'
+
 /** First-line ownership marker of the OpenCode plugin shim. */
 export const SHIM_MARKER = 'kinfold'
 export const LEGACY_SHIM_MARKER = 'shared-agent-memory'

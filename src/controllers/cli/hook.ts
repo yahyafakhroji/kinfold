@@ -34,7 +34,7 @@ import type { NormalizedEvent } from '../../system/contract/event'
 import { isObserverProcess } from '../../resources/observer/env'
 import { resolveDataDir } from '../../resources/store/data-dir'
 import { applyDataDirFlag } from '../../resources/store/data-dir-flag'
-import { recordEvent } from './record'
+import { recordEvent } from '../../resources/capture/record'
 import { errorMessage } from '../../system/errors'
 
 export type ErrorSink = (line: string) => void

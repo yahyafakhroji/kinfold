@@ -8,13 +8,13 @@ import { join } from 'node:path'
 import { parseEmbeddingSettings, type EmbeddingSettings } from '../../resources/vectors/embedding-settings'
 import { isRecord } from '../../system/contract/event'
 import { DEFAULT_PORT } from '../daemon/port'
-import { readDaemonEndpoint } from '../daemon/daemon-info'
+import { readDaemonEndpoint } from '../../resources/daemon-info/daemon-info'
 import type { ObserverSettingsView } from '../daemon/settings-route'
 import type { DisplayChange } from '../../resources/store/display-settings'
 import type { ObserverSettingsInput } from '../../resources/store/observer-settings-store'
 import { DAEMON_INFO_FILE } from '../../resources/store/data-dir'
 import type { InstallEnv } from '../../resources/install-plan/env'
-import type { ServiceControl } from './service/control'
+import type { ServiceControl } from '../../resources/install-plan/ports'
 
 const HEALTH_TIMEOUT_MS = 1_000
 const REQUEST_TIMEOUT_MS = 5_000

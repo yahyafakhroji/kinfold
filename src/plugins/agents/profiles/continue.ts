@@ -16,7 +16,7 @@
 import { type InstallEnv } from '../../../resources/install-plan/env'
 import { MCP_SERVER_NAME } from '../../../resources/install-plan/mcp-config'
 import { mcpTarget } from '../../../resources/install-plan/mcp-wiring'
-import { MCP_HOST_ENV } from '../../../controllers/mcp/read-reporter'
+import { MCP_HOST_ENV } from '../../../resources/reads/read-reporter'
 import { type AgentProfile, type Capabilities, NO_TOOLS_OFF } from '../profile'
 
 const HOST = 'continue'

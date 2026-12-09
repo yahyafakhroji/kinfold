@@ -9,7 +9,7 @@ import { loadOrCreateKey } from './client'
 import { type HubAnswer, type RunningHub, bindAddress, startHubServer } from './hub-server'
 import { type CentralCore, hubRoutes } from './hub-routes'
 import { publicKeyOf } from './keys'
-import { HUB_KEY_FILE } from './paths'
+import { HUB_KEY_FILE } from '../../resources/central/paths'
 import { type Tailscale, type TailscaleIdentity, isTailscaleProblem } from './tailscale'
 
 export const HUB_RETRY_MS = 30_000

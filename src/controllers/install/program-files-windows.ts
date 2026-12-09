@@ -6,7 +6,7 @@
 
 import * as fs from 'node:fs'
 import { win32 } from 'node:path'
-import type { ProgramFiles } from './program-files'
+import type { ProgramFiles } from '../../resources/install-plan/ports'
 
 export const OLD_PROGRAM_PREFIX = '.kinfold-old-'
 

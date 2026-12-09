@@ -6,7 +6,7 @@ import { envName } from '../../../../system/env-names'
 import { DB_KEY_REF } from '../../../../resources/secrets/credentials'
 import { installPaths } from '../../../../resources/install-plan/env'
 import { bootoutArgv, bootstrapArgv, LAUNCHCTL, plistContent } from '../../../install/launch-agent'
-import { BOOTSTRAP_ATTEMPTS } from '../../../../resources/install-plan/plan'
+import { BOOTSTRAP_ATTEMPTS } from '../../../install/plan'
 import { type FakeWorld, UID, createWorld } from '../test-support'
 import { LaunchAgentService, LSOF, PS } from '../../../install/service/launch-agent-service'
 

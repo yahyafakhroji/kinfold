@@ -8,7 +8,7 @@
 import { INSTALL_PROFILES } from '../../plugins/agents/install-profiles'
 import type { AgentId, ProfileTable } from '../../plugins/agents/profile'
 import type { ObserverProvider } from '../../resources/observer/types'
-import { type HostDetection, detectFromSpec } from '../../resources/install-plan/detectors'
+import { type HostDetection, detectFromSpec } from '../../plugins/agents/detectors'
 import { type InstallEnv, platformOf } from '../../resources/install-plan/env'
 
 interface ProviderCli {

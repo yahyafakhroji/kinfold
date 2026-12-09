@@ -6,7 +6,7 @@
 // search runs on FTS alone; this never throws. The query goes to the daemon
 // only and is never logged here.
 
-import { readDaemonEndpoint } from '../daemon/daemon-info'
+import { readDaemonEndpoint } from '../../resources/daemon-info/daemon-info'
 import { isRecord } from '../../system/contract/event'
 import type { NearestFilters, VectorHit } from '../../resources/store/vector-store'
 import type { SemanticAnswer } from '../../resources/vectors/search'

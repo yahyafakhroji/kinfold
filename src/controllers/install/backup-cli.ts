@@ -19,7 +19,7 @@ import { applyRestore, inspectBackup, stageSnapshot } from '../../resources/back
 import { snapshotStoreFile } from '../../resources/backup/snapshot'
 import { applyUndo } from '../../resources/backup/undo'
 import { isRecord } from '../../system/contract/event'
-import { readDaemonEndpoint } from '../daemon/daemon-info'
+import { readDaemonEndpoint } from '../../resources/daemon-info/daemon-info'
 import { DB_KEY_REF } from '../../resources/secrets/credentials'
 import { dbKeyStoreOf } from '../../resources/sqlite/keys'
 import { fileState, maintenancePath } from '../../resources/sqlite/open'
@@ -32,7 +32,7 @@ import { checkHealth, readDaemonInfo } from './daemon-client'
 import { type InstallEnv, errorMessage } from '../../resources/install-plan/env'
 import { EXIT_FAILED, EXIT_OK } from './install'
 import { keyStoreOf } from './key-store-choice'
-import type { CommandBusy } from './prompt/frame'
+import type { CommandBusy } from '../../resources/install-plan/ports'
 import { PromptCancelled } from './prompt/prompts'
 
 class Refusal extends Error {}

@@ -10,7 +10,8 @@ import type { Database } from '../../resources/sqlite/types'
 import { projectDisplayName } from '../../resources/store/context-store'
 import { HOST_PATTERN, MAX_PROJECT_CHARS } from '../watch/reads'
 import type { RouteAnswer } from './data-routes'
-import type { TurnEnd, TurnUsage } from './transcript-usage'
+import type { TurnEnd } from './transcript-usage'
+import type { TurnUsage } from '../../system/debug/trace'
 
 interface SessionRow {
   host: string

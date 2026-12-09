@@ -3,7 +3,7 @@
 // restart. A file that does not parse lists nothing: no device is trusted
 // from a list that cannot be read.
 
-import { DEVICES_FILE, centralPath, readJsonFile, writePrivateJson } from './paths'
+import { DEVICES_FILE, centralPath, readJsonFile, writePrivateJson } from '../../resources/central/paths'
 
 export interface PairedDevice {
   id: string

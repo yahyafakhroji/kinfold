@@ -38,7 +38,7 @@ import { type InstallEnv, errorMessage, platformOf } from '../../resources/insta
 import type { OsName } from '../../system/platform/platform'
 import { EXIT_FAILED, EXIT_OK } from './install'
 import { capitalized, keyStoreOf } from './key-store-choice'
-import { HEALTH_WAIT_MS } from '../../resources/install-plan/plan'
+import { HEALTH_WAIT_MS } from './plan'
 import { PromptCancelled } from './prompt/prompts'
 import { confirmRecoveryCode, recoverySinkFromEnv } from './recovery-confirm'
 import { managedServiceOf } from './service/control'

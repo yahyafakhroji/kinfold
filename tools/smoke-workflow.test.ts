@@ -87,6 +87,12 @@ describe('ci workflow', () => {
     expect(types).not.toContain('matrix')
   })
 
+  test('types checks the layers after the typecheck', () => {
+    const text = workflow('ci.yml')
+    const types = text.slice(text.indexOf('\n  types:'), text.indexOf('\n  changeset:'))
+    expect(types).toMatch(/- name: Typecheck\n[\s\S]*- name: Check the layers\n {8}timeout-minutes: 2\n {8}run: bun tools\/check-layers\.ts\n/)
+  })
+
   test('a new push to a pull request cancels its running ci; pushes to main never do', () => {
     const text = workflow('ci.yml')
     expect(text).toContain("concurrency:\n  group: ci-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.sha }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n")

@@ -5,12 +5,22 @@
 // numbers and the redacted prompt's terms; never a transcript's text.
 
 import { randomBytes } from 'node:crypto'
-import type { TurnUsage } from '../../controllers/daemon/transcript-usage'
 
 export const TRACE_MAX_EVENTS = 400
 export const TRACE_MAX_BYTES = 1_048_576
 /** A debug watcher polls once a second; this long after its last read it is gone. */
 export const WATCHING_MS = 15_000
+
+/** One turn's token and tool counts, as the daemon reads them from a transcript (controllers/daemon/transcript-usage.ts). */
+export interface TurnUsage {
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  cacheCreationTokens: number
+  toolCalls: number
+  /** From the prompt to the last model entry; null when the transcript gives no usable times. */
+  durationMs: number | null
+}
 
 export type CandidateSource = 'keyword' | 'meaning' | 'keyword and meaning' | 'previous prompt'
 

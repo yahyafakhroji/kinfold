@@ -7,19 +7,7 @@ import type { PlatformInfo } from '../../../system/platform/platform'
 import { bitlockerCheck } from './bitlocker'
 import { fileVaultCheck } from './filevault'
 import { luksCheck } from './luks'
-
-export type DiskEncryptionState =
-  | { kind: 'on' }
-  | { kind: 'off'; advice: string }
-  | { kind: 'unknown'; detail: string }
-  /** No check exists here: status prints no line. */
-  | { kind: 'cannot-check' }
-
-export interface DiskEncryptionCheck {
-  /** "FileVault", "LUKS", "BitLocker". */
-  readonly name: string
-  check(env: InstallEnv): Promise<DiskEncryptionState>
-}
+import type { DiskEncryptionCheck, DiskEncryptionState } from '../../../resources/install-plan/ports'
 
 export function diskEncryptionCheckFor(platform: PlatformInfo): DiskEncryptionCheck {
   switch (platform.os) {

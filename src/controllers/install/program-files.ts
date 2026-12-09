@@ -7,13 +7,7 @@ import { renameSync, rmSync } from 'node:fs'
 import type { PlatformInfo } from '../../system/platform/platform'
 import { type InstallEnv, platformOf } from '../../resources/install-plan/env'
 import { windowsProgramFiles } from './program-files-windows'
-
-export interface ProgramFiles {
-  /** Puts the verified temp file at target. POSIX: renameSync. */
-  replace(temp: string, target: string): void
-  /** Removes the bin folder; returns the paths it had to leave behind. POSIX: a recursive remove, []. */
-  removeBinDir(dir: string): string[]
-}
+import type { ProgramFiles } from '../../resources/install-plan/ports'
 
 export const posixProgramFiles: ProgramFiles = {
   replace: (temp, target) => renameSync(temp, target),

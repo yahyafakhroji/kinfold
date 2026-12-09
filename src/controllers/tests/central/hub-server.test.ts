@@ -9,7 +9,7 @@ import { type HubServerDeps, MAX_BATCH_BYTES, bindAddress, handleHubRequest, sta
 import { createInvite } from '../../central/invites'
 import { bodyHash, newKeyPair, verifyReply } from '../../central/keys'
 import type { TailscaleIdentity } from '../../central/tailscale'
-import { readJsonFile } from '../../central/paths'
+import { readJsonFile } from '../../../resources/central/paths'
 
 const hubKey = newKeyPair()
 const device = newKeyPair()

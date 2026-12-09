@@ -13,9 +13,9 @@ import { WINDOWS_QUERY_TIMEOUT_MS, powershellArgv, psLiteral } from '../access/w
 import { checkHealth, readDaemonInfo } from '../daemon-client'
 import { decodeText } from '../../../resources/install-plan/files'
 import type { CommandResult, InstallEnv } from '../../../resources/install-plan/env'
-import { HEALTH_WAIT_MS } from '../../../resources/install-plan/plan'
+import { HEALTH_WAIT_MS } from '../plan'
 import { windowsJoin, windowsSystemTool } from '../windows-system-path'
-import type { ServiceControl, ServiceStep } from './control'
+import type { ServiceControl, ServiceStep } from '../../../resources/install-plan/ports'
 import { SERVICE_PATH_FILE, servicePathContent, servicePathFor } from './service-path'
 import { errorCode } from '../../../system/errors'
 

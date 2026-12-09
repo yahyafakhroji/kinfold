@@ -7,7 +7,7 @@
 
 import { FRAME_CLOSE, FRAME_OPEN, formatAge, oneLine } from '../../resources/context/pack'
 import { contradictionLabel } from '../../resources/context/types'
-import type { FullObservation, IndexRow, SummaryItem } from './reader'
+import type { FullObservation, IndexRow, SummaryItem } from '../../resources/store/reader'
 
 export const MAX_RESULT_CHARS = 24_000
 export const MAX_TITLE_CHARS = 200

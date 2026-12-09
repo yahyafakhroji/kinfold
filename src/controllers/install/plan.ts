@@ -8,114 +8,34 @@ import { randomBytes } from 'node:crypto'
 import { chmodSync, closeSync, fsyncSync, linkSync, mkdirSync, openSync, rmSync, writeSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fsyncDirectory } from '../../system/fs/atomic'
-import { HMAC_LEGACY_REF } from '../secrets/hmac-keys'
-import { type KeyStoreRecord, keyStoreRecordContent, readKeyStoreRecord, recordUnreadableMessage } from '../secrets/key-store-record'
-import { KEY_STORE_MODULES } from '../secrets/stores/select'
-import type { EmbeddedAssets } from '../../system/runtime/embedded'
-import type { ObserverSettingsInput } from '../store/observer-settings-store'
-import type { DisplayChange } from '../store/display-settings'
-import { START_WAIT_MS, putDisplaySettings, putEmbeddingSettings, putObserverSettings, waitForHealth, waitForStart } from '../../controllers/install/daemon-client'
-import type { EmbeddingSettings } from '../vectors/embedding-settings'
-import { createDbKey, createPlainStore, describeCreateDbKey, describeCreatePlainStore } from '../../controllers/install/db-encryption'
-import { type InstallEnv, installPaths, noticeOf } from './env'
-import { NOT_FOUND_EXIT } from '../../controllers/install/system'
-import { requireKeyStore } from '../../controllers/install/key-store-choice'
-import { type TextEncoding, encodeText, readTextOrNull, writeBackup, writeFileAtomic } from './files'
-import { backupRemovalSummary, removeHmacBackup, removeRedundantBackup, restoreLegacyKey } from '../../controllers/install/hmac-cleanup'
-import { type ModeChange, applyModeChange, describeModeChange } from '../../controllers/install/permissions'
-import { describeEmbeddedSqlite3mcInstall, describeSqlite3mcInstall, installEmbeddedSqlite3mc, installSqlite3mc } from '../../controllers/install/sqlite3mc-install'
-import { describeEmbeddedVec0Install, installEmbeddedVec0, installVec0 } from '../../controllers/install/vec0-install'
-import { CLAUDE_MCP_REMOVE_ARGV, claudeAddArgv, rollbackSafe } from './mcp-wiring'
-import { installProgram } from '../../controllers/install/self-install'
-import { leftBehindLine, programFilesOf } from '../../controllers/install/program-files'
+import { HMAC_LEGACY_REF } from '../../resources/secrets/hmac-keys'
+import { type KeyStoreRecord, keyStoreRecordContent, readKeyStoreRecord, recordUnreadableMessage } from '../../resources/secrets/key-store-record'
+import { KEY_STORE_MODULES } from '../../resources/secrets/stores/select'
+import { START_WAIT_MS, putDisplaySettings, putEmbeddingSettings, putObserverSettings, waitForHealth, waitForStart } from './daemon-client'
+import { createDbKey, createPlainStore, describeCreateDbKey, describeCreatePlainStore } from './db-encryption'
+import { type InstallEnv, installPaths, noticeOf } from '../../resources/install-plan/env'
+import { NOT_FOUND_EXIT } from './system'
+import { requireKeyStore } from './key-store-choice'
+import { encodeText, readTextOrNull, writeBackup, writeFileAtomic } from '../../resources/install-plan/files'
+import { backupRemovalSummary, removeHmacBackup, removeRedundantBackup, restoreLegacyKey } from './hmac-cleanup'
+import { applyModeChange, describeModeChange } from './permissions'
+import type { Action } from '../../resources/install-plan/action'
+import { describeEmbeddedSqlite3mcInstall, describeSqlite3mcInstall, installEmbeddedSqlite3mc, installSqlite3mc } from './sqlite3mc-install'
+import { describeEmbeddedVec0Install, installEmbeddedVec0, installVec0 } from './vec0-install'
+import { CLAUDE_MCP_REMOVE_ARGV, claudeAddArgv, rollbackSafe } from '../../resources/install-plan/mcp-wiring'
+import { installProgram } from './self-install'
+import { leftBehindLine, programFilesOf } from './program-files'
 import { checkDaemonDown, copyKeychainEntry, describeCopyKeychainEntry, describeMoveDataDir, describeRemoveLegacyEntry, moveDataDir, removeLegacyEntry, stopLegacyAgent } from './rename-migration'
-import { legacyBootoutArgv } from '../../controllers/install/launch-agent'
-import type { Vec0Asset } from '../vectors/vec0-release'
-import type { ServiceStep } from '../../controllers/install/service/control'
-import { type InstallRecord, writeInstallRecord } from './setup/record'
-import { linkCommand, unlinkCommand } from '../../controllers/install/path-setup'
-import { type UserPathChange, changeWindowsUserPath } from '../../controllers/install/path-windows'
+import { legacyBootoutArgv } from './launch-agent'
+import type { ServiceStep } from '../../resources/install-plan/ports'
+import { writeInstallRecord } from '../../resources/install-plan/setup/record'
+import { linkCommand, unlinkCommand } from './path-setup'
+import { changeWindowsUserPath } from './path-windows'
 
 export const HEALTH_WAIT_MS = 15_000
 /** How long launchctl, a host's own CLI or any other command a plan step runs may take. */
 export const COMMAND_TIMEOUT_MS = 15_000
 export const TAKEOVER_WAIT_MS = 300_000
-
-export type Action =
-  | { kind: 'mkdir'; path: string; mode: number }
-  | { kind: 'chmod'; dataDir: string; change: ModeChange }
-  | { kind: 'touch'; path: string; mode: number }
-  | { kind: 'backup'; from: string; to: string }
-  /**
-   * `before`, when given, is the file's text as the plan read it (null: there was no file), for a file the user or an
-   * agent also edits. The write is refused if the file no longer reads that way: `content` was merged from that text,
-   * so writing it would drop whatever was saved in between.
-   */
-  | { kind: 'write'; path: string; content: string; mode: number; summary: string; encoding?: TextEncoding; before?: string | null }
-  /** recursive: a directory and everything in it (hmac.d/ on --remove-hmac-keys). */
-  /** install.json, merged with what is on disk at the moment of the write (writeInstallRecord). */
-  | { kind: 'install-record'; path: string; dataDir: string; record: InstallRecord; summary: string }
-  | { kind: 'remove'; path: string; summary: string; recursive?: boolean }
-  /** <dataDir>/bin, through the platform's program files: a file a running program holds is named and left. */
-  | { kind: 'remove-program-dir'; path: string; summary: string }
-  /** A start or stop through the platform's service; description is its dry-run line, filled at plan time. */
-  | { kind: 'service'; step: ServiceStep; description: string }
-  /** A host CLI call such as `claude mcp add-json`; argv holds no secret, so it prints whole. */
-  | { kind: 'command'; argv: readonly string[]; summary: string; whenMissing?: string }
-  /** Swaps our Claude Code MCP entry: remove, add the new one, and put `previous` back if the add fails. Neither entry holds a secret. */
-  | { kind: 'claude-mcp-replace'; previous: Record<string, unknown>; next: Record<string, unknown> }
-  | { kind: 'wait-takeover'; pid: number | null; port: number }
-  | { kind: 'wait-health' }
-  | { kind: 'settings-put'; input: ObserverSettingsInput }
-  /** The display switches named by a flag (--show-recall, --holdout and their opposites), sent to the running daemon. */
-  | { kind: 'display-put'; change: DisplayChange }
-  | { kind: 'embedding-put'; settings: EmbeddingSettings }
-  /** description: the store's own dry-run text, filled at plan time; the value prints as <hidden>. */
-  | { kind: 'secret-set'; ref: string; value: string; description: string }
-  | { kind: 'secret-delete'; ref: string; description: string; summary?: string }
-  /** Removed only after a key store read-back and a master-mode /health; else kept with the reason. */
-  | { kind: 'remove-hmac-backup'; path: string; storeLabel: string }
-  /** hmac.key written back from the key store's hmac-legacy before the HMAC entries go. */
-  | { kind: 'restore-hmac-legacy'; path: string; storeLabel: string }
-  /** --remove-hmac-keys stops here while any daemon answers /health; a hand-started one would write a new sub-key afterwards. */
-  | { kind: 'hmac-daemon-down'; pid: number | null; port: number }
-  /** A kept install backup, removed only when it equals hmac.key on disk (restored by then); else kept. */
-  | { kind: 'remove-redundant-hmac-backup'; path: string; legacyPath: string }
-  /** The pinned sqlite-vec build, downloaded and hash-checked twice before it is written. */
-  | { kind: 'install-vec0'; path: string; asset: Vec0Asset }
-  /** The sqlite-vec build the program carries, checked against its recorded hash before it is written. */
-  | { kind: 'install-vec0-embedded'; path: string; asset: EmbeddedAssets['vec0'] }
-  /** sqlite3mc built here from the pinned amalgamation; every process opens the store through it. */
-  | { kind: 'install-sqlite3mc'; path: string }
-  /** The sqlite3mc build the program carries, checked against its recorded hash before it is written. */
-  | { kind: 'install-sqlite3mc-embedded'; path: string; asset: EmbeddedAssets['sqlite3mc'] }
-  /** The running program copied to <dataDir>/bin, after its release checksum was checked. */
-  | { kind: 'install-program'; from: string; to: string; assetName: string | null; expectedSha256: string | null; check: boolean }
-  /**
-   * db-key for a store the daemon has yet to create, added without replacing any entry: made at run time,
-   * or `key`, the one whose recovery code was shown (it prints as <hidden>).
-   */
-  | { kind: 'create-db-key'; path: string; storeLabel: string; key?: string }
-  /** --no-encrypt on a new store: an empty plaintext store, made before the daemon could create it encrypted. */
-  | { kind: 'create-plain-store'; path: string }
-  /** key-store.json: the store chosen at install, which every later process opens without probing. */
-  | { kind: 'record-key-store'; path: string; record: KeyStoreRecord }
-  /** Rename migration: bootout dev.shared-agent-memory.daemon when launchd has it loaded. */
-  | { kind: 'stop-legacy-agent'; uid: number }
-  /** Rename migration: stops here while any daemon answers /health; it would keep writing to the store being moved. */
-  | { kind: 'migration-daemon-down'; port: number; waitMs: number }
-  /** Rename migration: the old service's value created under kinfold (never replacing one) and read back equal; a different kinfold value throws. */
-  | { kind: 'copy-keychain-entry'; ref: string }
-  /** Rename migration: one renameSync, then a symlink at `from` pointing to `to`; linkOnly when the rename ran already. */
-  | { kind: 'move-data-dir'; from: string; to: string; linkOnly?: boolean }
-  /** Rename migration: the old service's entry deleted, only while the kinfold copy reads back equal. */
-  | { kind: 'remove-legacy-keychain-entry'; ref: string }
-  /** ~/.local/bin/kinfold as a link to the installed program; never over a file that is not that link. */
-  | { kind: 'link-command'; path: string; target: string }
-  /** That link removed, only while it still points at `target`. */
-  | { kind: 'unlink-command'; path: string; target: string }
-  /** <dataDir>\bin added to or taken off the user PATH in HKCU, and open programs told. */
-  | { kind: 'windows-user-path'; change: UserPathChange; dir: string }
 
 /** A step that ran but chose to leave something in place, and why. */
 export interface StepNote {
@@ -246,7 +166,7 @@ async function waitFor(env: InstallEnv, wantUp: boolean, timeoutMs: number, fail
 }
 
 // Loaded on use: the service module imports this one for HEALTH_WAIT_MS at its top level.
-const loadServiceControl = (): Promise<typeof import('../../controllers/install/service/control')> => import('../../controllers/install/service/control')
+const loadServiceControl = (): Promise<typeof import('./service/control')> => import('./service/control')
 
 async function runServiceStep(env: InstallEnv, step: ServiceStep): Promise<void> {
   const service = (await loadServiceControl()).serviceOf(env)

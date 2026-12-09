@@ -21,7 +21,7 @@ import { type InjectionDuration, type InjectionTotals, type RunRow, type StateCo
 import { relatedServedSince } from '../store/related-served-store'
 import { type HitRateSummary, summarizeHitRate } from './hit-rate'
 import { type ImpactSummary, impactSummary } from './impact'
-import { type KeptReport, keptReport } from '../../controllers/dashboard/kept-report'
+import { type KeptReport, keptReport } from './kept-report'
 
 export interface Percentiles {
   samples: number

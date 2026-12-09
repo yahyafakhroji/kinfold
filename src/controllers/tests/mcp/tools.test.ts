@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { FRAME_CLOSE, FRAME_OPEN } from '../../../resources/context/pack'
 import { FRAME_NOTICE, MAX_RESULT_CHARS } from '../../mcp/format'
-import { type MemoryReader, openMemoryReader } from '../../mcp/reader'
+import { type MemoryReader, openMemoryReader } from '../../../resources/store/reader'
 import { type McpFixture, NOW, PAYLOAD_MARKER, PROJECT_A, PROJECT_B, T0, openMcpFixture, seedMcpObservation } from './test-support'
 import { type ToolResult, callTool } from '../../mcp/tools'
 

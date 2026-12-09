@@ -12,9 +12,9 @@ import type { InstallEnv } from './env'
 import { entryCommand, entryIdentity } from './entry'
 import { plannedBackup, readJsonObject, serializeJson } from './files'
 import { LEGACY_MCP_SERVER_NAME } from '../../system/names'
-import { MCP_HOST_ENV } from '../../controllers/mcp/read-reporter'
+import { MCP_HOST_ENV } from '../reads/read-reporter'
 import { MCP_SERVER_NAME, type McpEntryState, type McpTarget, claudeMcpEntry, hasOurMcpEntryNamed, openCodeMcpEntry, inspectMcpEntry, mergeMcpEntry, removeMcpEntry, removeMcpEntryNamed } from './mcp-config'
-import type { Action } from './plan'
+import type { Action } from './action'
 
 /** Same modes install.ts gives the files it creates in a host's config dir. */
 const DIR_MODE = 0o755
@@ -192,4 +192,25 @@ export function mcpStatusLines(env: InstallEnv): string[] {
     `  claude-code: ${claudeMcpState(env)} in ${paths.claudeUserConfig}`,
     `  opencode: ${opencodeMcpState(env)} in ${paths.opencodeConfig}`,
   ]
+}
+
+/**
+ * `claude mcp remove` for the entry under the old name, when it runs our
+ * server. The install plan puts it after the kinfold add-json, so Claude Code
+ * is never left without a memory server.
+ */
+export function legacyClaudeMcpRemoval(env: InstallEnv): Action[] {
+  const path = mcpPaths(env).claudeUserConfig
+  try {
+    const file = readJsonObject(path)
+    if (!file.exists || !hasOurMcpEntryNamed(file.value, 'claude-code', LEGACY_MCP_SERVER_NAME)) return []
+  } catch {
+    env.out(`claude-code: ${path} could not be read; a ${LEGACY_MCP_SERVER_NAME} MCP entry in it is left alone`)
+    return []
+  }
+  return [{
+    kind: 'command',
+    argv: ['claude', 'mcp', 'remove', '--scope', 'user', LEGACY_MCP_SERVER_NAME],
+    summary: 'unregister the MCP server under its old name from Claude Code, now that the kinfold one is registered',
+  }]
 }

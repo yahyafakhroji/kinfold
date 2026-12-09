@@ -9,7 +9,7 @@ import { type CommandResult, installPaths } from '../../../resources/install-pla
 import { installedProgramPath } from '../../../resources/install-plan/entry'
 import { EXIT_OK, install } from '../../install/install'
 import { LAUNCHCTL, bootoutArgv } from '../../install/launch-agent'
-import type { ServiceControl } from '../../install/service/control'
+import type { ServiceControl } from '../../../resources/install-plan/ports'
 import { LaunchAgentService } from '../../install/service/launch-agent-service'
 import { PROGRAM_MODE, installProgram, parseSha256Sums, programInstallActions, releaseAssetName, releaseSumsUrl, verifyProgram } from '../../install/self-install'
 import { posixProgramFiles } from '../../install/program-files'

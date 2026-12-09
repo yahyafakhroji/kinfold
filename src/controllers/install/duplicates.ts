@@ -6,7 +6,7 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { samScriptsIn } from '../../resources/install-plan/claude-hooks'
+import { samScriptsIn } from '../../plugins/agents/families/claude-hooks'
 import { readJsonObject } from '../../resources/install-plan/files'
 import { shimTarget } from './opencode-shim'
 import { CLI_NAME, PRODUCT } from '../../system/names'

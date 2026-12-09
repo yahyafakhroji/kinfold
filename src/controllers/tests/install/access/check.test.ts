@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { EXIT_OK, install } from '../../../install/install'
 import { status } from '../../../install/status'
 import { type FakeWorld, YES, createWorld } from '../test-support'
-import type { DataDirAccess } from '../../../install/access/check'
+import type { DataDirAccess } from '../../../../resources/install-plan/ports'
 import { dataDirAccessFor } from '../../../install/access/check'
 import { posixOnly } from '../../../../../test/platform-guards'
 

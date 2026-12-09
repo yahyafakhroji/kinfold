@@ -12,7 +12,8 @@
 import { isRecord } from '../../../system/contract/event'
 import type { InstallEnv } from '../../../resources/install-plan/env'
 import type { AgentId } from '../profile'
-import type { JsonEdit, Settings } from './json-file'
+import type { JsonEdit } from './json-file'
+import type { Settings } from '../../../resources/install-plan/files'
 import { type HookTarget, type JsonHooksSpec, type WiringState, hookTarget, jsonHookScript, shellCommand } from './json-hooks'
 import { readPlainJsonObject } from './plain-json'
 

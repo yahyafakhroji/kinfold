@@ -20,7 +20,7 @@ import { diskCheckOf, diskEncryptionLine } from './disk/check'
 import { type InstallEnv, errorMessage } from '../../resources/install-plan/env'
 import { keyStoreOf, readKeyStore } from './key-store-choice'
 import { ChoiceError } from './observer-choice'
-import type { Action } from '../../resources/install-plan/plan'
+import type { Action } from '../../resources/install-plan/action'
 import type { EncryptionAnswer } from './setup/wizard'
 
 const foundLine = (store: KeyStore): string => `database: ${store.label} entry ${DB_KEY_REF} found; the new store is created encrypted with it`

@@ -4,8 +4,8 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { AgentId, DetectionSpec } from '../../plugins/agents/profile'
-import { type InstallEnv, installPaths } from './env'
+import type { AgentId, DetectionSpec } from './profile'
+import { type InstallEnv, installPaths } from '../../resources/install-plan/env'
 
 export const VERSION_TIMEOUT_MS = 5_000
 const MIN_OPENCODE_MAJOR = 2

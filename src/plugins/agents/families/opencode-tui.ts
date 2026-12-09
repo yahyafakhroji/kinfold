@@ -22,7 +22,7 @@ import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { InstallEnv } from '../../../resources/install-plan/env'
 import { describeTextChange, readTextOrNull } from '../../../resources/install-plan/files'
-import type { Action } from '../../../resources/install-plan/plan'
+import type { Action } from '../../../resources/install-plan/action'
 import { LEGACY_SHIM_MARKER, SHIM_MARKER } from '../../../system/names'
 
 const DIR_MODE = 0o755

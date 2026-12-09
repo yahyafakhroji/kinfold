@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { MCP_SERVER_NAME } from '../../../../resources/install-plan/mcp-config'
 import { mcpTarget } from '../../../../resources/install-plan/mcp-wiring'
 import { type FakeWorld, createWorld } from '../../install/test-support'
-import { MCP_HOST_ENV } from '../../../mcp/read-reporter'
+import { MCP_HOST_ENV } from '../../../../resources/reads/read-reporter'
 import { type McpEntrySpec, mcpEntryActions, mcpEntryState, mcpEntryUninstallActions } from '../../../../plugins/agents/families/mcp-entry'
 import { assertWriterContract, fileWriter } from '../../../../plugins/tests/agents/families/writer-contract.test-support'
 

@@ -18,8 +18,8 @@ import { captureHandler } from './hub-capture'
 import { importChunk, knownProjects } from './import'
 import type { HubDaemon } from './hub-daemon'
 import type { CentralCore } from './hub-routes'
-import type { CentralMode } from './mode'
-import { DEVICE_KEY_FILE } from './paths'
+import type { CentralMode } from '../../resources/central/mode'
+import { DEVICE_KEY_FILE } from '../../resources/central/paths'
 import { type Relay, failureReason } from './relay'
 
 export interface HubCoreDeps {
