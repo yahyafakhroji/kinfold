@@ -1,0 +1,40 @@
+# The dev sandbox: Kinfold from this checkout in a Linux container with its
+# own home, data dir, key file and ports. The checkout at /work is the only
+# host path it mounts, and it publishes only 47811 and 47812 on the Mac's
+# loopback. tools/dev-sandbox.test.ts holds these rules. Drive it with
+# `bun run sandbox`; see docker/dev/README.md.
+
+name: kinfold-sandbox
+
+services:
+  kinfold:
+    build:
+      context: ../..
+      dockerfile: docker/dev/Dockerfile
+      args:
+        UID: ${KINFOLD_SANDBOX_UID:-1000}
+        GID: ${KINFOLD_SANDBOX_GID:-1000}
+    image: kinfold-sandbox:dev
+    container_name: kinfold-sandbox
+    init: true
+    restart: unless-stopped
+    working_dir: /work
+    environment:
+      HOME: /home/kinfold
+      KINFOLD_PORT: "47811"
+    volumes:
+      - ../..:/work
+      - kinfold-sandbox-home:/home/kinfold
+      - kinfold-sandbox-node-modules:/work/node_modules
+      - kinfold-sandbox-cache:/work/.cache
+    ports:
+      - 127.0.0.1:47811:47811
+      - 127.0.0.1:47812:47812
+
+volumes:
+  kinfold-sandbox-home:
+    name: kinfold-sandbox-home
+  kinfold-sandbox-node-modules:
+    name: kinfold-sandbox-node-modules
+  kinfold-sandbox-cache:
+    name: kinfold-sandbox-cache
