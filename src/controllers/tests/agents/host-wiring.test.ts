@@ -129,7 +129,7 @@ posixOnly('POSIX paths')('host_version is recorded for all four hosts, pinned to
   expect(records.codex?.binary?.path).toBe(join(binDir, 'codex'))
   expect(records.cursor?.binary?.path).toBe(plist)
   expect(records.opencode?.binary).toBeNull()
-  for (const host of ['claude-code', 'opencode', 'codex', 'cursor']) expect(recordedHostVersion(w.dataDir, host)).toBe(records[host]?.version)
+  for (const host of ['claude-code', 'opencode', 'codex', 'cursor']) expect(recordedHostVersion(w.dataDir, host, w.env.now())).toBe(records[host]?.version)
 
   w.out.length = 0
   expect(await install(w.env, YES)).toBe(EXIT_OK)
