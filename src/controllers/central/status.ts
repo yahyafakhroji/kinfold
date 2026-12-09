@@ -4,7 +4,7 @@
 
 import { readDaemonEndpoint } from '../../resources/daemon-info/daemon-info'
 import type { CentralStatus } from './daemon-central'
-import { centralModeOf } from './mode'
+import { centralModeOf } from '../../resources/central/mode'
 
 export interface StatusEnv {
   dataDir: string

@@ -7,7 +7,7 @@
 
 import type { ToolCaller } from '../mcp/tools'
 import type { PlatformInfo } from '../../system/platform/platform'
-import { centralModeOf } from '../central/mode'
+import { centralModeOf } from '../../resources/central/mode'
 import { centralToolCaller } from '../central/mcp-caller'
 import { daemonToolCaller } from './daemon-tools'
 

@@ -6,9 +6,8 @@ import { type RunnerDeps, createCliRunner, runnerFactory } from '../../resources
 import { createSafetyGate } from '../../resources/observer/safety-gate'
 import { OPENROUTER_CREDENTIAL_REF } from '../../resources/observer/settings'
 import type { CredentialProvider } from '../../resources/secrets/credentials'
-import { type KeyStore, type KeyStoreDeps, credentialProviderOf } from '../../resources/secrets/key-store'
-import { processKeyStoreDeps, resolveKeyStore } from '../../resources/secrets/key-store-record'
-import { type DbKeyStore, dbKeyStoreOf } from '../../resources/sqlite/keys'
+import { daemonSecrets } from '../../resources/observer/daemon-secrets'
+import { processKeyStoreDeps } from '../../resources/secrets/key-store-record'
 import { resolveDataDir } from '../../resources/store/data-dir'
 import { applyDataDirFlag } from '../../resources/store/data-dir-flag'
 import type { Database } from '../../resources/sqlite/types'
@@ -33,16 +32,6 @@ const OWNER_ONLY_UMASK = 0o077
  */
 function embeddersFrom(credentials: CredentialProvider): (db: Database) => EmbedderSet {
   return (db) => embeddersFor(db, { openRouterKey: () => credentials.get(OPENROUTER_CREDENTIAL_REF) }, Date.now())
-}
-
-/**
- * Credentials and the database key, both from the one store key-store.json
- * names. Throws the record's fixed message when the record cannot be trusted,
- * so the daemon stops before it opens memory.db or makes any key.
- */
-export function daemonSecrets(dataDir: string, deps: KeyStoreDeps): { credentials: CredentialProvider; dbKeys: DbKeyStore; keyStore: KeyStore | null } {
-  const store = resolveKeyStore(dataDir, deps)
-  return { credentials: credentialProviderOf(store), dbKeys: dbKeyStoreOf(store), keyStore: store }
 }
 
 /** The path with its symlinks followed; as written when it does not exist, so a missing program never matches by accident of spelling. */

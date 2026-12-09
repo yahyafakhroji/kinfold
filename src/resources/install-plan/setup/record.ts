@@ -10,7 +10,7 @@ import { writeFileAtomic } from '../../../system/fs/atomic'
 import { DATA_FILE_MODE } from '../../store/data-dir'
 import type { InstallEnv } from '../env'
 import type { Action } from '../action'
-import { type CentralMode, parseCentralMode } from '../../../controllers/central/mode'
+import { type CentralMode, parseCentralMode } from '../../central/mode'
 
 export const INSTALL_RECORD_FILE = 'install.json'
 

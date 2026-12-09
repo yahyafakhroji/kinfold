@@ -7,10 +7,10 @@
 //     filtered on the reports reader, so the daemon's own thread never scans.
 //   /memory/sessions/:id: one session's header with its saved box.
 //   /memory/overview, /memory/impact?window=7d|30d: kept reports with their
-//     as-of time (src/controllers/dashboard/kept-report.ts).
+//     as-of time (src/resources/reports/kept-report.ts).
 // Answers hold titles, names and counts; errors name the parameter.
 
-import { type KeptReport, keptReport } from '../dashboard/kept-report'
+import { type KeptReport, keptReport } from '../../resources/reports/kept-report'
 import { IMPACT_WINDOWS, type ImpactReport, type ImpactWindow, type MeasuredEntries, type OverviewReport, sessionHeaderWithSaved } from '../../resources/reports/overview'
 import { ftsMatch, parseSearchQuery } from '../../resources/search/fts'
 import { OBSERVATION_TYPES, type ObservationType } from '../../resources/observer/types'

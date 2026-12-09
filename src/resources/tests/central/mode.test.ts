@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { INSTALL_RECORD_FILE, type InstallRecord, readInstallRecord, setAutoUpdate, setCentralMode, writeInstallRecord } from '../../../resources/install-plan/setup/record'
+import { INSTALL_RECORD_FILE, type InstallRecord, readInstallRecord, setAutoUpdate, setCentralMode, writeInstallRecord } from '../../install-plan/setup/record'
 import { type CentralMode, centralModeOf, parseCentralMode } from '../../central/mode'
 
 const RECORD: InstallRecord = { channel: 'curl', updateCheck: true, autoUpdate: true, autoUpdateIntro: false, agentHomes: {}, firstInstalledAt: 1_792_900_000_000 }
@@ -67,7 +67,7 @@ test('the parser checks every field', () => {
   expect(parseCentralMode({ ...DEVICE, hub: '' })).toBeNull()
   expect(parseCentralMode({ ...DEVICE, hub: 'a b' })).toBeNull()
   expect(parseCentralMode({ ...DEVICE, hubPublicKey: 'short' })).toBeNull()
-  expect(parseCentralMode({ ...DEVICE, deviceId: '../x' })).toBeNull()
+  expect(parseCentralMode({ ...DEVICE, deviceId: '../../../controllers/tests/x' })).toBeNull()
   expect(parseCentralMode({ ...DEVICE, extra: 1 })).toEqual(DEVICE)
   expect(parseCentralMode({ role: 'both' })).toBeNull()
 })

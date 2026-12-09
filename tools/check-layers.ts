@@ -19,10 +19,6 @@ const ROOT = join(import.meta.dir.replaceAll('\\', '/'), '..')
 
 /** Today's upward dependencies, as `<from> -> <to>`. The check fails when one is added or when one listed here is gone, so the list only shrinks. */
 export const ALLOWED_UPWARD: readonly string[] = [
-  'src/resources/install-plan/setup/record.ts -> src/controllers/central/mode.ts',
-  'src/resources/observer/once.ts -> src/controllers/daemon/main.ts',
-  'src/resources/reports/metrics.ts -> src/controllers/dashboard/kept-report.ts',
-  'src/system/debug/trace.ts -> src/controllers/daemon/transcript-usage.ts',
 ]
 
 const PATTERNS: ReadonlyArray<[RegExp, Dependency['kind']]> = [

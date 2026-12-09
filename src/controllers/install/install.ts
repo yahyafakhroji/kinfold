@@ -7,7 +7,7 @@
 // install before anything changes, so there are never two writers; under
 // --takeover the install waits for the user to stop it and never kills it.
 
-import { centralModeOf } from '../central/mode'
+import { centralModeOf } from '../../resources/central/mode'
 import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { deprecationLines, envName, legacyName, readEnv } from '../../system/env-names'

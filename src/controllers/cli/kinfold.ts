@@ -288,7 +288,7 @@ const HUB_ONLY_COMMANDS = new Set(['backup', 'restore', 'encrypt', 'decrypt', 'r
 async function hubOnlyRefusal(env: InstallEnv, args: readonly string[]): Promise<number | null> {
   const name = args[0] ?? ''
   if (!HUB_ONLY_COMMANDS.has(name) || (name === 'key' && (args[1] === 'show-recovery' || args[1] === 'resume'))) return null
-  const { centralModeOf } = await import('../central/mode')
+  const { centralModeOf } = await import('../../resources/central/mode')
   const mode = centralModeOf(env.dataDir)
   if (mode?.role !== 'device') return null
   env.out(`run this on the hub (${mode.hubName}): this device uses central memory. kinfold central leave returns it to its own memory.`)
