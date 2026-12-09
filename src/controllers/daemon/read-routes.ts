@@ -8,7 +8,7 @@
 
 import { posix, win32 } from 'node:path'
 import type { Parsed } from '../../resources/context/types'
-import type { MemoryReader } from '../mcp/reader'
+import type { MemoryReader } from '../../resources/store/reader'
 import type { SemanticClient } from '../mcp/semantic-client'
 import { callTool } from '../mcp/tools'
 import type { ProjectKeyResolver } from '../../resources/store/project-key'

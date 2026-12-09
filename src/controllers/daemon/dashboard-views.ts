@@ -12,7 +12,7 @@
 
 import { type KeptReport, keptReport } from '../dashboard/kept-report'
 import { IMPACT_WINDOWS, type ImpactReport, type ImpactWindow, type MeasuredEntries, type OverviewReport, sessionHeaderWithSaved } from '../../resources/reports/overview'
-import { ftsMatch, parseSearchQuery } from '../mcp/fts'
+import { ftsMatch, parseSearchQuery } from '../../resources/search/fts'
 import { OBSERVATION_TYPES, type ObservationType } from '../../resources/observer/types'
 import type { Database } from '../../resources/sqlite/types'
 import { ACTIVITY_KINDS, type ActivityKind, isActivityKind } from '../../resources/store/activity-store'

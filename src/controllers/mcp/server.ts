@@ -17,7 +17,7 @@ import { currentPlatform } from '../../system/platform/platform'
 import { mcpToolCallerFor } from '../wsl/mcp-backend'
 import { MAX_LINE_CHARS, handleLine, oversizeReply } from './protocol'
 import { type ReadReporter, createReadReporter, hostFromEnv } from '../../resources/reads/read-reporter'
-import { type MemoryReader, openMemoryReader } from './reader'
+import { type MemoryReader, openMemoryReader } from '../../resources/store/reader'
 import { type SemanticClient, createSemanticClient } from './semantic-client'
 import type { ToolCaller } from './tools'
 

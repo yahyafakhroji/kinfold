@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { MAX_QUERY_TERMS } from '../../mcp/fts'
+import { MAX_QUERY_TERMS } from '../../../resources/search/fts'
 import { MAX_PROMPT_CHARS, PROMPT_MAX_TERMS, promptHasSecrets, promptSecretRules, promptTerms, termMatches } from '../../../resources/context/prompt-query'
 
 test('terms are lowercase words of three or more characters, minus stopwords, each once, in prompt order', () => {

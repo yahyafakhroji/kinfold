@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import type { SemanticAnswer } from '../../../resources/vectors/search'
-import { type MemoryReader, openMemoryReader } from '../../mcp/reader'
+import { type MemoryReader, openMemoryReader } from '../../../resources/store/reader'
 import type { SemanticQuery } from '../../mcp/semantic-client'
 import { MAX_K } from '../../../resources/vectors/search'
 import { type McpFixture, NOW, PROJECT_A, T0, openMcpFixture, seedMcpObservation } from './test-support'
