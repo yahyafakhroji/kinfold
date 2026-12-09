@@ -1,0 +1,14 @@
+.git
+.cache
+.changeset
+.claude
+.opencode
+.superpowers
+dist
+docs
+node_modules
+**/node_modules
+**/dist
+*.db
+*.db-shm
+*.db-wal
