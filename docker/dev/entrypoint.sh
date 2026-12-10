@@ -20,5 +20,27 @@ if [ ! -f "$installed" ]; then
   while [ ! -f "$installed" ]; do sleep 1; done
 fi
 
+# The daemon is restarted when it exits, except while /tmp/kinfold-daemon-hold
+# exists: `bun run sandbox kinfold-offline` holds it to run a command with the
+# store to itself, and the container and /imports stay up meanwhile.
 cd /work
-exec bun src/controllers/daemon/main.ts
+hold=/tmp/kinfold-daemon-hold
+child=''
+stop() {
+  touch "$hold"
+  [ -n "$child" ] && kill -TERM "$child" 2>/dev/null
+  wait
+  exit 0
+}
+trap stop TERM INT
+while :; do
+  if [ -f "$hold" ]; then
+    sleep 1
+    continue
+  fi
+  bun src/controllers/daemon/main.ts &
+  child=$!
+  wait "$child" || true
+  child=''
+  sleep 1
+done
