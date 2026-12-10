@@ -115,7 +115,7 @@ case "$1" in
   inspect) printf '%s\\n' "$FAKE_DOCKER_MOUNTS" ;;
   exec)
     for last; do :; done
-    case " $* " in *" stat "*) wc -c < "${files}/$(basename "$last")" | tr -d ' ' ;; esac ;;
+    case " $* " in *" stat "*) wc -c < "${files}/$(basename "$last")" | tr -d ' ' ;; *" pgrep "*) exit 1 ;; esac ;;
 esac
 exit 0
 `)
@@ -144,6 +144,19 @@ describe('sandbox.sh', () => {
     const exec = calls.filter((call) => call.startsWith('docker exec '))
     expect(exec.length).toBe(1)
     expect(exec[0]!.split(' ').slice(-5)).toEqual(['kinfold-sandbox', 'bun', '/work/src/controllers/cli/kinfold.ts', 'status', '--plain'])
+  })
+
+  shellTest('kinfold-offline holds the daemon, runs the CLI with it stopped, then lets it start again', () => {
+    const { code, calls } = run(['kinfold-offline', 'status'])
+    expect(code).toBe(0)
+    const at = (text: string): number => calls.findIndex((call) => call.includes(text))
+    const hold = at('touch /tmp/kinfold-daemon-hold')
+    const stop = at('pkill -TERM -f src/controllers/daemon/main.ts')
+    const cli = at('bun /work/src/controllers/cli/kinfold.ts status')
+    const release = at('rm -f /tmp/kinfold-daemon-hold')
+    const health = calls.map((call) => call.startsWith('curl ')).lastIndexOf(true)
+    expect([hold, stop, cli, release, health].every((index) => index >= 0)).toBe(true)
+    expect(hold < stop && stop < cli && cli < release && release < health).toBe(true)
   })
 
   shellTest('kinfold refuses when the container home is not the sandbox volume', () => {

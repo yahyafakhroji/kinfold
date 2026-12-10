@@ -219,6 +219,16 @@ export async function runKinfold(argv: readonly string[], env?: InstallEnv, runn
     const { runProjectCommand } = projectCli
     return runFramed(effective, 'project', (env) => runProjectCommand(env, project.value))
   }
+  const importCli = args[0] === 'import' ? await import('./import-cli') : null
+  const importArgs = importCli?.parseImportArgs(args) ?? null
+  if (importCli !== null && importArgs !== null) {
+    if (!importArgs.ok) {
+      effective.out(importArgs.error)
+      return EXIT_USAGE
+    }
+    const { runImportCommand } = importCli
+    return runFramed(effective, 'import', (env) => runImportCommand(env, importArgs.value))
+  }
   const data = parseDataArgs(args)
   if (data !== null) {
     if (!data.ok) {
