@@ -88,7 +88,7 @@ const sum = (row: Row): Row => ({ request: null, investigated: null, learned: nu
 
 export const FIXTURE_SUMMARIES: Row[] = [
   sum({ memory_session_id: 'm-app', project: 'app', request: 'Boot the app', investigated: 'The boot path', learned: 'It boots', completed: 'Booted', next_steps: 'Ship', notes: 'Fast box', created_at_epoch: T + 400 }),
-  sum({ memory_session_id: 'm-app', project: 'app', learned: 'It boots twice', created_at_epoch: T + 500 }),
+  sum({ memory_session_id: 'm-app', project: 'app', completed: 'Booted twice', created_at_epoch: T + 500 }),
   sum({ memory_session_id: 'm-feat', project: 'app/feature-x', request: 'Add X', prompt_number: null, created_at_epoch: T + 1_400 }),
   sum({ memory_session_id: 'm-orphan', project: 'tool', request: 'Orphan request', created_at_epoch: T + 7_000 }),
 ]
