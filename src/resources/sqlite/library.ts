@@ -3,9 +3,10 @@
 // current one with its sha256 and the source zip's. The installer writes the
 // library first and replaces the manifest atomically, so a reader sees the old
 // build or the new one, never a library with a hash that does not match. The
-// hash check catches a truncated or swapped file; it is no defence against
-// someone who can write the data dir, since that person can write the
-// manifest too. KINFOLD_SQLITE3MC_LIB points tests at another build,
+// hash check catches a truncated or swapped file. A compiled program also
+// checks the manifest's hash against the one built into it, since whoever can
+// write the data dir can write the manifest too, and a macOS release runs with
+// library validation off (tools/entitlements.plist). KINFOLD_SQLITE3MC_LIB points tests at another build,
 // unchecked, and is read only under NODE_ENV=test (as `bun test` sets it): the
 // library is handed the database key on every open, so no variable in a
 // production environment may choose it.
@@ -16,6 +17,7 @@ import { basename, dirname, join } from 'node:path'
 import { envName, readEnv } from '../../system/env-names'
 import { writeFileAtomic } from '../../system/fs/atomic'
 import { currentPlatform } from '../../system/platform/platform'
+import { embeddedAssets } from '../../system/runtime/embedded'
 import { DATA_DIR_MODE, DATA_FILE_MODE } from '../store/data-dir'
 import { sqlite3mcLibraryExtension } from './release'
 import { SqliteError } from './types'
@@ -112,10 +114,25 @@ export function installLibraryBuild(dir: string, bytes: Uint8Array, sha256: stri
   for (const name of readdirSync(dir)) if (name.startsWith('libsqlite3mc') && name !== file) removeLibraryBuildQuietly(join(dir, name), log)
 }
 
-/** The library the manifest names, when it exists and matches its hash; else a reason. */
-export function checkLibrary(dataDir: string): { ok: true; path: string; manifest: LibraryManifest } | { ok: false; reason: string } {
+export function libraryMismatch(dir: string): string {
+  return `the sqlite3mc library in ${dir} does not match this Kinfold; run kinfold install`
+}
+
+/** The hash of the sqlite3mc build this program carries; null in a checkout run, which uses the local build. */
+export function embeddedLibrarySha256(): string | null {
+  return embeddedAssets()?.sqlite3mc.sha256 ?? null
+}
+
+/**
+ * The library the manifest names, when it exists and matches its hash; else a
+ * reason. With `expected`, the hash built into this program, the manifest must
+ * name that build too: the manifest sits in the data folder, so anyone who can
+ * swap the library can rewrite it, but not the program's own copy of the hash.
+ */
+export function checkLibrary(dataDir: string, expected: string | null = null): { ok: true; path: string; manifest: LibraryManifest } | { ok: false; reason: string } {
   const manifest = readManifest(dataDir)
   if (manifest === null) return { ok: false, reason: 'sqlite3mc library is not installed; run kinfold install' }
+  if (expected !== null && manifest.sha256 !== expected) return { ok: false, reason: libraryMismatch(libDir(dataDir)) }
   const path = join(libDir(dataDir), manifest.file)
   if (!existsSync(path)) return { ok: false, reason: 'sqlite3mc library named by the manifest is missing; run kinfold install' }
   if (sha256File(path) !== manifest.sha256) return { ok: false, reason: 'sqlite3mc library does not match its recorded hash; run kinfold install' }
@@ -134,7 +151,7 @@ function underTest(env: Readonly<Record<string, string | undefined>>): boolean {
  * else the manifest's build, checked once per process. Outside tests a set
  * override is ignored, and named (never its value) if the lookup then fails.
  */
-export function libraryFor(dbPath: string, env: Readonly<Record<string, string | undefined>> = process.env, isTest: boolean = underTest(env)): string {
+export function libraryFor(dbPath: string, env: Readonly<Record<string, string | undefined>> = process.env, isTest: boolean = underTest(env), expected: string | null = embeddedLibrarySha256()): string {
   const override = readEnv(env, 'SQLITE3MC_LIB')
   const overridden = override !== undefined && override !== ''
   if (overridden && isTest) {
@@ -144,7 +161,7 @@ export function libraryFor(dbPath: string, env: Readonly<Record<string, string |
   const dataDir = dirname(dbPath)
   const known = checked.get(dataDir)
   if (known !== undefined) return known
-  const result = checkLibrary(dataDir)
+  const result = checkLibrary(dataDir, expected)
   if (!result.ok && overridden) throw new SqliteError(`${result.reason} (${SQLITE3MC_LIB_ENV} is set but is read only under NODE_ENV=test)`, 'SQLITE_CANTOPEN', 14, 'library')
   if (!result.ok) throw new SqliteError(result.reason, 'SQLITE_CANTOPEN', 14, 'library')
   checked.set(dataDir, result.path)

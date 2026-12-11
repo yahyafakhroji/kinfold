@@ -26,7 +26,11 @@ test('vec0 does not load without a pinned build for the arch, without the file, 
   expect(loadVec0(db, temp.dataDir, 'darwin', 'arm64')).toMatchObject({ ok: false, reason: expect.stringContaining('is missing; run kinfold install') })
   mkdirSync(join(temp.dataDir, 'lib'), { recursive: true })
   writeFileSync(vec0Path(temp.dataDir, 'darwin'), 'not the release')
-  expect(loadVec0(db, temp.dataDir, 'darwin', 'arm64')).toMatchObject({ ok: false, reason: expect.stringContaining('does not match the pinned') })
+  const loads: string[] = []
+  const watched = new Proxy(db, { get: (target, key) => (key === 'loadExtension' ? (path: string) => loads.push(path) : Reflect.get(target, key)) })
+  expect(loadVec0(watched, temp.dataDir, 'darwin', 'arm64')).toEqual({ ok: false, reason: `the sqlite-vec library in ${join(temp.dataDir, 'lib')} does not match this Kinfold; run kinfold install` })
+  // Refused before it is loaded: loading runs its code.
+  expect(loads).toEqual([])
 })
 
 test('the file name follows the platform', () => {
