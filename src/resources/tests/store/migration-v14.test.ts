@@ -31,7 +31,7 @@ test('migration 13 -> 14 adds an empty observer endpoint and keeps every setting
     expect(LATEST_SCHEMA_VERSION).toBeGreaterThanOrEqual(14)
     expect(store.schemaVersion).toBe(LATEST_SCHEMA_VERSION)
     expect(store.db.query('SELECT host, endpoint FROM observer_settings').all()).toEqual([{ host: 'opencode', endpoint: null }])
-    expect(listObserverSettings(store.db)).toEqual([{ host: 'opencode', provider: 'openrouter', model: 'openrouter/auto', credentialRef: 'openrouter', enabled: true, updatedAt: 5 }])
+    expect(listObserverSettings(store.db)).toEqual([{ host: 'opencode', provider: 'openrouter', model: 'openrouter/auto', credentialRef: 'openrouter', enabled: true, schedule: 'default', updatedAt: 5 }])
   } finally {
     store.db.close()
   }
@@ -43,9 +43,9 @@ test('the store keeps an endpoint, and a row saved without one clears it', () =>
   const store = openStore(dataDir)
   try {
     const saved = upsertObserverSettings(store.db, { host: 'codex', provider: 'openai-compatible', model: 'llama3.2', credentialRef: null, enabled: true, endpoint: 'http://127.0.0.1:11434/v1' }, 9)
-    expect(saved).toEqual({ host: 'codex', provider: 'openai-compatible', model: 'llama3.2', credentialRef: null, enabled: true, updatedAt: 9, endpoint: 'http://127.0.0.1:11434/v1' })
+    expect(saved).toEqual({ host: 'codex', provider: 'openai-compatible', model: 'llama3.2', credentialRef: null, enabled: true, schedule: 'default', updatedAt: 9, endpoint: 'http://127.0.0.1:11434/v1' })
     const cleared = upsertObserverSettings(store.db, { host: 'codex', provider: 'openrouter', model: 'openrouter/auto', credentialRef: 'openrouter', enabled: true }, 10)
-    expect(cleared).toEqual({ host: 'codex', provider: 'openrouter', model: 'openrouter/auto', credentialRef: 'openrouter', enabled: true, updatedAt: 10 })
+    expect(cleared).toEqual({ host: 'codex', provider: 'openrouter', model: 'openrouter/auto', credentialRef: 'openrouter', enabled: true, schedule: 'default', updatedAt: 10 })
   } finally {
     store.db.close()
   }

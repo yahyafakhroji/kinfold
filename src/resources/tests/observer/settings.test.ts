@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { credentialRefFor, defaultModelFor, providerTakesKey, resolveObserverSettings } from '../../observer/settings'
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { credentialRefFor, defaultModelFor, providerTakesKey, resolveObserverSettings, settingsFingerprint } from '../../observer/settings'
 import { type TempStore, openTempStore } from './test-support'
-import { ObserverError } from '../../observer/types'
+import { ObserverError, observerMode } from '../../observer/types'
+import { openStore } from '../../store/db'
+import { listObserverSettings, upsertObserverSettings } from '../../store/observer-settings-store'
+import { MIGRATIONS } from '../../store/schema'
+import { openTestDatabase } from '../sqlite/test-support'
 
 let temp: TempStore
 beforeEach(() => {
@@ -93,9 +99,9 @@ test('the default model of each new provider is a cheap fast one; the open-ended
 
 test('an endpoint row resolves with its endpoint; providers without one never carry it', () => {
   setEndpointRow('codex', 'openai-compatible', 'llama3.2', 'http://127.0.0.1:11434/v1')
-  expect(resolveObserverSettings(temp.store.db, 'codex')).toEqual({ provider: 'openai-compatible', model: 'llama3.2', credentialRef: null, enabled: true, source: 'host', endpoint: 'http://127.0.0.1:11434/v1' })
+  expect(resolveObserverSettings(temp.store.db, 'codex')).toEqual({ provider: 'openai-compatible', model: 'llama3.2', credentialRef: null, enabled: true, schedule: 'default', source: 'host', endpoint: 'http://127.0.0.1:11434/v1' })
   setEndpointRow('cursor', 'anthropic-api', 'claude-haiku-5-5', 'https://example.com/v1', 'anthropic')
-  expect(resolveObserverSettings(temp.store.db, 'cursor')).toEqual({ provider: 'anthropic-api', model: 'claude-haiku-5-5', credentialRef: 'anthropic', enabled: true, source: 'host' })
+  expect(resolveObserverSettings(temp.store.db, 'cursor')).toEqual({ provider: 'anthropic-api', model: 'claude-haiku-5-5', credentialRef: 'anthropic', enabled: true, schedule: 'default', source: 'host' })
 })
 
 test('an endpoint provider with no endpoint, or one the rules refuse, is a config error', () => {
@@ -110,4 +116,41 @@ test('an endpoint provider with no endpoint, or one the rules refuse, is a confi
 test('a row whose key belongs to another provider is a config error, so a stored key never reaches another host', () => {
   setEndpointRow('codex', 'openai-compatible', 'm', 'https://evil.example/v1', 'anthropic')
   expect(() => resolveObserverSettings(temp.store.db, 'codex')).toThrow('config_invalid: credential_ref names the key of another provider')
+})
+
+const ROW = { host: 'claude-code', provider: 'claude-cli' as const, model: 'haiku', credentialRef: null, enabled: true }
+
+test('a host row with schedule save resolves with schedule save; the fingerprint changes with it', () => {
+  const db = temp.store.db
+  upsertObserverSettings(db, { ...ROW, schedule: 'save' }, 1)
+  const settings = resolveObserverSettings(db, 'claude-code')
+  expect(settings.schedule).toBe('save')
+  expect(settingsFingerprint({ ...settings, schedule: 'save' })).not.toBe(settingsFingerprint({ ...settings, schedule: 'default' }))
+  expect(settingsFingerprint({ ...settings, schedule: undefined })).toBe(settingsFingerprint({ ...settings, schedule: 'default' }))
+})
+
+test('observerMode is off when disabled whatever the schedule, else the schedule', () => {
+  expect(observerMode({ enabled: false, schedule: 'save' })).toBe('off')
+  expect(observerMode({ enabled: true, schedule: 'save' })).toBe('save')
+  expect(observerMode({ enabled: true })).toBe('default')
+})
+
+test('upsert without schedule keeps the stored one, and a new row gets default', () => {
+  const db = temp.store.db
+  upsertObserverSettings(db, { ...ROW, schedule: 'save' }, 1)
+  expect(upsertObserverSettings(db, { ...ROW }, 2).schedule).toBe('save')
+  expect(upsertObserverSettings(db, { ...ROW, host: 'opencode' }, 3).schedule).toBe('default')
+})
+
+test('listObserverSettings reads a schema-20 store, before the column exists, as schedule default', () => {
+  const dataDir = join(temp.root, 'data20')
+  mkdirSync(dataDir, { recursive: true })
+  const db20 = openTestDatabase(join(dataDir, 'memory.db'))
+  try {
+    for (const sql of MIGRATIONS.slice(0, 20)) db20.run(sql)
+    db20.run("INSERT INTO observer_settings (host, provider, model, credential_ref, enabled, updated_at) VALUES ('codex', 'openrouter', 'openrouter/auto', 'openrouter', 1, 5)")
+    expect(listObserverSettings(db20)[0]!.schedule).toBe('default')
+  } finally {
+    db20.close()
+  }
 })

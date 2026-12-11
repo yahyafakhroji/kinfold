@@ -621,12 +621,19 @@ const V20_SUMMARIES_BY_TIME = `
 CREATE INDEX ${SUMMARIES_TIME_INDEX} ON summaries(occurred_at, id);
 `
 
+// v21: when an agent's observer runs. 'default' observes while the session is
+//   live, 'save' only once it has ended. Off is still enabled = 0, so the
+//   column holds the two schedules an enabled row can have.
+const V21_OBSERVER_SCHEDULE = `
+ALTER TABLE observer_settings ADD COLUMN schedule TEXT NOT NULL DEFAULT 'default' CHECK (schedule IN ('default', 'save'));
+`
+
 /** Index i holds the migration that takes user_version from i to i + 1. */
 export const MIGRATIONS: readonly string[] = [
   V1_CORE + V1_MEMORY + V1_DELIVERY, V2_OBSERVER, V3_CONTEXT, V4_DATA_CONTROL, V5_LINKS, V6_USAGE, V7_SHARED_SUMMARIES, V8_VECTORS, V9_RELATED_SERVED,
   V10_OBSERVER_SAFETY, V11_VECTOR_SPACE_INDEX, V12_VISIBLE, V13_LATE_AND_INDEXES,
   V14_OBSERVER_ENDPOINT, V15_EMBEDDING_SPACES, V16_PROJECT_MERGES, V17_RECALL_INDEX, V18_DASHBOARD_RECORDS, V19_SCAN_INDEXES,
-  V20_SUMMARIES_BY_TIME,
+  V20_SUMMARIES_BY_TIME, V21_OBSERVER_SCHEDULE,
 ]
 
 /**

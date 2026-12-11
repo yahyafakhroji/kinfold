@@ -12,6 +12,7 @@ import {
   OBSERVER_PROVIDERS,
   ObserverError,
   type ObserverProvider,
+  type ObserverSchedule,
   type ObserverSettings,
 } from './types'
 
@@ -115,6 +116,7 @@ interface SettingsRow {
   model: string
   credentialRef: string | null
   enabled: number
+  schedule: ObserverSchedule
   endpoint: string | null
 }
 
@@ -124,7 +126,7 @@ export function builtInSettings(host: string): ObserverSettings {
 
 function readRow(db: Database, host: string): SettingsRow | null {
   return db.query<SettingsRow, { host: string }>(
-    'SELECT provider, model, credential_ref AS credentialRef, enabled, endpoint FROM observer_settings WHERE host = $host',
+    'SELECT provider, model, credential_ref AS credentialRef, enabled, schedule, endpoint FROM observer_settings WHERE host = $host',
   ).get({ host })
 }
 
@@ -136,7 +138,7 @@ function fromRow(row: SettingsRow, source: ObserverSettings['source']): Observer
   const provider = row.provider as ObserverProvider
   const refProblem = row.credentialRef === null || !providerTakesKey(provider) ? null : credentialRefProblem(provider, row.credentialRef)
   if (refProblem !== null) throw new ObserverError('config_invalid', `credential_ref ${refProblem} (${source})`)
-  const settings: ObserverSettings = { provider, model: row.model, credentialRef: row.credentialRef, enabled: row.enabled !== 0, source }
+  const settings: ObserverSettings = { provider, model: row.model, credentialRef: row.credentialRef, enabled: row.enabled !== 0, schedule: row.schedule, source }
   if (!isEndpointProvider(provider)) return settings
   if (row.endpoint === null) throw new ObserverError('config_invalid', `${provider} needs an endpoint in observer_settings (${source})`)
   const endpoint = checkEndpoint(provider, row.endpoint)
@@ -157,7 +159,7 @@ export function credentialRefFor(settings: ObserverSettings): string | null {
 
 /** What decides which observer runs; `source` is left out, so a row equal to the default is no change. Holds no secret. */
 export function settingsFingerprint(settings: ObserverSettings): string {
-  return JSON.stringify([settings.provider, settings.model, settings.credentialRef, settings.enabled, settings.endpoint ?? null])
+  return JSON.stringify([settings.provider, settings.model, settings.credentialRef, settings.enabled, settings.schedule ?? 'default', settings.endpoint ?? null])
 }
 
 /** Throws ObserverError('config_invalid') for a row it cannot honour. */
