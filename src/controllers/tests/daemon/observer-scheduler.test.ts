@@ -328,3 +328,35 @@ test('scheduleForHost is default for an off agent and for a row that does not re
   expect(scheduleForHost(temp.store.db, 'save-host')).toBe('save')
   expect(scheduleForHost(temp.store.db, 'unconfigured-host')).toBe('default')
 })
+
+test('a resumed save session is due again once it has been idle for sessionIdleMs', () => {
+  const resumed = { ...live, endedAt: NOW - 2 * DEFAULT_SCHEDULE.sessionIdleMs, lastEventAt: NOW - 50_000 }
+  expect(dueReason(resumed, NOW, DEFAULT_SCHEDULE, 0, 'save')).toBeNull()
+  expect(dueReason({ ...resumed, lastEventAt: NOW - DEFAULT_SCHEDULE.sessionIdleMs + 1 }, NOW, DEFAULT_SCHEDULE, 0, 'save')).toBeNull()
+  expect(dueReason({ ...resumed, lastEventAt: NOW - DEFAULT_SCHEDULE.sessionIdleMs }, NOW, DEFAULT_SCHEDULE, 0, 'save')).toBe('ended')
+})
+
+test('the scheduler observes a save session that was idle-ended, resumed, and went idle again', () => {
+  const session = seedSession(temp.store, 'claude-code', 'save-resumed', clock)
+  addResult(session)
+  const reasons: DueReason[] = []
+  const s = createObserverScheduler({ db: temp.store.db, processSession, now: () => clock, scheduleFor: () => 'save', onStart: (_, reason) => reasons.push(reason) })
+  clock += DEFAULT_SCHEDULE.sessionIdleMs
+  s.tick()
+  expect(reasons).toEqual(['ended'])
+  release.get(session)!()
+  return s.whenIdle().then(() => {
+    release.delete(session)
+    addResult(session)
+    s.tick()
+    expect(reasons).toEqual(['ended'])
+    clock += DEFAULT_SCHEDULE.sessionIdleMs - 1
+    s.tick()
+    expect(reasons).toEqual(['ended'])
+    clock += 1
+    s.tick()
+    expect(reasons).toEqual(['ended', 'ended'])
+    release.get(session)!()
+    return s.whenIdle()
+  })
+})

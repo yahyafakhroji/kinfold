@@ -10,8 +10,9 @@
 // boundaries, so a long turn costs a bounded number of extra observer runs.
 // An ended session that gets new events is live again: the old rule made each
 // of those events its own run (replay: 257 of 511 runs).
-// A host in Save mode is due only once its session has ended, and again after
-// each success until nothing is pending; no mid-session reason applies to it.
+// A host in Save mode is due only once its session has ended (or, if resumed after
+// its end, gone idle again), and again after each success until nothing is
+// pending; no mid-session reason applies to it.
 
 import { envName } from '../../system/env-names'
 import type { BatchOutcome } from '../../resources/observer/process'
@@ -102,7 +103,11 @@ export function dueReason(
   earlyRuns: number = 0,
   schedule: ObserverSchedule = 'default',
 ): DueReason | null {
-  if (schedule === 'save') return stats.endedAt !== null && stats.lastEventAt <= stats.endedAt ? 'ended' : null
+  if (schedule === 'save') {
+    // A resumed session keeps its old ended_at (only a session_end moves it, and OpenCode sends none), so going idle again is how it ends again.
+    const ended = stats.endedAt !== null && stats.lastEventAt <= stats.endedAt
+    return ended || now - stats.lastEventAt >= config.sessionIdleMs ? 'ended' : null
+  }
   if (stats.hasBoundary) return 'boundary'
   // A session that got events after its end (resumed, or ended by the idle
   // rule) is live again; treating it as ended made every new event its own run.
