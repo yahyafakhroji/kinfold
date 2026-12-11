@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { CredentialProvider } from '../../secrets/credentials'
+import { KeychainApprovalError } from '../../secrets/stores/keychain'
 import { HMAC_MASTER_REF, epochAt, epochStart, errorClassOf, fingerprintKey, isEpoch, markerSubKey, nextEpoch, previousEpoch, readMaster } from '../../secrets/hmac-keys'
 
 const MASTER = '5a'.repeat(32)
@@ -43,4 +44,9 @@ test('readMaster: present, missing, locked or malformed; the error class never c
   const locked: CredentialProvider = { get: () => { throw new Error('keychain lookup failed (exit 36)') } }
   expect(readMaster(locked)).toEqual({ state: 'unavailable', errorClass: 'exit_36' })
   expect(errorClassOf(new TypeError('anything'))).toBe('TypeError')
+})
+
+test('errorClassOf names a Keychain call failure by its code and a read awaiting approval as needs_approval', () => {
+  expect(errorClassOf(new Error('keychain lookup failed (code -25291)'))).toBe('code_-25291')
+  expect(errorClassOf(new KeychainApprovalError('hmac-master'))).toBe('needs_approval')
 })

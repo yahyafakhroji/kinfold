@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { SQLITE3MC_LIB_ENV, checkLibrary, libDir, libraryFileName, libraryFor, manifestPath, readManifest } from '../../sqlite/library'
+import { SQLITE3MC_LIB_ENV, checkLibrary, embeddedLibrarySha256, libDir, libraryFileName, libraryFor, libraryMismatch, manifestPath, readManifest } from '../../sqlite/library'
 
 let dataDir: string
 beforeEach(() => {
@@ -75,4 +75,16 @@ test('outside tests the override is not read: no variable can point the program,
   expect(libraryFor(join(dataDir, 'memory.db'), { [SQLITE3MC_LIB_ENV]: override }, production)).toBe(join(libDir(dataDir), file))
   // A child a test starts says it is one in the environment it is handed.
   expect(libraryFor(join(dataDir, 'memory.db'), { [SQLITE3MC_LIB_ENV]: override, NODE_ENV: 'test' }, undefined)).toBe(override)
+})
+
+test('a compiled program refuses a library it did not ship, even when the file and the manifest agree', () => {
+  // Whoever can write the data folder can swap the library and rewrite the manifest to match.
+  place('swapped library')
+  const db = join(dataDir, 'memory.db')
+  expect(checkLibrary(dataDir, sha('shipped library'))).toEqual({ ok: false, reason: libraryMismatch(libDir(dataDir)) })
+  expect(() => libraryFor(db, {}, false, sha('shipped library'))).toThrow(libraryMismatch(libDir(dataDir)))
+  expect(libraryMismatch('/d/lib')).toBe('the sqlite3mc library in /d/lib does not match this Kinfold; run kinfold install')
+  expect(libraryFor(db, {}, false, sha('swapped library'))).toBe(join(libDir(dataDir), libraryFileName(sha('swapped library'), 'darwin')!))
+  // A checkout run carries no build of its own and keeps the manifest check alone.
+  expect(embeddedLibrarySha256()).toBeNull()
 })

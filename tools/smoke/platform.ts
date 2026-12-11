@@ -38,6 +38,13 @@ export interface SmokePlatform {
   serviceLoaded(env: Readonly<Record<string, string>>): boolean
   /** Paths uninstall must have removed: the plist, the unit, the task file. */
   serviceFiles(home: string): string[]
+  /**
+   * The key commands ask the person at the machine to confirm it is them
+   * (macOS), which nobody on a CI runner can do. The smoke then checks that
+   * decrypt in a terminal over ssh is refused, and skips the conversions,
+   * which the other systems' smokes run.
+   */
+  readonly confirmsOwner?: boolean
   /** The pty run of encrypt or decrypt; omit to use the driver's expect-based one. */
   runConversion?(world: SmokeWorld, operation: 'encrypt' | 'decrypt'): Promise<SmokeResult>
   /**

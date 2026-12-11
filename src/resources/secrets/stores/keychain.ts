@@ -1,17 +1,21 @@
-// The macOS Keychain through the `security` tool, as a KeyStore.
-// Reads:   security find-generic-password -s kinfold -a <ref> -w
-// A read miss (exit 44) falls back to the legacy service shared-agent-memory,
-// so an install that predates the rename keeps working until it is migrated.
-// Writes: `security add-generic-password -w <value>` would put the value in
-// argv, which `ps` shows to every user, so the command line goes to
-// `security -i` on stdin instead. The value never reaches argv, an env var, a
-// file, a log line or an error message: errors carry exit codes only, and
-// security's own output is dropped unread. Existence checks run without -w,
-// so they read item metadata and never the secret.
+// The macOS Keychain as a KeyStore. A compiled Kinfold program reads and
+// writes its items through Security.framework (security-framework.ts), so each
+// item it writes trusts only that program and any other reader, `security`
+// included, gets the macOS password dialog. A checkout run is `bun src/...`,
+// where the trusted program would be bun itself, so it keeps the old way: the
+// `security` tool, through securityCliApi below.
+//
+// The `security` tool also serves the pre-rename service shared-agent-memory
+// and the move of items written the old way. Its writes go to `security -i` on
+// stdin, never argv, which `ps` shows to every user. No value reaches argv, an
+// env var, a file, a log line or an error message: errors carry codes only.
 
 import { LEGACY_KEYCHAIN_SERVICE } from '../../../system/names'
+import { type PlatformInfo, currentPlatform } from '../../../system/platform/platform'
+import { isCompiledProgram } from '../../../system/runtime/program'
 import { KEYCHAIN_SERVICE, assertCredentialRef, assertStorableValue } from '../credentials'
 import type { KeyStore, KeyStoreModule } from '../key-store'
+import { type KeychainApi, securityFrameworkApi } from './security-framework'
 
 export interface SecurityResult {
   exitCode: number
@@ -121,11 +125,104 @@ export interface LegacyKeychain {
   remove(account: string): boolean
 }
 
-export function createKeychainStore(run: SecurityRunner): KeyStore & { legacy: LegacyKeychain } {
+/** A read macOS will allow only after the user approves this program in a dialog, which this process may not show. */
+export class KeychainApprovalError extends Error {
+  constructor(readonly account: string) {
+    super(`keychain: macOS needs your approval before Kinfold can read ${account}; run kinfold update or kinfold install in a terminal`)
+    this.name = 'KeychainApprovalError'
+  }
+}
+
+/**
+ * The old way, through the `security` tool, as a KeychainApi: for a checkout
+ * run and for tests. Its items trust `security`, so `locks` is false and
+ * trustsOnlySelf never answers.
+ */
+export function securityCliApi(run: SecurityRunner): KeychainApi {
+  const exists = (service: string, account: string): boolean | { code: number } => {
+    const result = run({ args: existsArgs(account, service) })
+    if (result.exitCode === 0) return true
+    if (result.exitCode === ITEM_NOT_FOUND_EXIT) return false
+    return { code: result.exitCode }
+  }
+  return {
+    locks: false,
+    find: (service, account) => {
+      const result = run({ args: keychainArgs(account, service) })
+      if (result.exitCode === 0) return { status: 'ok', value: result.stdout.replace(/\r?\n$/, '') }
+      return { status: result.exitCode === ITEM_NOT_FOUND_EXIT ? 'missing' : 'error', code: result.exitCode }
+    },
+    exists,
+    createLocked: (service, account, value) => {
+      const result = run({ args: ['-i'], stdin: addCommandLine(account, value, false, service) })
+      if (result.exitCode !== 0) return { ok: false, code: result.exitCode }
+      // `security -i` can exit 0 after a failed command, so the entry itself is the proof.
+      const made = exists(service, account)
+      return made === true ? { ok: true } : { ok: false, code: made === false ? ITEM_NOT_FOUND_EXIT : made.code }
+    },
+    remove: (service, account) => {
+      const result = run({ args: deleteArgs(account, service) })
+      if (result.exitCode === 0) return 'removed'
+      if (result.exitCode === ITEM_NOT_FOUND_EXIT) return 'missing'
+      return { code: result.exitCode }
+    },
+    trustsOnlySelf: () => null,
+    trustsSecurityTool: () => null,
+    setInteraction: () => {},
+  }
+}
+
+/** Security.framework in a compiled program on macOS; the `security` tool anywhere else (a checkout run, tests). */
+export function defaultKeychainApi(run: SecurityRunner, compiled: boolean = isCompiledProgram(), os: PlatformInfo['os'] = currentPlatform().os): KeychainApi {
+  return compiled && os === 'macos' ? securityFrameworkApi() : securityCliApi(run)
+}
+
+/** The temporary account an item is written under while install locks it (keychain-migrate.ts). */
+export const LOCKING_SUFFIX = '.locking'
+
+/**
+ * The value under kinfold only, null when missing or empty; no fallback to the
+ * old service. While a move to the locked form is cut short, the locked
+ * temporary copy is read when the original is gone or needs approval. Throws
+ * with a code only.
+ */
+export function readKeychainItem(api: KeychainApi, ref: string): string | null {
+  assertCredentialRef(ref)
+  const found = api.find(KEYCHAIN_SERVICE, ref)
+  if (found.status === 'ok') return found.value === '' ? null : found.value
+  if (api.locks && (found.status === 'missing' || found.status === 'needs-approval')) {
+    const copy = api.find(KEYCHAIN_SERVICE, `${ref}${LOCKING_SUFFIX}`)
+    if (copy.status === 'ok' && copy.value !== '') return copy.value
+  }
+  if (found.status === 'missing') return null
+  if (found.status === 'needs-approval') throw new KeychainApprovalError(ref)
+  throw new Error(`keychain lookup failed (code ${found.code})`)
+}
+
+export function createKeychainStore(api: KeychainApi, run: SecurityRunner): KeyStore & { legacy: LegacyKeychain } {
   const command: SecurityCommand = (args) => run({ args })
+  const present = (account: string): boolean => {
+    const found = api.exists(KEYCHAIN_SERVICE, account)
+    if (typeof found === 'boolean') return found
+    throw new Error(`keychain lookup failed (code ${found.code})`)
+  }
+  // A move to the locked form cut short may have left the value only in the temporary copy.
   const exists = (ref: string): boolean => {
     assertCredentialRef(ref)
-    return presence(run({ args: existsArgs(ref) }), 'lookup')
+    return present(ref) || (api.locks && present(`${ref}${LOCKING_SUFFIX}`))
+  }
+  const remove = (ref: string): boolean => {
+    assertCredentialRef(ref)
+    const removed = api.remove(KEYCHAIN_SERVICE, ref)
+    if (removed === 'removed') return true
+    if (removed === 'missing') return false
+    throw new Error(`keychain delete failed (code ${removed.code})`)
+  }
+  const write = (ref: string, value: string): void => {
+    assertCredentialRef(ref)
+    assertStorableValue(value)
+    const made = api.createLocked(KEYCHAIN_SERVICE, ref, value)
+    if (!made.ok) throw new Error(`keychain write failed (code ${made.code})`)
   }
   const legacy: LegacyKeychain = {
     exists: (ref) => {
@@ -150,26 +247,26 @@ export function createKeychainStore(run: SecurityRunner): KeyStore & { legacy: L
     exists,
     get: (ref) => {
       assertCredentialRef(ref)
-      return readKeychainValue(command, ref, KEYCHAIN_SERVICE) ?? readKeychainValue(command, ref, LEGACY_KEYCHAIN_SERVICE)
+      // An item install has not moved yet trusts `security`, which reads it with no dialog; this program would need a yes.
+      if (api.locks && api.trustsSecurityTool(KEYCHAIN_SERVICE, ref) === true) return readKeychainValue(command, ref, KEYCHAIN_SERVICE)
+      return readKeychainItem(api, ref) ?? readKeychainValue(command, ref, LEGACY_KEYCHAIN_SERVICE)
     },
+    // Replacing in place would keep the old item's access list, so the item is made again.
     set: (ref, value) => {
-      const result = run({ args: ['-i'], stdin: addCommandLine(ref, value) })
-      if (result.exitCode !== 0) throw new Error(`keychain write failed (exit ${result.exitCode})`)
-      // `security -i` can exit 0 after a failed command, so the entry itself is the proof.
-      if (!exists(ref)) throw new Error('keychain write did not create the entry')
+      assertCredentialRef(ref)
+      assertStorableValue(value)
+      remove(ref)
+      write(ref, value)
     },
     create: (ref, value) => {
       if (exists(ref)) return false
-      const result = run({ args: ['-i'], stdin: addCommandLine(ref, value, false) })
-      if (result.exitCode !== 0) throw new Error(`keychain write failed (exit ${result.exitCode})`)
-      if (!exists(ref)) throw new Error('keychain write did not create the entry')
+      write(ref, value)
       return true
     },
-    delete: (ref) => {
-      assertCredentialRef(ref)
-      return presence(run({ args: deleteArgs(ref) }), 'delete')
-    },
-    describeSet: (ref) => `keychain: ${SECURITY_BINARY} -i <<< "add-generic-password -U -s ${KEYCHAIN_SERVICE} -a ${ref} -w <hidden>"`,
+    delete: remove,
+    describeSet: (ref) => api.locks
+      ? `keychain: replace the item with service ${KEYCHAIN_SERVICE} and account ${ref} by one only this Kinfold program can read (value <hidden>)`
+      : `keychain: ${SECURITY_BINARY} delete-generic-password -s ${KEYCHAIN_SERVICE} -a ${ref}, then ${SECURITY_BINARY} -i <<< "add-generic-password -s ${KEYCHAIN_SERVICE} -a ${ref} -w <hidden>"`,
     describeDelete: (ref) => `keychain: ${SECURITY_BINARY} delete-generic-password -s ${KEYCHAIN_SERVICE} -a ${ref}`,
     describeEntry: (ref) => `the Keychain item with service ${KEYCHAIN_SERVICE} and account ${ref}`,
   }
@@ -181,7 +278,7 @@ export const keychainModule: KeyStoreModule = {
   // Never runs `security`: a locked login keychain is still the store, and a
   // probe that said otherwise would leave a new memory.db in plaintext.
   probe: () => ({ usable: true }),
-  open: (deps) => createKeychainStore(deps.security),
+  open: (deps) => createKeychainStore(deps.keychain, deps.security),
 }
 
 /** The old-service view behind a Keychain store; null for every other kind. */

@@ -7,6 +7,7 @@ import { currentPlatform } from '../../../../system/platform/platform'
 import type { KeyStoreDeps } from '../../../secrets/key-store'
 import { runKeyStoreContract } from '../../../secrets/stores/contract'
 import { KEY_FILE_NOTES, createKeyFileStore, keyFileDir, keyFileModule, keyFilePath, probeKeyFile } from '../../../secrets/stores/key-file'
+import { forbiddenKeychainApi } from './fake-keychain.test-support'
 
 const VALUE = 'key-file-value-0123456789abcdef'
 const LINUX = { os: 'linux', wsl: false, node: 'linux' } as const
@@ -32,6 +33,7 @@ function depsFor(home: string, extra: Partial<KeyStoreDeps> = {}): KeyStoreDeps 
     homeDir: home,
     dataDir: join(home, '.kinfold'),
     envVars: {},
+    keychain: forbiddenKeychainApi(),
     security: () => {
       throw new Error('a key file store must never run security')
     },

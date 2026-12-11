@@ -28,6 +28,7 @@ import { UpdateCheckError, fetchNewestRelease } from './check'
 import { betaChannelOn } from './enabled'
 import { writeInstallRun } from './install-run'
 import { isDevVersion } from './release'
+import { APPROVE_COMMAND, NEEDS_TERMINAL, approvalNotice, keychainApprovals, spawnApprove } from './keychain-approve'
 import { type UpdateLockDeps, acquireUpdateLock, updateLockHolder, pidAlive } from './lock'
 import { MAX_PROGRAM_BYTES, removeStaged, stagedProgram } from './stage'
 import { readUpdateState } from './state'
@@ -64,6 +65,8 @@ export interface UpdateDeps {
   installTimeoutMs?: number
   /** How long the daemon has been quiet, or null when it cannot say; default asks the daemon (getQuietForMs). */
   quietForMs?: () => Promise<number | null>
+  /** Runs the downloaded program's `__keychain-approve` for these items and resolves with its exit code; default spawnApprove. */
+  approveKeychain?: (program: string, dataDir: string, accounts: readonly string[]) => Promise<number>
 }
 
 /** Failures before the hand-off: each message already says nothing was changed. */
@@ -243,7 +246,7 @@ async function fetchExpectedHash(env: InstallEnv, version: string, assetName: st
   return expected
 }
 
-function describeDryRun(env: InstallEnv, running: string, latest: string, assetName: string, temp: string): string[] {
+function describeDryRun(env: InstallEnv, running: string, latest: string, assetName: string, temp: string, approvals: readonly string[]): string[] {
   const binPath = installedProgramPath(env.dataDir, env.platform)
   const channel = currentChannel(env, readInstallRecord(env.dataDir))
   const leftovers = deadLeftovers(env)
@@ -253,6 +256,9 @@ function describeDryRun(env: InstallEnv, running: string, latest: string, assetN
     `  1. download ${releaseSumsUrl(env.envVars ?? {}, latest)}`,
     `  2. download ${programUrl(latest, assetName)} to ${temp} (mode 0700, at most ${MAX_PROGRAM_BYTES} bytes)`,
     `  3. check its sha256 against the ${assetName} line of SHA256SUMS; a mismatch stops here with nothing changed`,
+    ...(approvals.length === 0 ? [] : [
+      `  3a. run ${temp} ${APPROVE_COMMAND} ${approvals.join(' ')}: ${approvalNotice(approvals.length)}; a cancel stops here with nothing changed`,
+    ]),
     `  4. run ${temp} --data-dir ${env.dataDir} install --yes with ${envName('INSTALL_CHANNEL')}=${channel}:`,
     `     it checks itself against its release, stops the service, replaces ${binPath}, installs its libraries and starts the service again`,
     `  5. remove ${temp}`,
@@ -458,9 +464,15 @@ async function applyUpdateSteps(env: InstallEnv, options: StepOptions, deps: Upd
     return failed(latest)
   }
   const temp: TempFile = { path: tempPath(env), created: false }
+  // Items locked to the running program: the new one needs a yes for each, which only someone at the Mac can give.
+  const approvals = await keychainApprovals(env)
   if (options.dryRun) {
-    for (const line of describeDryRun(env, running, latest, assetName, temp.path)) env.out(line)
+    for (const line of describeDryRun(env, running, latest, assetName, temp.path, approvals)) env.out(line)
     return { code: EXIT_OK, outcome: 'current', latest }
+  }
+  if (approvals.length > 0 && (options.patchOnly || options.staged !== undefined)) {
+    env.out(`${PREFIX} ${NEEDS_TERMINAL}; nothing was changed`)
+    return failed(latest)
   }
   const signals = guardSignals(temp, options.onInterrupt ?? (() => undefined))
   try {
@@ -476,6 +488,12 @@ async function applyUpdateSteps(env: InstallEnv, options: StepOptions, deps: Upd
     chmodSync(temp.path, VERIFIED_MODE)
     // The daemon waited for quiet before it started this run, but the download took time: an agent may have begun since.
     if (options.patchOnly && !(await quietAgain(env, deps))) throw new UpdateStop(`agents were still active ${QUIET_WAIT_CAP_MS / 60_000} minutes after the download; nothing was changed`)
+    if (approvals.length > 0) {
+      busy?.label('waiting for your keychain approvals')
+      env.out(`${PREFIX} ${approvalNotice(approvals.length)}`)
+      const approved = await (deps.approveKeychain ?? spawnApprove)(temp.path, env.dataDir, approvals)
+      if (approved !== EXIT_OK) throw new UpdateStop(`nothing changed; Kinfold ${running} is still installed`)
+    }
     env.out(`kinfold update: ${latest} downloaded and checked; installing it`)
     busy?.label(`installing Kinfold ${latest}`)
     signals.handingOff()

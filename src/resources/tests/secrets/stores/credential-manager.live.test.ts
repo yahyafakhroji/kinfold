@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { currentPlatform } from '../../../../system/platform/platform'
 import type { KeyStoreDeps } from '../../../secrets/key-store'
 import { credentialManagerModule, credentialTarget, loadCredApi } from '../../../secrets/stores/credential-manager'
+import { forbiddenKeychainApi } from './fake-keychain.test-support'
 
 const LIVE = currentPlatform().os === 'windows' && process.env.KINFOLD_TEST_CREDENTIAL_MANAGER === '1'
 const PREFIX = `live-${randomBytes(4).toString('hex')}`
@@ -29,6 +30,7 @@ function deps(): KeyStoreDeps {
     homeDir: home,
     dataDir: join(home, '.kinfold-live-test'),
     envVars: process.env,
+    keychain: forbiddenKeychainApi(),
     security: () => {
       throw new Error('a Credential Manager store must never run security')
     },

@@ -15,6 +15,7 @@ import { updateLockHolder } from '../update/lock'
 import { stagedProgram } from '../update/stage'
 import { knownRelease, readUpdateState } from '../update/state'
 import { compareVersions } from '../update/version-order'
+import { NEEDS_TERMINAL } from '../update/keychain-text'
 import type { RouteAnswer } from './data-routes'
 import type { UpdateHandlers, UpdateRelease, UpdateSettings } from './server'
 
@@ -36,6 +37,8 @@ export interface UpdateRouteDeps {
   program: { path: string; os: OsName } | null
   spawn?: (argv: string[], env: Env) => number
   exists?: (path: string) => boolean
+  /** macOS: keychain items locked to this program, whose dialogs need someone at the Mac; default never. */
+  needsTerminal?: () => boolean
 }
 
 const refuse = (error: string): RouteAnswer => ({ status: 409, body: { error } })
@@ -65,6 +68,8 @@ function stillRunning(run: InstallRun | null, now: number): boolean {
 function install(deps: UpdateRouteDeps, version: string): RouteAnswer {
   const busy = deps.storeBusy()
   if (busy !== null) return refuse(busy)
+  // Nobody may be at the Mac to answer the keychain dialogs the new program brings.
+  if (deps.needsTerminal?.() === true) return refuse(NEEDS_TERMINAL)
   const holder = updateLockHolder(deps.dataDir)
   if (holder !== null || stillRunning(readInstallRun(deps.dataDir), deps.now())) return refuse('another update is running; try again when it finishes')
   const offered = releaseView(deps)

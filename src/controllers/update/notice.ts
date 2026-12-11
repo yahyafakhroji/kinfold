@@ -18,6 +18,7 @@ import { releaseKind } from './release'
 import { readStageRecord, stagedProgram } from './stage'
 import { type UpdateState, knownRelease, markNotified, readUpdateState } from './state'
 import { compareVersions, isPatchUpdate } from './version-order'
+import { NEEDS_TERMINAL } from './keychain-text'
 
 export type { UpdateNotice } from '../../resources/context/types'
 export { STALE_ATTEMPT_MS }
@@ -82,7 +83,9 @@ export function pendingNotice(state: UpdateState, record: InstallRecord | null, 
   }
   // Counts only from lines the check saw for this release: a state from before them knows the version alone.
   const counts = state.release?.version === latest ? { changes: release.changes.length, breaking: release.breaking.length } : {}
-  const base = { version: latest, channel: noticeChannel(record), ...counts, ...(release.prerelease ? { prerelease: true as const } : {}) }
+  // Held for the keychain dialogs (auto.ts): the patch is the user's to install, from a terminal.
+  const terminal = hold?.auto.failure?.version === latest && hold.auto.failure.reason === NEEDS_TERMINAL
+  const base = { version: latest, channel: noticeChannel(record), ...counts, ...(release.prerelease ? { prerelease: true as const } : {}), ...(terminal ? { terminal: true as const } : {}) }
   if (stage !== undefined && patchLevel && releaseKind(running, latest) !== 'patch') {
     if (stagedProgram(stage.dataDir, stage.platform)?.version === latest) return { kind: 'offer', ...base }
     if (stillStaging(stage, latest, state.checkedAt)) return null

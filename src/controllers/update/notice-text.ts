@@ -32,7 +32,7 @@ export function installCommand(channel: InstallChannel): string {
 
 export function availableMessage(notice: UpdateNotice): string {
   const counts = countsText(notice)
-  return `Kinfold ${notice.version} is available${counts === null ? '' : ` · ${counts}`}. Run \`${updateCommand(notice.channel, notice.prerelease === true)}\`.`
+  return `Kinfold ${notice.version} is available${counts === null ? '' : ` · ${counts}`}. Run \`${updateCommand(notice.channel, notice.prerelease === true)}\`${notice.terminal === true ? ' in a terminal' : ''}.`
 }
 
 function updatedText(notice: UpdateNotice): string {

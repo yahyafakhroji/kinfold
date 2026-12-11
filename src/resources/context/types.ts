@@ -81,6 +81,8 @@ export interface UpdateNotice {
   breaking?: number
   /** The release is a beta: a launcher fetches it from npm's next tag. */
   prerelease?: true
+  /** `available`: a patch that waits because the Mac's keychain items need the user's yes for the new program, so it is installed from a terminal. */
+  terminal?: true
 }
 
 export interface ContextResult {
@@ -227,10 +229,11 @@ function parseAvailableNotice(value: unknown): UpdateNotice | null {
 const isCount = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 1000
 
 /** The counts travel as a pair or not at all, so a line never says "3 changes" beside a made-up breaking count. */
-function releaseFields(value: Record<string, unknown>): Pick<UpdateNotice, 'changes' | 'breaking' | 'prerelease'> {
+function releaseFields(value: Record<string, unknown>): Pick<UpdateNotice, 'changes' | 'breaking' | 'prerelease' | 'terminal'> {
   return {
     ...(isCount(value.changes) && isCount(value.breaking) ? { changes: value.changes, breaking: value.breaking } : {}),
     ...(value.prerelease === true ? { prerelease: true as const } : {}),
+    ...(value.terminal === true ? { terminal: true as const } : {}),
   }
 }
 

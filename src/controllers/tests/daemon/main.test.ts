@@ -6,7 +6,7 @@ import type { PlatformInfo } from '../../../system/platform/platform'
 import { readMaster } from '../../../resources/secrets/hmac-keys'
 import type { KeyStoreDeps } from '../../../resources/secrets/key-store'
 import { KEY_STORE_FILE, recordUnreadableMessage } from '../../../resources/secrets/key-store-record'
-import type { SecurityInvocation } from '../../../resources/secrets/stores/keychain'
+import { type SecurityInvocation, securityCliApi } from '../../../resources/secrets/stores/keychain'
 import { openStoreFile } from '../../../resources/sqlite/open'
 import { SqliteError } from '../../../resources/sqlite/types'
 import { loadMarkerKey } from '../../../resources/store/hmac-key'
@@ -25,15 +25,17 @@ const MACOS: PlatformInfo = { os: 'macos', wsl: false, node: 'darwin' }
 
 /** A Keychain whose every `security` call fails, as a locked or broken one does. */
 function brokenKeychain(calls: SecurityInvocation[]): KeyStoreDeps {
+  const security = (invocation: SecurityInvocation) => {
+    calls.push(invocation)
+    return { exitCode: 51, stdout: '' }
+  }
   return {
     platform: MACOS,
     homeDir: dir,
     dataDir: dir,
     envVars: {},
-    security: (invocation) => {
-      calls.push(invocation)
-      return { exitCode: 51, stdout: '' }
-    },
+    keychain: securityCliApi(security),
+    security,
   }
 }
 
@@ -62,7 +64,7 @@ test('a store that cannot be read never leads to a new key', () => {
   expect(thrown).toBeInstanceOf(SqliteError)
   expect((thrown as SqliteError).kind).toBe('no_key')
   expect(existsSync(dbPath)).toBe(false)
-  expect(readMaster(credentials)).toEqual({ state: 'unavailable', errorClass: 'exit_51' })
+  expect(readMaster(credentials)).toEqual({ state: 'unavailable', errorClass: 'code_51' })
   loadMarkerKey(dir, Date.now(), { mayCreateLegacy: false })
   expect(existsSync(join(dir, 'hmac.key'))).toBe(false)
   expect(readdirSync(dir)).toEqual([KEY_STORE_FILE])

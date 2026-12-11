@@ -13,7 +13,7 @@ plan (dry run, nothing is changed): 25 actions
   1. mkdir <root>/home/.kinfold/logs (mode 0700)
   2. create <root>/home/.kinfold/logs/daemon.log if missing (mode 0600)
   3. record the key store (keychain) in <root>/home/.kinfold/key-store.json (mode 0600)
-  4. keychain: /usr/bin/security -i <<< "add-generic-password -U -s kinfold -a hmac-master -w <hidden>"
+  4. keychain: /usr/bin/security delete-generic-password -s kinfold -a hmac-master, then /usr/bin/security -i <<< "add-generic-password -s kinfold -a hmac-master -w <hidden>"
   5. mkdir <root>/home/.kinfold/hmac.d (mode 0700)
   6. write <root>/home/.kinfold/hmac.d/202610.key: marker sub-key for epoch 202610, derived from the new master
   7. keychain: create db-key (32 random bytes, never shown) for the new store <root>/home/.kinfold/memory.db, unless an entry exists already

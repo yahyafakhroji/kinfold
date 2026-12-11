@@ -2,12 +2,14 @@ import { expect, test } from 'bun:test'
 import { KEY_STORE_KINDS, type KeyStoreDeps } from '../../../secrets/key-store'
 import { KEY_STORE_MODULES } from '../../../secrets/stores/select'
 import { stubKeyStoreModule } from '../../../secrets/stores/stub'
+import { forbiddenKeychainApi } from './fake-keychain.test-support'
 
 const deps: KeyStoreDeps = {
   platform: { os: 'linux', wsl: false, node: 'linux' },
   homeDir: '/home/test',
   dataDir: '/home/test/.kinfold',
   envVars: {},
+  keychain: forbiddenKeychainApi(),
   security: () => {
     throw new Error('a stub store must never run security')
   },

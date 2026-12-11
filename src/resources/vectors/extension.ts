@@ -40,7 +40,7 @@ export function loadVec0(db: Database, dataDir: string, platform: string = curre
   const path = vec0Path(dataDir, platform)
   if (!existsSync(path)) return { ok: false, reason: `${path} is missing; run kinfold install` }
   try {
-    if (sha256File(path) !== asset.fileSha256) return { ok: false, reason: `${path} does not match the pinned sqlite-vec build; run kinfold install` }
+    if (sha256File(path) !== asset.fileSha256) return { ok: false, reason: `the sqlite-vec library in ${join(dataDir, VEC0_DIR)} does not match this Kinfold; run kinfold install` }
     db.loadExtension(path)
     const row = db.query<{ v: string }, []>('SELECT vec_version() AS v').get()
     return { ok: true, detail: `sqlite-vec ${row?.v ?? 'unknown'}` }
