@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import type { BatchOutcome } from '../../../resources/observer/process'
 import { type TempStore, T0, openTempStore, seedEvent, seedSession } from '../../../resources/tests/observer/test-support'
-import { DEFAULT_SCHEDULE, LEGACY_SCHEDULE, PARKED_MS, createObserverScheduler, dueReason, parseIdleMs, parseMaxWaitMs, shouldObserve } from '../../daemon/observer-scheduler'
+import { DEFAULT_SCHEDULE, type DueReason, LEGACY_SCHEDULE, PARKED_MS, createObserverScheduler, dueReason, parseIdleMs, parseMaxWaitMs, scheduleForHost, shouldObserve } from '../../daemon/observer-scheduler'
 
 let temp: TempStore
 let clock: number
@@ -109,7 +109,7 @@ test('a crashed batch is logged by error name and frees its slot', async () => {
 })
 
 test('shouldObserve and KINFOLD_SESSION_IDLE_MS parsing', () => {
-  const base = { sessionId: 1, retryable: 1, hasBoundary: false, lastEventAt: T0, endedAt: null }
+  const base = { sessionId: 1, host: 'claude-code', retryable: 1, hasBoundary: false, lastEventAt: T0, endedAt: null }
   expect(shouldObserve(base, T0, DEFAULT_SCHEDULE)).toBe(false)
   expect(shouldObserve({ ...base, endedAt: T0 }, T0, DEFAULT_SCHEDULE)).toBe(true)
   expect(parseIdleMs(undefined)).toBe(30 * 60_000)
@@ -169,7 +169,7 @@ test('waited starts are capped per turn and the cap resets after a turn_end batc
 test('an ended session that gets new events is live again; the legacy rule ran each one at once', () => {
   const session = busySession('resumed', 1)
   temp.store.db.run(`UPDATE sessions SET ended_at = ${clock - 1}`)
-  const stats = { sessionId: session, retryable: 1, hasBoundary: false, lastEventAt: clock, endedAt: clock - 1, oldestPendingAt: clock }
+  const stats = { sessionId: session, host: 'claude-code', retryable: 1, hasBoundary: false, lastEventAt: clock, endedAt: clock - 1, oldestPendingAt: clock }
   expect(dueReason(stats, clock, DEFAULT_SCHEDULE)).toBeNull()
   expect(dueReason(stats, clock, LEGACY_SCHEDULE)).toBe('ended')
   expect(dueReason({ ...stats, lastEventAt: clock - 1 }, clock, DEFAULT_SCHEDULE)).toBe('ended')
@@ -178,7 +178,7 @@ test('an ended session that gets new events is live again; the legacy rule ran e
 })
 
 test('due reasons keep their order, and KINFOLD_OBSERVER_MAX_WAIT_MS parses like KINFOLD_SESSION_IDLE_MS', () => {
-  const base = { sessionId: 1, retryable: 8, hasBoundary: true, lastEventAt: T0, endedAt: null, oldestPendingAt: T0 }
+  const base = { sessionId: 1, host: 'claude-code', retryable: 8, hasBoundary: true, lastEventAt: T0, endedAt: null, oldestPendingAt: T0 }
   expect(dueReason(base, T0, DEFAULT_SCHEDULE)).toBe('boundary')
   expect(dueReason({ ...base, hasBoundary: false }, T0, DEFAULT_SCHEDULE)).toBe('count')
   expect(dueReason({ ...base, hasBoundary: false, retryable: 1 }, T0 + 60_000, DEFAULT_SCHEDULE)).toBe('quiet')
@@ -251,4 +251,80 @@ test('a disabled session is parked like a blocked one, and tried again once PARK
   clock += 1
   await round(s)
   expect(calls).toEqual([session, session])
+})
+
+const live = { sessionId: 1, host: 'claude-code', retryable: 1, hasBoundary: false, lastEventAt: T0, endedAt: null, oldestPendingAt: T0 }
+const DUE_FOR = {
+  boundary: { ...live, hasBoundary: true },
+  count: { ...live, retryable: DEFAULT_SCHEDULE.batchAtEvents },
+  quiet: { ...live },
+  waited: { ...live, lastEventAt: T0 + DEFAULT_SCHEDULE.maxWaitMs },
+}
+const NOW = T0 + DEFAULT_SCHEDULE.maxWaitMs
+
+test.each(['boundary', 'count', 'quiet', 'waited'] as const)('a default session is due for %s and a save session is not', (reason) => {
+  expect(dueReason(DUE_FOR[reason], NOW, DEFAULT_SCHEDULE, 0)).toBe(reason)
+  expect(dueReason(DUE_FOR[reason], NOW, DEFAULT_SCHEDULE, 0, 'save')).toBeNull()
+})
+
+test('a save session is due once ended, by session_end or by the idle rule', () => {
+  expect(dueReason({ ...live, endedAt: NOW - 1, lastEventAt: NOW - 1 }, NOW, DEFAULT_SCHEDULE, 0, 'save')).toBe('ended')
+  expect(dueReason({ ...live, hasBoundary: true, endedAt: NOW - 1, lastEventAt: NOW - 1 }, NOW, DEFAULT_SCHEDULE, 0, 'save')).toBe('ended')
+})
+
+test('a save session that got events after its end is not due until it ends again', () => {
+  expect(dueReason({ ...live, endedAt: NOW - 10_000, lastEventAt: NOW - 5_000 }, NOW, DEFAULT_SCHEDULE, 0, 'save')).toBeNull()
+})
+
+test('the scheduler starts an ended save session again after each success until nothing is pending', async () => {
+  const session = seedSession(temp.store, 'claude-code', 'save-drain', clock)
+  for (let i = 0; i < 120; i += 1) addResult(session)
+  temp.store.db.run('UPDATE sessions SET ended_at = $at WHERE id = $id', { at: clock, id: session })
+  const starts: [number, DueReason][] = []
+  const s = createObserverScheduler({
+    db: temp.store.db,
+    now: () => clock,
+    scheduleFor: () => 'save',
+    onStart: (id, reason) => starts.push([id, reason]),
+    processSession: async (id) => {
+      temp.store.db.run(
+        `UPDATE events SET observer_state = 'done' WHERE event_id IN (SELECT event_id FROM events WHERE session_id = ${id} AND observer_state = 'pending' ORDER BY occurred_at, event_id LIMIT 50)`,
+      )
+      return { status: 'succeeded', runId: 1, events: 50, echoes: 0, droppedRelations: 0, observations: 0, inserted: 0, downgraded: 0, summary: false, links: 0, contradicted: 0 }
+    },
+  })
+  await round(s)
+  expect(starts).toEqual([[session, 'ended'], [session, 'ended'], [session, 'ended']])
+})
+
+test('a live save session is left alone by the scheduler while a default one runs', () => {
+  const saved = busySession('saved', 1, 'turn_end')
+  const normal = seedDue('opencode', 'normal', clock)
+  createObserverScheduler({ db: temp.store.db, processSession, now: () => clock, scheduleFor: (host) => (host === 'claude-code' ? 'save' : 'default') }).tick()
+  expect(started).toEqual([normal])
+  expect(started).not.toContain(saved)
+})
+
+test('the scheduler resolves each host once per tick', () => {
+  for (const name of ['a', 'b', 'c']) busySession(name, 1, 'turn_end')
+  const asked: string[] = []
+  createObserverScheduler({ db: temp.store.db, processSession, now: () => clock, config: { maxGlobal: 10 }, scheduleFor: (host) => (asked.push(host), 'default') }).tick()
+  expect(asked).toEqual(['claude-code'])
+})
+
+function seedHost(host: string, provider: string, enabled: number, schedule: string): void {
+  temp.store.db.run(
+    'INSERT INTO observer_settings (host, provider, model, credential_ref, enabled, schedule, updated_at) VALUES ($host, $provider, $model, NULL, $enabled, $schedule, 1)',
+    { host, provider, model: 'haiku', enabled, schedule },
+  )
+}
+
+test('scheduleForHost is default for an off agent and for a row that does not resolve', () => {
+  seedHost('off-host', 'claude-cli', 0, 'save')
+  seedHost('bad-provider-host', 'mystery', 1, 'save')
+  seedHost('save-host', 'claude-cli', 1, 'save')
+  expect(scheduleForHost(temp.store.db, 'off-host')).toBe('default')
+  expect(scheduleForHost(temp.store.db, 'bad-provider-host')).toBe('default')
+  expect(scheduleForHost(temp.store.db, 'save-host')).toBe('save')
+  expect(scheduleForHost(temp.store.db, 'unconfigured-host')).toBe('default')
 })

@@ -21,6 +21,7 @@ export interface ObserverSession {
 
 export interface QueueStats {
   sessionId: number
+  host: string
   retryable: number
   /** A retryable turn_end or session_end is waiting: the turn is over, observe it now. */
   hasBoundary: boolean
@@ -99,7 +100,7 @@ export function retryableEvents(db: Database, sessionId: number, now: number, li
  */
 export const QUEUE_STATS_SQL = `SELECT s.id AS sessionId, count(*) AS retryable,
             max(e.kind IN ('turn_end', 'session_end')) AS hasBoundary,
-            s.last_event_at AS lastEventAt, s.ended_at AS endedAt
+            s.last_event_at AS lastEventAt, s.ended_at AS endedAt, s.host AS host
      FROM (SELECT rowid AS id FROM events WHERE observer_state = 'pending'
            UNION ALL
            SELECT rowid AS id FROM events WHERE ${failedAndDue('')}) r
