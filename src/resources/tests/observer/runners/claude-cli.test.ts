@@ -116,6 +116,9 @@ test.each([
   [{ stdout: JSON.stringify([{ type: 'system' }, { type: 'result', subtype: 'success', is_error: true, result: 'OAuth session expired and could not be refreshed' }]) },
     'auth_expired: claude reported an error: OAuth session expired'],
   [{ stdout: JSON.stringify({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 429 rate_limit_error' }) }, 'rate_limited: claude reported an error: API Error: 429'],
+  // claude 2.1.341 on a subscription past its weekly cap.
+  [{ exitCode: 1, stdout: JSON.stringify({ type: 'result', subtype: 'success', is_error: true, api_error_status: 429, api_error_type: 'rate_limit_error', api_error: 'usage_limit_reached', result: "You've hit your weekly limit · resets 3pm (Asia/Jakarta)" }) },
+    "rate_limited: claude exited 1: You've hit your weekly limit"],
 ])('a failed run %p is a named failure', async (result, message) => {
   const { spawn } = capture(result)
   expect(await failure(runner(spawn).run(PROMPT))).toStartWith(message)
