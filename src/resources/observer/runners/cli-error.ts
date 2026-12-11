@@ -16,7 +16,7 @@ const MAX_TEXT_CHARS = 160
 const KINDS: readonly (readonly [RegExp, CliErrorKind])[] = [
   [/\b(expired|could not be refreshed|refresh token)\b/i, 'auth_expired'],
   [/\b(not logged in|not signed in|log ?in again|please run \/login|invalid api key|failed to authenticate|unauthori[sz]ed|authentication (failed|required))\b/i, 'not_logged_in'],
-  [/(rate.?limit|usage limit|too many requests|\b429\b|quota)/i, 'rate_limited'],
+  [/(rate.?limit|usage limit|too many requests|\b429\b|quota|hit your [\w -]*limit|\b(weekly|daily|hourly|monthly|session) limit)/i, 'rate_limited'],
 ]
 
 export function classifyCliError(text: string): CliErrorKind | null {
@@ -56,9 +56,18 @@ function jsonValues(stdout: string): unknown[] {
  * (claude), or an error or failed-turn event (codex, opencode). Other
  * events carry session text, so they are never read.
  */
+/** claude names an API rejection in fields beside its result, whose wording changes between versions. */
+function isRateLimitResult(value: Record<string, unknown>): boolean {
+  return value.api_error_status === 429 || value.api_error_type === 'rate_limit_error'
+}
+
 function errorMessage(value: unknown): string | null {
   if (!isRecord(value)) return null
-  if (value.is_error === true) return typeof value.result === 'string' ? value.result : null
+  if (value.is_error === true) {
+    if (typeof value.result !== 'string') return null
+    const line = firstLine(value.result)
+    return isRateLimitResult(value) && classifyCliError(line) === null ? `API Error: 429 ${line}` : value.result
+  }
   if (typeof value.type !== 'string' || !ERROR_EVENT_TYPES.has(value.type)) return null
   if (typeof value.message === 'string') return value.message
   const error = value.error

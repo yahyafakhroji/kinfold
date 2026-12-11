@@ -9,6 +9,9 @@ test('the CLI\'s own words name an expired login, a missing login and a usage li
   expect(classifyCliError('Error: You are not signed in. Run `codex login`.')).toBe('not_logged_in')
   expect(classifyCliError('API Error: 429 rate_limit_error')).toBe('rate_limited')
   expect(classifyCliError("Claude AI usage limit reached|1763380800")).toBe('rate_limited')
+  expect(classifyCliError("You've hit your weekly limit · resets 3pm (Asia/Jakarta)")).toBe('rate_limited')
+  expect(classifyCliError("You've hit your session limit · resets 8pm")).toBe('rate_limited')
+  expect(classifyCliError('Daily limit reached')).toBe('rate_limited')
   expect(classifyCliError('Error: model not found')).toBeNull()
   expect(classifyCliError('')).toBeNull()
 })
@@ -19,6 +22,13 @@ test('the error text is the JSON result of a failed run, else the first stderr l
   expect(cliErrorText('not json', '\n  error: config broken\nmore')).toBe('error: config broken')
   // A run that did not fail says nothing, whatever its result holds.
   expect(cliErrorText(JSON.stringify({ type: 'result', is_error: false, result: 'model text' }), '')).toBe('')
+})
+
+test('claude\'s own 429 fields name a usage limit whatever its result text says', () => {
+  const json = JSON.stringify({ type: 'result', subtype: 'success', is_error: true, api_error_status: 429, api_error_type: 'rate_limit_error', result: 'Something went wrong' })
+  expect(cliFailure('claude exited 1', cliErrorText(json, '')).errorClass).toBe('rate_limited')
+  const other = JSON.stringify({ type: 'result', subtype: 'success', is_error: true, api_error_status: 500, result: 'Something went wrong' })
+  expect(cliFailure('claude exited 1', cliErrorText(other, '')).errorClass).toBe('exit_nonzero')
 })
 
 test('the detail is capped and never carries a secret the CLI printed', () => {
