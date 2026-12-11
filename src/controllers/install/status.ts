@@ -22,7 +22,7 @@ import { keyStoreStatusLine, noStoreWord, readKeyStore } from './key-store-choic
 import { type DaemonSituation, EXIT_OK, daemonSituation } from './install'
 import { managedServiceOf, serviceOf } from './service/control'
 import { hmacStatusLines } from './hmac-migration'
-import { keychainAccounts, keychainLockStatusLines } from './keychain-lock'
+import { keychainAccounts, keychainLockStatusLines, programChangedLines } from './keychain-lock'
 import { mcpStatusLines } from '../../resources/install-plan/mcp-wiring'
 import type { Mark, Row } from '../../resources/install-plan/ports'
 import { commandStatusLine, loginShellNote } from './path-setup'
@@ -384,6 +384,7 @@ export async function status(env: InstallEnv, running: string = VERSION, profile
     ...credentials,
     ...hmacStatusLines(env),
     ...keychainLockStatusLines(env, keychainAccounts(observer.refs)),
+    ...(await programChangedLines(env)),
     ...(await dataDirAccessFor(env).statusLines(env.dataDir)),
     ...[backupLine(env), keptStoreLine(env)].filter((line) => line !== null),
   ]

@@ -5,7 +5,7 @@
 // <hidden>, and a file's content never prints at all.
 
 import { randomBytes } from 'node:crypto'
-import { chmodSync, closeSync, fsyncSync, linkSync, mkdirSync, openSync, rmSync, writeSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, rmSync, writeSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fsyncDirectory } from '../../system/fs/atomic'
 import { HMAC_LEGACY_REF } from '../../resources/secrets/hmac-keys'
@@ -23,13 +23,13 @@ import type { Action } from '../../resources/install-plan/action'
 import { describeEmbeddedSqlite3mcInstall, describeSqlite3mcInstall, installEmbeddedSqlite3mc, installSqlite3mc } from './sqlite3mc-install'
 import { describeEmbeddedVec0Install, installEmbeddedVec0, installVec0 } from './vec0-install'
 import { CLAUDE_MCP_REMOVE_ARGV, claudeAddArgv, rollbackSafe } from '../../resources/install-plan/mcp-wiring'
-import { installProgram } from './self-install'
+import { fileSha256, installProgram } from './self-install'
 import { leftBehindLine, programFilesOf } from './program-files'
 import { checkDaemonDown, copyKeychainEntry, describeCopyKeychainEntry, describeMoveDataDir, describeRemoveLegacyEntry, moveDataDir, removeLegacyEntry, stopLegacyAgent } from './rename-migration'
 import { legacyBootoutArgv } from './launch-agent'
 import { describeLockKeychainItem, lockKeychainItem } from './keychain-lock'
 import type { ServiceStep } from '../../resources/install-plan/ports'
-import { writeInstallRecord } from '../../resources/install-plan/setup/record'
+import { type InstallRecord, writeInstallRecord } from '../../resources/install-plan/setup/record'
 import { linkCommand, unlinkCommand } from './path-setup'
 import { changeWindowsUserPath } from './path-windows'
 
@@ -233,7 +233,7 @@ export async function applyAction(env: InstallEnv, action: Action): Promise<Step
       refuseIfChanged(env, action)
       writeFileAtomic(action.path, action.encoding === undefined ? action.content : encodeText(action.content, action.encoding), action.mode)
       return void writtenBy(env).set(action.path, action.content)
-    case 'install-record': return writeInstallRecord(action.dataDir, action.record)
+    case 'install-record': return writeInstallRecord(action.dataDir, await withProgramHash(env, action.record))
     case 'remove': return rmSync(action.path, { force: true, recursive: action.recursive === true })
     case 'remove-program-dir': return removeProgramDir(env, action.path)
     case 'service': return runServiceStep(env, action.step)
@@ -319,6 +319,13 @@ function createKeyStoreRecord(env: InstallEnv, path: string, record: KeyStoreRec
     throw new Error(`another install already chose ${KEY_STORE_MODULES[read.record.store].label}; run kinfold install again. Nothing else was changed and no key was made`)
   }
   return { kept: `another install recorded the ${KEY_STORE_MODULES[read.record.store].label} first; kept its record` }
+}
+
+/** The record with the hash of the program this install left in <dataDir>/bin; a checkout run records none. */
+async function withProgramHash(env: InstallEnv, record: InstallRecord): Promise<InstallRecord> {
+  const { programSha256: _given, ...rest } = record
+  if (env.mode.kind !== 'program' || !existsSync(env.mode.binPath)) return rest
+  return { ...rest, programSha256: await fileSha256(env.mode.binPath) }
 }
 
 /** What a plan run tells its listeners: the list as a whole, then each action as it starts and as it ends. */

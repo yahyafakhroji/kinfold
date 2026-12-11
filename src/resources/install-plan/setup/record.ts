@@ -107,6 +107,8 @@ export interface InstallRecord {
   pathFiles?: readonly string[]
   /** Central memory: this machine is the hub, or a device using one. Absent: local. Changed only by setCentralMode. */
   central?: CentralMode
+  /** The SHA-256 of <dataDir>/bin/kinfold as the last install left it, so status can tell a program replaced outside kinfold update. */
+  programSha256?: string
 }
 
 export const UPDATE_LEVELS = ['off', 'notify', 'patch'] as const
@@ -173,10 +175,10 @@ export function readInstallRecord(dataDir: string): InstallRecord | null {
   try {
     const value: unknown = JSON.parse(readFileSync(path, 'utf8'))
     if (typeof value !== 'object' || value === null) return null
-    const { channel, updates, updateCheck, autoUpdate, autoUpdateIntro, autoUpdateAt, beta, agentHomes, firstInstalledAt, central } = value as Record<string, unknown>
+    const { channel, updates, updateCheck, autoUpdate, autoUpdateIntro, autoUpdateAt, beta, agentHomes, firstInstalledAt, central, programSha256 } = value as Record<string, unknown>
     if (!isChannel(channel) || typeof updateCheck !== 'boolean') return null
     if (typeof firstInstalledAt !== 'number' || !Number.isFinite(firstInstalledAt)) return null
-    const rest = { ...(beta === true ? { beta: true as const } : {}), agentHomes: savedHomes(agentHomes), ...(typeof autoUpdateAt === 'number' && Number.isFinite(autoUpdateAt) ? { autoUpdateAt } : {}), firstInstalledAt, ...savedPath(value as Record<string, unknown>), ...savedCentral(central) }
+    const rest = { ...(beta === true ? { beta: true as const } : {}), agentHomes: savedHomes(agentHomes), ...(typeof autoUpdateAt === 'number' && Number.isFinite(autoUpdateAt) ? { autoUpdateAt } : {}), firstInstalledAt, ...savedPath(value as Record<string, unknown>), ...savedCentral(central), ...(typeof programSha256 === 'string' && /^[0-9a-f]{64}$/.test(programSha256) ? { programSha256 } : {}) }
     // No autoUpdate key: written before the field existed, so it is on and its user has not been told yet.
     if (autoUpdate === undefined) return { channel, ...levelOver(updates, updateCheck, true), autoUpdateIntro: true, ...rest }
     if (typeof autoUpdate !== 'boolean') return null
@@ -202,6 +204,7 @@ function recordContent(record: InstallRecord): string {
     ...(record.pathSetup !== undefined && record.pathLink !== undefined ? { pathLink: record.pathLink } : {}),
     ...(record.pathSetup !== undefined && record.pathFiles !== undefined && record.pathFiles.length > 0 ? { pathFiles: record.pathFiles } : {}),
     ...(record.central !== undefined ? { central: record.central } : {}),
+    ...(record.programSha256 !== undefined ? { programSha256: record.programSha256 } : {}),
   }
   return `${JSON.stringify(fields, null, 2)}\n`
 }

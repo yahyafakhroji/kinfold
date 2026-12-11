@@ -12,6 +12,8 @@
 // keychain store prefer the temporary item while it exists. No value reaches
 // a result, a log line or an error.
 
+import { CLAUDE_TOKEN_REF, DEFAULT_CREDENTIAL_REFS, OPENAI_COMPATIBLE_CREDENTIAL_REF } from '../../observer/settings'
+import { SYSTEM_CREDENTIAL_REFS } from '../credentials'
 import { LOCKING_SUFFIX, type SecurityRunner, readKeychainValue } from './keychain'
 import type { KeychainApi } from './security-framework'
 
@@ -122,4 +124,20 @@ export function needsLocking(api: KeychainApi, service: string, account: string)
   if (found === false) return false
   if (found !== true) return true
   return api.trustsOnlySelf(service, account) !== true
+}
+
+/** Every account Kinfold may keep in the Keychain: its own keys, the providers' default refs, and any ref an observer names. */
+export function keychainAccounts(namedRefs: readonly (string | null)[] = []): string[] {
+  const named = namedRefs.filter((ref): ref is string => ref !== null)
+  return [...new Set([...SYSTEM_CREDENTIAL_REFS, ...Object.values(DEFAULT_CREDENTIAL_REFS), OPENAI_COMPATIBLE_CREDENTIAL_REF, CLAUDE_TOKEN_REF, ...named])]
+}
+
+/**
+ * The items locked to some Kinfold program: present and not readable by the
+ * `security` tool. A new program needs the user's approval for each of these.
+ * Reads access lists only.
+ */
+export function lockedAccounts(api: KeychainApi, service: string, accounts: readonly string[]): string[] {
+  if (!api.locks) return []
+  return accounts.filter((account) => api.exists(service, account) === true && api.trustsSecurityTool(service, account) === false)
 }

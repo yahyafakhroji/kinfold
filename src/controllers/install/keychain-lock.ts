@@ -3,19 +3,17 @@
 // far that got. macOS only, and only in a compiled program: a checkout run is
 // bun, which would then be the trusted program for every script it runs.
 
+import { existsSync } from 'node:fs'
 import type { Action } from '../../resources/install-plan/action'
+import { readInstallRecord } from '../../resources/install-plan/setup/record'
+import { fileSha256 } from './self-install'
 import { type InstallEnv, errorMessage, platformOf } from '../../resources/install-plan/env'
-import { CLAUDE_TOKEN_REF, DEFAULT_CREDENTIAL_REFS, OPENAI_COMPATIBLE_CREDENTIAL_REF } from '../../resources/observer/settings'
-import { KEYCHAIN_SERVICE, SYSTEM_CREDENTIAL_REFS } from '../../resources/secrets/credentials'
+import { KEYCHAIN_SERVICE } from '../../resources/secrets/credentials'
 import { migrateItem, needsLocking } from '../../resources/secrets/stores/keychain-migrate'
+
+export { keychainAccounts } from '../../resources/secrets/stores/keychain-migrate'
 import { readKeyStore } from './key-store-choice'
 import type { StepNote } from './plan'
-
-/** Every account Kinfold may keep in the Keychain: its own keys, the providers' default refs, and any ref an observer names. */
-export function keychainAccounts(namedRefs: readonly (string | null)[] = []): string[] {
-  const named = namedRefs.filter((ref): ref is string => ref !== null)
-  return [...new Set([...SYSTEM_CREDENTIAL_REFS, ...Object.values(DEFAULT_CREDENTIAL_REFS), OPENAI_COMPATIBLE_CREDENTIAL_REF, CLAUDE_TOKEN_REF, ...named])]
-}
 
 /** Whether this run locks items: the Keychain is the store and this program can be the one they trust. */
 function locking(env: InstallEnv): boolean {
@@ -77,4 +75,18 @@ export function keychainLockStatusLines(env: InstallEnv, accounts: readonly stri
     ...(notLocked.length > 0 ? [`keychain: ${notLocked.join(', ')} not locked yet (run kinfold install)`] : []),
     ...(needsApproval.length === 0 && notLocked.length === 0 ? [`keychain: ${locked.length} items locked to this program`] : []),
   ]
+}
+
+export const PROGRAM_CHANGED = 'warning: the Kinfold program changed outside kinfold update; if you did not update, do not approve keychain dialogs'
+
+/** macOS: the installed program no longer has the hash the last install recorded, so a keychain dialog now may come from a program the user did not install. */
+export async function programChangedLines(env: InstallEnv, hashOf: (path: string) => Promise<string> = fileSha256): Promise<string[]> {
+  if (platformOf(env).os !== 'macos' || env.mode.kind !== 'program') return []
+  const recorded = readInstallRecord(env.dataDir)?.programSha256
+  if (recorded === undefined || !existsSync(env.mode.binPath)) return []
+  try {
+    return (await hashOf(env.mode.binPath)) === recorded ? [] : [PROGRAM_CHANGED]
+  } catch {
+    return []
+  }
 }
