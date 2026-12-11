@@ -26,7 +26,7 @@ import { resumeRestore } from '../../resources/backup/restore'
 import { resumeUndo } from '../../resources/backup/undo'
 import { DB_KEY_NEXT_REF, DB_KEY_REF } from '../../resources/secrets/credentials'
 import type { KeyStore } from '../../resources/secrets/key-store'
-import { createKeychainStore } from '../../resources/secrets/stores/keychain'
+import { createKeychainStore, securityCliApi } from '../../resources/secrets/stores/keychain'
 import { ConvertError, checkedCounts, convertStore, foundBackupPath, restoreBackup, sameCounts } from '../../resources/sqlite/convert'
 import { type DbKeyStore, dbKeyStoreOf, newDbKey } from '../../resources/sqlite/keys'
 import { fileState, maintenancePath, openEncrypted } from '../../resources/sqlite/open'
@@ -353,9 +353,10 @@ export function encryptKeyExists(store: Pick<KeyStore, 'place'>): string {
 }
 
 // Describing never runs `security`, so this store only lends its wording.
-const KEYCHAIN_WORDS: Pick<KeyStore, 'place'> = createKeychainStore(() => {
+function noCommand(): never {
   throw new Error('the Keychain wording runs no command')
-})
+}
+const KEYCHAIN_WORDS: Pick<KeyStore, 'place'> = createKeychainStore(securityCliApi(noCommand), noCommand)
 
 /** The Keychain's wording, which macOS prints. */
 export const ENCRYPT_KEY_EXISTS = encryptKeyExists(KEYCHAIN_WORDS)

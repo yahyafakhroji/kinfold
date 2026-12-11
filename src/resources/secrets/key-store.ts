@@ -6,6 +6,7 @@
 import type { PlatformInfo } from '../../system/platform/platform'
 import { type CredentialProvider, NO_CREDENTIALS } from './credentials'
 import type { SecurityRunner } from './stores/keychain'
+import type { KeychainApi } from './stores/security-framework'
 
 export type KeyStoreKind = 'keychain' | 'libsecret' | 'key-file' | 'credential-manager'
 
@@ -43,7 +44,9 @@ export interface KeyStoreDeps {
   /** The memory folder this process serves, so a store can refuse to keep keys inside it. */
   dataDir: string
   envVars: Readonly<Record<string, string | undefined>>
-  /** The macOS `security` child; other stores ignore it. */
+  /** The macOS Keychain calls; other stores ignore it. */
+  keychain: KeychainApi
+  /** The macOS `security` child, for the pre-rename service and items written the old way; other stores ignore it. */
   security: SecurityRunner
   /** The location key-store.json recorded for this store, if any (the key-file folder). */
   location?: string

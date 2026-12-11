@@ -6,7 +6,7 @@ import type { OsName, PlatformInfo } from '../../../system/platform/platform'
 import type { KeyStore, KeyStoreDeps, KeyStoreKind, KeyStoreModule } from '../../secrets/key-store'
 import { DB_KEY_REF } from '../../secrets/credentials'
 import { KEY_STORE_FILE, processKeyStoreDeps, readKeyStoreRecord, recordMismatchMessage, recordUnreadableMessage, resolveKeyStore } from '../../secrets/key-store-record'
-import { LOOKUP_TIMEOUT_MS, SECURITY_BINARY, SECURITY_TIMEOUT_MS, type SecuritySpawn, type SecuritySpawnOptions, createSecurityRunner } from '../../secrets/stores/keychain'
+import { LOOKUP_TIMEOUT_MS, SECURITY_BINARY, SECURITY_TIMEOUT_MS, type SecuritySpawn, type SecuritySpawnOptions, createSecurityRunner, securityCliApi } from '../../secrets/stores/keychain'
 import { KEY_STORE_MODULES } from '../../secrets/stores/select'
 
 let dir = ''
@@ -19,7 +19,7 @@ const NODE: Readonly<Record<OsName, NodeJS.Platform>> = { macos: 'darwin', linux
 
 function depsOn(os: OsName, envVars: Readonly<Record<string, string | undefined>> = {}): KeyStoreDeps {
   const platform: PlatformInfo = { os, wsl: false, node: NODE[os] }
-  return { platform, homeDir: '/h', dataDir: dir, envVars, security: () => ({ exitCode: 51, stdout: '' }) }
+  return { platform, homeDir: '/h', dataDir: dir, envVars, keychain: securityCliApi(() => ({ exitCode: 51, stdout: '' })), security: () => ({ exitCode: 51, stdout: '' }) }
 }
 
 function writeRecord(content: string): string {

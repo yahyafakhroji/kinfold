@@ -9,6 +9,7 @@ import { currentPlatform } from '../../../../system/platform/platform'
 import type { KeyStore, KeyStoreDeps } from '../../../secrets/key-store'
 import { runKeyStoreContract } from '../../../secrets/stores/contract'
 import { type BindingLoader, type SecretServiceBinding, createLibsecretStore, ffiSecretService, probeLibsecret } from '../../../secrets/stores/libsecret'
+import { forbiddenKeychainApi } from './fake-keychain.test-support'
 
 const LIVE = currentPlatform().os === 'linux' && process.env.KINFOLD_TEST_SECRET_SERVICE === '1'
 const PREFIX = `live-${randomBytes(4).toString('hex')}`
@@ -20,6 +21,7 @@ function liveDeps(envVars: Readonly<Record<string, string | undefined>> = proces
     homeDir: process.env.HOME ?? '/',
     dataDir: join(process.env.HOME ?? '/', '.kinfold-live-test'),
     envVars,
+    keychain: forbiddenKeychainApi(),
     security: () => {
       throw new Error('a libsecret store must never run security')
     },

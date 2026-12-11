@@ -22,7 +22,7 @@ import type { Action } from '../../resources/install-plan/action'
 type ModuleTable = Readonly<Record<KeyStoreKind, KeyStoreModule>>
 
 export function keyStoreDepsOf(env: InstallEnv): KeyStoreDeps {
-  return { platform: platformOf(env), homeDir: env.homeDir, dataDir: env.dataDir, envVars: env.envVars ?? {}, security: env.security }
+  return { platform: platformOf(env), homeDir: env.homeDir, dataDir: env.dataDir, envVars: env.envVars ?? {}, keychain: env.keychain, security: env.security }
 }
 
 /** What a line calls the missing store: macOS keeps "keychain", the only store it has. */

@@ -365,7 +365,7 @@ export function dataDirForCommand(command: string | undefined, configured: strin
 }
 
 async function systemEnv(args: readonly string[], configuredDataDir: string | null): Promise<InstallEnv> {
-  const [{ createCliRunner, createRunner }, { NO_CREDENTIALS }, { createSecurityRunner }, { createCommandRunner, createPromptIO }, { installedProgramPath, isCompiledProgram }, { nodeTerminal }] = await Promise.all([
+  const [{ createCliRunner, createRunner }, { NO_CREDENTIALS }, { createSecurityRunner, defaultKeychainApi }, { createCommandRunner, createPromptIO }, { installedProgramPath, isCompiledProgram }, { nodeTerminal }] = await Promise.all([
     import('../../resources/observer/runners'),
     import('../../resources/secrets/credentials'),
     import('../../resources/secrets/stores/keychain'),
@@ -379,6 +379,7 @@ async function systemEnv(args: readonly string[], configuredDataDir: string | nu
   const dataDir = dataDirForCommand(args[0], configuredDataDir, process.env, homeDir, program)
   const unflaggedDataDir = dataDirForCommand(args[0], null, process.env, homeDir, program)
   const pathEnv = process.env.PATH ?? '/usr/bin:/bin'
+  const security = createSecurityRunner(homeDir)
   const projectRoot = resolve(import.meta.dir, '..', '..', '..')
   // A compiled program wires hosts to the program installed in the data
   // folder, not to where this copy happens to run; a checkout run keeps
@@ -406,7 +407,8 @@ async function systemEnv(args: readonly string[], configuredDataDir: string | nu
     uid: process.getuid?.() ?? -1,
     pathEnv,
     run: createCommandRunner({ PATH: pathEnv, HOME: homeDir }),
-    security: createSecurityRunner(homeDir),
+    security,
+    keychain: defaultKeychainApi(security),
     now: Date.now,
     sleep: (ms) => Bun.sleep(ms),
     fetch: (url, init) => fetch(url, init),
