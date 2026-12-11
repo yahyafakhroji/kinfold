@@ -12,6 +12,7 @@ export const smokePlatform: SmokePlatform = {
   name: 'macos',
   programName: 'kinfold',
   keyStoreLabel: 'keychain',
+  confirmsOwner: true,
   serviceLoaded(env) {
     const uid = process.getuid?.() ?? -1
     if (uid < 0) return true
