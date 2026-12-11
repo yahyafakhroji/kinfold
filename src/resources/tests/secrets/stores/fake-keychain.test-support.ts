@@ -83,6 +83,12 @@ export function fakeKeychainApi(options: { locks?: boolean } = {}): FakeKeychain
       if (item === undefined) return null
       return item.locked && !needsApproval.has(key)
     },
+    trustsSecurityTool: (service, account) => {
+      calls.push(`trustsSecurityTool ${service} ${account}`)
+      if (!api.locks) return null
+      const item = items.get(itemKey(service, account))
+      return item === undefined ? null : !item.locked
+    },
     setInteraction: (allowed) => {
       interaction.push(allowed)
     },
@@ -95,5 +101,5 @@ export function forbiddenKeychainApi(): KeychainApi {
   const fail = (): never => {
     throw new Error('the keychain was called')
   }
-  return { locks: true, find: fail, exists: fail, createLocked: fail, remove: fail, trustsOnlySelf: fail, setInteraction: fail }
+  return { locks: true, find: fail, exists: fail, createLocked: fail, remove: fail, trustsOnlySelf: fail, trustsSecurityTool: fail, setInteraction: fail }
 }

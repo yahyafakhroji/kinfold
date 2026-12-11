@@ -27,6 +27,7 @@ import { installProgram } from './self-install'
 import { leftBehindLine, programFilesOf } from './program-files'
 import { checkDaemonDown, copyKeychainEntry, describeCopyKeychainEntry, describeMoveDataDir, describeRemoveLegacyEntry, moveDataDir, removeLegacyEntry, stopLegacyAgent } from './rename-migration'
 import { legacyBootoutArgv } from './launch-agent'
+import { describeLockKeychainItem, lockKeychainItem } from './keychain-lock'
 import type { ServiceStep } from '../../resources/install-plan/ports'
 import { writeInstallRecord } from '../../resources/install-plan/setup/record'
 import { linkCommand, unlinkCommand } from './path-setup'
@@ -95,6 +96,7 @@ export function describeAction(action: Action): string {
     case 'stop-legacy-agent': return `${legacyBootoutArgv(action.uid).join(' ')} (if loaded): stop the daemon installed under the old name`
     case 'migration-daemon-down': return `check that no daemon answers /health on port ${action.port}, waiting up to ${action.waitMs / 1000} s (one still running must be stopped first; nothing is moved while it runs)`
     case 'copy-keychain-entry': return describeCopyKeychainEntry(action.ref)
+    case 'lock-keychain-item': return describeLockKeychainItem(action.account)
     case 'move-data-dir': return describeMoveDataDir(action.from, action.to, action.linkOnly === true)
     case 'remove-legacy-keychain-entry': return describeRemoveLegacyEntry(action.ref)
     case 'link-command': return `link ${action.path} -> ${action.target}`
@@ -264,6 +266,7 @@ export async function applyAction(env: InstallEnv, action: Action): Promise<Step
     case 'stop-legacy-agent': return stopLegacyAgent(env)
     case 'migration-daemon-down': return checkDaemonDown(env, action.port, action.waitMs)
     case 'copy-keychain-entry': return copyKeychainEntry(env, action.ref)
+    case 'lock-keychain-item': return lockKeychainItem(env, action.account)
     case 'move-data-dir': return moveDataDir(env, action.from, action.to)
     case 'remove-legacy-keychain-entry': return removeLegacyEntry(env, action.ref)
     case 'link-command': return linkCommand(action.path, action.target)
@@ -386,6 +389,7 @@ export function shortLabel(action: Action): string {
     case 'create-db-key': return 'creating the database key'
     case 'create-plain-store': return 'creating the store'
     case 'record-key-store': return 'recording the key store'
+    case 'lock-keychain-item': return 'locking a keychain item'
     case 'stop-legacy-agent':
     case 'migration-daemon-down':
     case 'copy-keychain-entry':

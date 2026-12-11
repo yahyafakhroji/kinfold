@@ -124,3 +124,15 @@ test('approval codes read as needs-approval, not found as missing, anything else
   for (const code of [ERR_AUTH_FAILED, ERR_USER_CANCELED, ERR_INTERACTION_NOT_ALLOWED]) expect(findStatusOf(code)).toBe('needs-approval')
   expect(findStatusOf(-25291)).toBe('error')
 })
+
+test('an item still written the old way is read through security, which it trusts, so no dialog shows before install moves it', () => {
+  const keychain = fakeKeychainApi()
+  keychain.items.set(itemKey('kinfold', 'db-key'), { value: 'old-way-value', locked: false })
+  // Through the API this program would need the user's yes for it.
+  keychain.needsApproval.add(itemKey('kinfold', 'db-key'))
+  const calls: SecurityInvocation[] = []
+  const security: SecurityRunner = (invocation) => (calls.push(invocation), { exitCode: 0, stdout: 'old-way-value\n' })
+  expect(createKeychainStore(keychain.api, security).get('db-key')).toBe('old-way-value')
+  expect(keychain.calls.filter((call) => call.startsWith('find'))).toEqual([])
+  expect(calls.map((call) => call.args)).toEqual([['find-generic-password', '-s', 'kinfold', '-a', 'db-key', '-w']])
+})

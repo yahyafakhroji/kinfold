@@ -32,6 +32,8 @@ export interface KeychainApi {
    * trusts any other set; null when there is no item or the list cannot be read.
    */
   trustsOnlySelf(service: string, account: string): boolean | null
+  /** True when `security` (or any program) may read the item without a dialog: an item written the old way. Null when unknown. */
+  trustsSecurityTool(service: string, account: string): boolean | null
   /** Off: a read that needs a dialog fails at once instead of showing one. Per process. */
   setInteraction(allowed: boolean): void
 }
@@ -68,6 +70,7 @@ const ATTRIBUTE_SIZE = 16
 
 const SECURITY_SYMBOLS = {
   SecTrustedApplicationCreateFromPath: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
+  SecTrustedApplicationCopyData: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
   SecTrustedApplicationCopyRequirement: { args: [FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
   SecRequirementCopyString: { args: [FFIType.ptr, FFIType.u32, FFIType.ptr], returns: FFIType.i32 },
   SecAccessCreate: { args: [FFIType.ptr, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 },
@@ -92,6 +95,8 @@ const CF_SYMBOLS = {
   CFArrayCreate: { args: [FFIType.ptr, FFIType.ptr, FFIType.i64, FFIType.ptr], returns: FFIType.ptr },
   CFArrayGetCount: { args: [FFIType.ptr], returns: FFIType.i64 },
   CFArrayGetValueAtIndex: { args: [FFIType.ptr, FFIType.i64], returns: FFIType.ptr },
+  CFDataGetLength: { args: [FFIType.ptr], returns: FFIType.i64 },
+  CFDataGetBytePtr: { args: [FFIType.ptr], returns: FFIType.ptr },
   CFStringGetCString: { args: [FFIType.ptr, FFIType.ptr, FFIType.i64, FFIType.u32], returns: FFIType.u8 },
   CFStringCreateWithCString: { args: [FFIType.ptr, FFIType.ptr, FFIType.u32], returns: FFIType.ptr },
 } as const
@@ -168,6 +173,24 @@ function requirementOf(fw: Frameworks, app: Pointer): string | null {
     }
   } finally {
     fw.cf.CFRelease(requirement)
+  }
+}
+
+const SECURITY_TOOL = '/usr/bin/security'
+
+/** The path macOS recorded for a trusted program, or null. */
+function trustedPath(fw: Frameworks, app: Pointer): string | null {
+  const cell = new BigUint64Array(1)
+  if (fw.sec.SecTrustedApplicationCopyData(app, ptr(cell)) !== 0) return null
+  const data = readPointer(cell)
+  if (data === null) return null
+  try {
+    const length = Number(fw.cf.CFDataGetLength(data))
+    const start = fw.cf.CFDataGetBytePtr(data)
+    if (length === 0 || isNull(start)) return null
+    return Buffer.from(toArrayBuffer(start, 0, length)).toString('utf8').replace(/\0+$/, '')
+  } finally {
+    fw.cf.CFRelease(data)
   }
 }
 
@@ -272,7 +295,17 @@ function create(fw: Frameworks, service: string, account: string, value: string)
   }
 }
 
-function trustsOnlySelf(fw: Frameworks, service: string, account: string): boolean | null {
+interface ItemAccess {
+  /** Programs the decrypt entries trust; 0 with `anyone` when a list is absent. */
+  trusted: number
+  /** Of those, how many have this program's code requirement. */
+  self: number
+  securityTool: boolean
+  anyone: boolean
+}
+
+/** The item's decrypt access, read without its value; null when there is no item or the list cannot be read. */
+function accessOf(fw: Frameworks, service: string, account: string): ItemAccess | null {
   const found = findItem(fw, service, account, false)
   if (found.code !== 0 || found.item === null) return null
   const owned: Pointer[] = [found.item]
@@ -289,8 +322,7 @@ function trustsOnlySelf(fw: Frameworks, service: string, account: string): boole
     owned.push(app)
     const self = requirementOf(fw, app)
     if (self === null) return null
-    let trusted = 0
-    let onlySelf = true
+    const result: ItemAccess = { trusted: 0, self: 0, securityTool: false, anyone: false }
     for (let index = 0; index < Number(fw.cf.CFArrayGetCount(acls)); index++) {
       const acl = fw.cf.CFArrayGetValueAtIndex(acls, index)
       if (isNull(acl)) continue
@@ -301,16 +333,20 @@ function trustsOnlySelf(fw: Frameworks, service: string, account: string): boole
       releaseIfSet(fw, readPointer(descriptionCell))
       const apps = readPointer(appsCell)
       // No list at all means every program may read the item.
-      if (apps === null) return false
+      if (apps === null) {
+        result.anyone = true
+        continue
+      }
       owned.push(apps)
       for (let at = 0; at < Number(fw.cf.CFArrayGetCount(apps)); at++) {
         const entry = fw.cf.CFArrayGetValueAtIndex(apps, at)
         if (isNull(entry)) continue
-        trusted++
-        if (requirementOf(fw, entry) !== self) onlySelf = false
+        result.trusted++
+        if (requirementOf(fw, entry) === self) result.self++
+        if (trustedPath(fw, entry) === SECURITY_TOOL) result.securityTool = true
       }
     }
-    return trusted === 1 && onlySelf
+    return result
   } finally {
     for (const ref of owned.reverse()) fw.cf.CFRelease(ref)
   }
@@ -348,7 +384,15 @@ export function securityFrameworkApi(): KeychainApi {
         fw.cf.CFRelease(found.item)
       }
     },
-    trustsOnlySelf: (service, account) => trustsOnlySelf(load(), service, account),
+    trustsOnlySelf: (service, account) => {
+      const access = accessOf(load(), service, account)
+      if (access === null) return null
+      return !access.anyone && access.trusted === 1 && access.self === 1
+    },
+    trustsSecurityTool: (service, account) => {
+      const access = accessOf(load(), service, account)
+      return access === null ? null : access.anyone || access.securityTool
+    },
     setInteraction: (allowed) => {
       load().sec.SecKeychainSetUserInteractionAllowed(allowed ? 1 : 0)
     },

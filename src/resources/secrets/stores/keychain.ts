@@ -167,6 +167,7 @@ export function securityCliApi(run: SecurityRunner): KeychainApi {
       return { code: result.exitCode }
     },
     trustsOnlySelf: () => null,
+    trustsSecurityTool: () => null,
     setInteraction: () => {},
   }
 }
@@ -176,11 +177,23 @@ export function defaultKeychainApi(run: SecurityRunner, compiled: boolean = isCo
   return compiled && os === 'macos' ? securityFrameworkApi() : securityCliApi(run)
 }
 
-/** The value under kinfold only, null when missing or empty; no fallback to the old service. Throws with a code only. */
+/** The temporary account an item is written under while install locks it (keychain-migrate.ts). */
+export const LOCKING_SUFFIX = '.locking'
+
+/**
+ * The value under kinfold only, null when missing or empty; no fallback to the
+ * old service. While a move to the locked form is cut short, the locked
+ * temporary copy is read when the original is gone or needs approval. Throws
+ * with a code only.
+ */
 export function readKeychainItem(api: KeychainApi, ref: string): string | null {
   assertCredentialRef(ref)
   const found = api.find(KEYCHAIN_SERVICE, ref)
   if (found.status === 'ok') return found.value === '' ? null : found.value
+  if (api.locks && (found.status === 'missing' || found.status === 'needs-approval')) {
+    const copy = api.find(KEYCHAIN_SERVICE, `${ref}${LOCKING_SUFFIX}`)
+    if (copy.status === 'ok' && copy.value !== '') return copy.value
+  }
   if (found.status === 'missing') return null
   if (found.status === 'needs-approval') throw new KeychainApprovalError(ref)
   throw new Error(`keychain lookup failed (code ${found.code})`)
@@ -188,11 +201,15 @@ export function readKeychainItem(api: KeychainApi, ref: string): string | null {
 
 export function createKeychainStore(api: KeychainApi, run: SecurityRunner): KeyStore & { legacy: LegacyKeychain } {
   const command: SecurityCommand = (args) => run({ args })
-  const exists = (ref: string): boolean => {
-    assertCredentialRef(ref)
-    const found = api.exists(KEYCHAIN_SERVICE, ref)
+  const present = (account: string): boolean => {
+    const found = api.exists(KEYCHAIN_SERVICE, account)
     if (typeof found === 'boolean') return found
     throw new Error(`keychain lookup failed (code ${found.code})`)
+  }
+  // A move to the locked form cut short may have left the value only in the temporary copy.
+  const exists = (ref: string): boolean => {
+    assertCredentialRef(ref)
+    return present(ref) || (api.locks && present(`${ref}${LOCKING_SUFFIX}`))
   }
   const remove = (ref: string): boolean => {
     assertCredentialRef(ref)
@@ -228,7 +245,12 @@ export function createKeychainStore(api: KeychainApi, run: SecurityRunner): KeyS
     notes: [],
     legacy,
     exists,
-    get: (ref) => readKeychainItem(api, ref) ?? readKeychainValue(command, ref, LEGACY_KEYCHAIN_SERVICE),
+    get: (ref) => {
+      assertCredentialRef(ref)
+      // An item install has not moved yet trusts `security`, which reads it with no dialog; this program would need a yes.
+      if (api.locks && api.trustsSecurityTool(KEYCHAIN_SERVICE, ref) === true) return readKeychainValue(command, ref, KEYCHAIN_SERVICE)
+      return readKeychainItem(api, ref) ?? readKeychainValue(command, ref, LEGACY_KEYCHAIN_SERVICE)
+    },
     // Replacing in place would keep the old item's access list, so the item is made again.
     set: (ref, value) => {
       assertCredentialRef(ref)

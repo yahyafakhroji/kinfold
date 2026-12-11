@@ -33,6 +33,7 @@ import type { DisplayChange } from '../../resources/store/display-settings'
 import type { EmbeddingSettings } from '../../resources/vectors/embedding-settings'
 import { ChoiceError, type ChoiceOptions, type ObserverChoice } from './observer-choice'
 import { hmacMigrationActions } from './hmac-migration'
+import { keychainAccounts, keychainLockActions } from './keychain-lock'
 import { hostVersionActions } from '../../plugins/agents/host-wiring'
 import { managedServiceOf, serviceOf } from './service/control'
 import type { Prompts, ServiceControl, ServiceStep } from '../../resources/install-plan/ports'
@@ -476,6 +477,8 @@ export async function buildPlan(
     [null, dataDirActions(env)],
     // Before any key is written, so every later process opens the store that holds them.
     [null, prepared.keyStore === undefined ? [] : keyStoreRecordActions(env, prepared.keyStore, options.keyStoreModules)],
+    // Before any other key step, so an item a cut-short run left half-moved is finished first.
+    [null, keychainLockActions(env, keychainAccounts([...state.observers.values(), ...choices.map((choice) => choice.input)].map((input) => input.credentialRef)))],
     [null, hmac.actions],
     [null, sqlite3mc.actions],
     [null, setupDbKeyActions(env, answers.encryption)],

@@ -87,6 +87,8 @@ export type Action =
   | { kind: 'migration-daemon-down'; port: number; waitMs: number }
   /** Rename migration: the old service's value created under kinfold (never replacing one) and read back equal; a different kinfold value throws. */
   | { kind: 'copy-keychain-entry'; ref: string }
+  /** macOS: the item made again so only this program reads it without a dialog (keychain-migrate.ts); a failure keeps the original. */
+  | { kind: 'lock-keychain-item'; account: string }
   /** Rename migration: one renameSync, then a symlink at `from` pointing to `to`; linkOnly when the rename ran already. */
   | { kind: 'move-data-dir'; from: string; to: string; linkOnly?: boolean }
   /** Rename migration: the old service's entry deleted, only while the kinfold copy reads back equal. */
