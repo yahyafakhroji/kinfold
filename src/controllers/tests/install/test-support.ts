@@ -75,6 +75,8 @@ export interface FakeWorld {
   out: string[]
   commands: CommandRequest[]
   securityCalls: SecurityInvocation[]
+  /** The reasons each owner check was asked with; the world's check always confirms. */
+  ownerChecks: string[]
   keychain: Set<string>
   /** Values stored through `security -i`, by ref. */
   keychainValues: Map<string, string>
@@ -261,7 +263,7 @@ export function createWorld(options: WorldOptions = {}): FakeWorld {
   let clock = WORLD_CLOCK_START
   const world = {
     root, home, cwd, dataDir: join(home, DATA_DIR_NAME), projectRoot: join(root, 'checkout'),
-    out: [], commands: [], securityCalls: [], keychain: new Set(options.keychainRefs ?? []), keychainValues: new Map<string, string>(),
+    out: [], commands: [], securityCalls: [], ownerChecks: [], keychain: new Set(options.keychainRefs ?? []), keychainValues: new Map<string, string>(),
     legacyKeychain: new Set(options.legacyKeychainRefs ?? []), legacyKeychainValues: new Map<string, string>(), checks: [],
     launchd: { loaded: false, daemon: null, busyAfterBootout: 0, busy: 0, legacyLoaded: false, legacyDaemon: null }, allowedPorts: new Set<number>(), daemonPort: options.daemonPort ?? 0, daemonVectors: options.daemonVectors ?? false, fetches: [],
   } as unknown as FakeWorld
@@ -272,6 +274,7 @@ export function createWorld(options: WorldOptions = {}): FakeWorld {
     pathEnv: '/opt/fake/bin:relative/bin:/usr/bin', run: fakeRun(world, options), security: fakeSecurity({ refs: world.keychain, values: world.keychainValues }, { refs: world.legacyKeychain, values: world.legacyKeychainValues }, world.securityCalls),
     // Through world.env, so a test that swaps env.security swaps the Keychain's way too.
     keychain: securityCliApi((invocation) => world.env.security(invocation)),
+    ownerCheck: async (reason) => (world.ownerChecks.push(reason), 'confirmed'),
     now: () => (clock += 100), sleep: async () => {}, fetch: guardedFetch(world.allowedPorts, world.fetches), out: (line) => world.out.push(line),
     io: {
       interactive: options.interactive ?? false,

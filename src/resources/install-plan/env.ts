@@ -14,6 +14,7 @@ import type { CredentialProvider } from '../secrets/credentials'
 import type { KeyStore } from '../secrets/key-store'
 import type { SecurityRunner } from '../secrets/stores/keychain'
 import type { KeychainApi } from '../secrets/stores/security-framework'
+import type { OwnerCheck } from '../secrets/owner-check'
 import type { BuildInput } from '../sqlite/build'
 import type { CliObserverRunner } from '../observer/runners/cli-core'
 import type { ObserverRunner, ObserverSettings } from '../observer/types'
@@ -71,6 +72,8 @@ export interface InstallEnv {
   security: SecurityRunner
   /** The macOS Keychain calls: Security.framework in a compiled program, the `security` tool in a checkout run. */
   keychain: KeychainApi
+  /** macOS: asks the person at the Mac to confirm it is them before a key command; other systems never call it. */
+  ownerCheck: OwnerCheck
   now: () => number
   sleep: (ms: number) => Promise<void>
   fetch: HttpFetch

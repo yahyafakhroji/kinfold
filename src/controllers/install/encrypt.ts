@@ -41,6 +41,7 @@ import { capitalized, keyStoreOf } from './key-store-choice'
 import { HEALTH_WAIT_MS } from './plan'
 import { PromptCancelled } from './prompt/prompts'
 import { confirmRecoveryCode, recoverySinkFromEnv } from './recovery-confirm'
+import { remoteSession } from '../../resources/secrets/owner-check'
 import { managedServiceOf } from './service/control'
 
 export const KEY_COMMANDS = ['encrypt', 'decrypt', 'rekey', 'show-recovery', 'recover', 'resume'] as const
@@ -510,8 +511,37 @@ const RUN: Record<KeyCommand, (ctx: Context) => Promise<void>> = {
   resume,
 }
 
+/** The commands that show or change the database key, with what macOS tells the person each one is about to do. */
+export const OWNER_CHECK_REASONS: Readonly<Partial<Record<KeyCommand, string>>> = {
+  'show-recovery': 'show the Kinfold recovery code (kinfold key show-recovery)',
+  recover: 'replace the Kinfold database key from a recovery code (kinfold key recover)',
+  encrypt: 'encrypt the Kinfold memory database and make its key (kinfold encrypt)',
+  decrypt: 'decrypt the Kinfold memory database and delete its key (kinfold decrypt)',
+  rekey: 'give the Kinfold memory database a new key (kinfold rekey)',
+}
+
+export const AT_THE_MAC = 'run this at the Mac itself; it asks macOS to confirm it is you'
+
+/** Commands that refuse without a terminal anyway, before they read a key; the dialog would be shown for nothing. */
+const TERMINAL_ONLY: ReadonlySet<KeyCommand> = new Set(['show-recovery', 'encrypt', 'decrypt', 'rekey'])
+
+/** macOS: confirms the person before a key command, ahead of anything it reads. */
+async function confirmOwner(env: InstallEnv, command: KeyCommand): Promise<'go' | 'denied' | Refusal> {
+  const reason = OWNER_CHECK_REASONS[command]
+  if (reason === undefined || platformOf(env).os !== 'macos') return 'go'
+  if (TERMINAL_ONLY.has(command) && !env.io.interactive) return 'go'
+  if (remoteSession(env.envVars ?? {})) return new Refusal(AT_THE_MAC)
+  const verdict = await env.ownerCheck(reason)
+  if (verdict === 'confirmed') return 'go'
+  return verdict === 'denied' ? 'denied' : new Refusal(AT_THE_MAC)
+}
+
 export async function runKeyCommand(env: InstallEnv, command: KeyCommand): Promise<number> {
   try {
+    const owner = await confirmOwner(env, command)
+    // A cancelled confirmation prints and changes nothing.
+    if (owner === 'denied') return EXIT_FAILED
+    if (owner instanceof Refusal) throw owner
     const dbPath = join(env.dataDir, DB_FILE)
     const restore = command === 'resume' ? (readRestoreJournal(dbPath) ?? readUndoJournal(dbPath)) : null
     if (restore !== null) await resumeRestoreRun(env, restore)

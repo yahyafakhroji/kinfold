@@ -129,6 +129,10 @@ export async function runKinfold(argv: readonly string[], env?: InstallEnv, runn
     write(USAGE)
     return 0
   }
+  if (name === '__owner-check' && args.length === 2) {
+    const { runOwnerCheckChild } = await import('../../resources/secrets/owner-check')
+    return runOwnerCheckChild(args[1] ?? '')
+  }
   if (name === 'embed-check' && args.length === 1) {
     return (runners.embedCheck ?? (await import('../../resources/vectors/embed-check')).runEmbedCheck)()
   }
@@ -365,13 +369,14 @@ export function dataDirForCommand(command: string | undefined, configured: strin
 }
 
 async function systemEnv(args: readonly string[], configuredDataDir: string | null): Promise<InstallEnv> {
-  const [{ createCliRunner, createRunner }, { NO_CREDENTIALS }, { createSecurityRunner, defaultKeychainApi }, { createCommandRunner, createPromptIO }, { installedProgramPath, isCompiledProgram }, { nodeTerminal }] = await Promise.all([
+  const [{ createCliRunner, createRunner }, { NO_CREDENTIALS }, { createSecurityRunner, defaultKeychainApi }, { createCommandRunner, createPromptIO }, { installedProgramPath, isCompiledProgram }, { nodeTerminal }, { macOwnerCheck }] = await Promise.all([
     import('../../resources/observer/runners'),
     import('../../resources/secrets/credentials'),
     import('../../resources/secrets/stores/keychain'),
     import('../install/system'),
     import('../../resources/install-plan/entry'),
     import('../install/prompt/terminal'),
+    import('../../resources/secrets/owner-check'),
   ])
   const homeDir = homedir()
   const platform = currentPlatform()
@@ -409,6 +414,8 @@ async function systemEnv(args: readonly string[], configuredDataDir: string | nu
     run: createCommandRunner({ PATH: pathEnv, HOME: homeDir }),
     security,
     keychain: defaultKeychainApi(security),
+    // The check runs in a child of this same program; a checkout run passes its script to bun.
+    ownerCheck: macOwnerCheck(isCompiledProgram() ? [process.execPath] : [process.execPath, Bun.main]),
     now: Date.now,
     sleep: (ms) => Bun.sleep(ms),
     fetch: (url, init) => fetch(url, init),
