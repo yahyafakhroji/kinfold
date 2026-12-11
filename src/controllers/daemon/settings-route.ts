@@ -11,7 +11,7 @@ import { KNOWN_HOSTS, isRecord } from '../../system/contract/event'
 import { checkEndpoint } from '../../resources/observer/endpoint'
 import { parseGooseModel } from '../../resources/observer/runners/goose-cli'
 import { CLAUDE_TOKEN_REF, credentialRefProblem, isEndpointProvider, providerTakesKey, resolveObserverSettings } from '../../resources/observer/settings'
-import { CLI_LOGIN_PROVIDERS, type CliLoginProvider, OBSERVER_PROVIDERS, type ObserverProvider, type ObserverSettings, toObserverError, isCliLoginProvider } from '../../resources/observer/types'
+import { CLI_LOGIN_PROVIDERS, type CliLoginProvider, OBSERVER_PROVIDERS, OBSERVER_SCHEDULES, type ObserverProvider, type ObserverSchedule, type ObserverSettings, toObserverError, isCliLoginProvider } from '../../resources/observer/types'
 import { assertCredentialRef, assertStorableValue, isSystemCredentialRef } from '../../resources/secrets/credentials'
 import type { KeyStore } from '../../resources/secrets/key-store'
 import { type SafetyRow, clearFailedSafety, listSafety } from '../../resources/store/observer-safety-store'
@@ -129,6 +129,10 @@ export function parseSettingsPut(body: unknown): Parsed<ObserverSettingsInput> {
     return { ok: false, error: 'model must be a non-empty string' }
   }
   if (enabled !== undefined && typeof enabled !== 'boolean') return { ok: false, error: 'enabled must be a boolean' }
+  const { schedule } = body
+  if (schedule !== undefined && !OBSERVER_SCHEDULES.includes(schedule as ObserverSchedule)) {
+    return { ok: false, error: `schedule must be ${OBSERVER_SCHEDULES.join(' or ')}` }
+  }
   const ref = parseCredentialRef(body.credentialRef)
   if (!ref.ok) return ref
   const known = provider as ObserverProvider
@@ -142,6 +146,7 @@ export function parseSettingsPut(body: unknown): Parsed<ObserverSettingsInput> {
   const refProblem = credentialRef === null ? null : credentialRefProblem(known, credentialRef)
   if (refProblem !== null) return { ok: false, error: `credentialRef ${refProblem}` }
   const value: ObserverSettingsInput = { host, provider: known, model: model.trim(), credentialRef, enabled: enabled ?? true }
+  if (schedule !== undefined) value.schedule = schedule as ObserverSchedule
   return { ok: true, value: endpoint.value === null ? value : { ...value, endpoint: endpoint.value } }
 }
 
@@ -194,7 +199,7 @@ export function settingsHandlers(db: Database, now: () => number, log: (line: st
       const row = upsertObserverSettings(db, input, now())
       // Saving a CLI choice is the user's answer to a stopped observer, even when the row is unchanged.
       if (isCliLoginProvider(row.provider)) clearFailedSafety(db, row.provider)
-      log(`observer settings saved host=${row.host} provider=${row.provider} enabled=${row.enabled}`)
+      log(`observer settings saved host=${row.host} provider=${row.provider} enabled=${row.enabled} schedule=${row.schedule}`)
       return row
     },
     recheck: (provider) => {
