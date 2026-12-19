@@ -92,6 +92,8 @@ export interface ChoiceOptions {
    * would load the profiles from inside a profile's own imports.
    */
   observerNote?: (host: InstallHost) => string | null
+  /** The agent's profile name, as the wizard shows it; passed in for the same reason as observerNote. Absent: the host id. */
+  agentName?: (host: InstallHost) => string
 }
 
 export interface PendingCredential {
@@ -331,10 +333,10 @@ function parseMode(answer: string): ObserverMode | null {
 }
 
 /** The plain mode question, asked before the provider; Enter keeps what the agent has now. */
-async function askMode(env: InstallEnv, host: InstallHost, current: ObserverSettingsInput): Promise<ObserverMode> {
+async function askMode(env: InstallEnv, host: InstallHost, current: ObserverSettingsInput, name: string): Promise<ObserverMode> {
   const now = observerMode(current)
   for (let attempt = 0; attempt < MAX_CHOICE_ATTEMPTS; attempt += 1) {
-    const answer = (await env.io.ask(`Summaries for ${host}: default, save or off (Enter for ${now}) > `)).trim()
+    const answer = (await env.io.ask(`Summaries for ${name}: default, save or off (Enter for ${now}) > `)).trim()
     if (answer === '') return now
     const mode = parseMode(answer)
     if (mode !== null) return mode
@@ -346,7 +348,7 @@ async function askMode(env: InstallEnv, host: InstallHost, current: ObserverSett
 async function promptCandidate(env: InstallEnv, host: InstallHost, options: ChoiceOptions, flagged?: ObserverMode): Promise<Candidate> {
   const fallback = defaultInput(host)
   const saved = options.saved?.get(host)
-  const mode = flagged ?? (await askMode(env, host, saved ?? fallback))
+  const mode = flagged ?? (await askMode(env, host, saved ?? fallback, options.agentName?.(host) ?? host))
   if (mode === 'off') return { input: offInput(saved ?? fallback), origin: 'prompt' }
   const candidate = await promptProvider(env, host, options, fallback)
   // "off" typed at the provider question still means off.

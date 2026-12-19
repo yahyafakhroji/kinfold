@@ -30,6 +30,7 @@ afterEach(async () => {
 
 const noCredentials = { get: () => null }
 const options = { yes: false, dryRun: false, skipCheck: false, replaceCredential: false, credentialStdin: false, flags: [] } as const
+const agentName = (host: keyof typeof INSTALL_PROFILES): string => INSTALL_PROFILES[host].name
 
 function cli(parts: Partial<CliObserverRunner> & { calls?: string[] } = {}): CliObserverRunner {
   const calls = parts.calls ?? []
@@ -213,16 +214,16 @@ test('the plain prompt asks for the mode first, and off skips the provider quest
   world = createWorld({ interactive: true, answers: ['off'] })
   const asked = recordingAsk(world)
   const saved = new Map([['claude-code', { ...HAIKU_ROW, schedule: 'save' }]] as const)
-  const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, saved, missingClis: async () => new Map() })
-  expect(asked).toEqual(['Summaries for claude-code: default, save or off (Enter for save) > '])
+  const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, saved, agentName, missingClis: async () => new Map() })
+  expect(asked).toEqual(['Summaries for Claude Code: default, save or off (Enter for save) > '])
   expect(choice?.input).toEqual({ ...HAIKU_ROW, schedule: 'save', enabled: false })
 })
 
 test('the plain prompt puts the chosen mode on the provider picked next, and asks again on a word it does not know', async () => {
   world = createWorld({ interactive: true, answers: ['weekly', 'save', 'codex-cli:gpt-x'] })
   const asked = recordingAsk(world)
-  const [choice] = await chooseObservers(world.env, ['codex'], { ...options, skipCheck: true, missingClis: async () => new Map() })
-  expect(asked[0]).toBe('Summaries for codex: default, save or off (Enter for default) > ')
+  const [choice] = await chooseObservers(world.env, ['codex'], { ...options, skipCheck: true, agentName, missingClis: async () => new Map() })
+  expect(asked[0]).toBe(`Summaries for ${INSTALL_PROFILES.codex.name}: default, save or off (Enter for default) > `)
   expect(world.out).toContain('"default", "save" or "off" expected')
   expect(choice?.input).toEqual({ host: 'codex', provider: 'codex-cli', model: 'gpt-x', credentialRef: null, enabled: true, schedule: 'save' })
 })
