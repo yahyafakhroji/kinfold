@@ -153,3 +153,7 @@ test('--observer-token-stdin reads the claude-cli token from stdin, for install 
   expect(parseArgs(['uninstall', '--observer-token-stdin'])).toEqual({ ok: false, error: '--observer-token-stdin does not apply to uninstall' })
   expect(USAGE).toContain('--observer-token-stdin')
 })
+
+test('--observer usage names the local: and openrouter-free: forms', () => {
+  expect(USAGE).toContain('--observer <host>=<provider>:<model>|local:<model>|openrouter-free:<id>|off')
+})
