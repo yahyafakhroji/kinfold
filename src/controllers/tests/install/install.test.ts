@@ -1,10 +1,10 @@
-import { afterEach, expect, mock, test } from 'bun:test'
+import { afterEach, describe, expect, mock, test } from 'bun:test'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CLAUDE_HOOK_EVENTS, samHookGroup } from '../../../plugins/agents/families/claude-hooks'
 import { getObserverSettings } from '../../install/daemon-client'
 import { installPaths } from '../../../resources/install-plan/env'
-import { type DaemonSituation, EXIT_BLOCKED, EXIT_OK, SETTINGS_NOT_SENT_LINE, install, serviceActions, takeInstallLock } from '../../install/install'
+import { type DaemonSituation, EXIT_BLOCKED, EXIT_OK, SETTINGS_NOT_SENT_LINE, install, sameSettings, serviceActions, takeInstallLock } from '../../install/install'
 import { UPDATE_LOCK_FILE, acquireUpdateLock, updateLockHolder } from '../../update/lock'
 import { LAUNCHCTL, bootoutArgv, bootstrapArgv, launchdPath } from '../../install/launch-agent'
 import { LaunchAgentService } from '../../install/service/launch-agent-service'
@@ -16,7 +16,7 @@ import { DEFAULT_PORT } from '../../daemon/daemon'
 import { NO_DB_KEYS } from '../../../resources/sqlite/keys'
 import { openStore } from '../../../resources/store/db'
 import { recordSafety } from '../../../resources/store/observer-safety-store'
-import { upsertObserverSettings } from '../../../resources/store/observer-settings-store'
+import { type ObserverSettingsRow, upsertObserverSettings } from '../../../resources/store/observer-settings-store'
 import { hostStatusLines, status } from '../../install/status'
 import { uninstall } from '../../install/uninstall'
 import type { WslStatus } from '../../wsl/entry'
@@ -205,6 +205,7 @@ test('with the daemon down, a saved observer read from the store gets no PUT, so
   expect(plan).not.toContain('PUT /observer/settings host=opencode')
   // A host with no saved row still gets its default saved.
   expect(plan).toContain('PUT /observer/settings host=claude-code provider=claude-cli')
+  expect(plan).toContain('credentialRef=none mode=default')
 })
 
 test('with the daemon down, --observer-mode on a saved observer is still sent, since the change is the person\'s own', async () => {
@@ -213,7 +214,7 @@ test('with the daemon down, --observer-mode on a saved observer is still sent, s
   upsertObserverSettings(store.db, { host: 'opencode', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true }, 1)
   store.db.close()
   expect(await install(w.env, { ...YES, dryRun: true, modes: [{ host: 'opencode', mode: 'save' }] })).toBe(EXIT_OK)
-  expect(w.out.join('\n')).toContain('PUT /observer/settings host=opencode provider=claude-cli model=haiku')
+  expect(w.out.join('\n')).toContain('PUT /observer/settings host=opencode provider=claude-cli model=haiku credentialRef=none mode=save')
   w.out.length = 0
   // The mode it already has changes nothing, so nothing is sent.
   expect(await install(w.env, { ...YES, dryRun: true, modes: [{ host: 'opencode', mode: 'default' }] })).toBe(EXIT_OK)
@@ -587,4 +588,18 @@ test('an install starts each agent\'s CLI for its version once: what the questio
   expect(await install(w.env, YES)).toBe(EXIT_OK)
   const asks = w.commands.filter((command) => command.argv.length === 2 && command.argv[1] === '--version').map((command) => String(command.argv[0]).split('/').at(-1))
   for (const cli of ['claude', 'opencode']) expect(asks.filter((name) => name === cli)).toHaveLength(1)
+})
+
+describe('sameSettings', () => {
+  const row = { host: 'opencode', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, updatedAt: 1 }
+  const input = { host: 'opencode', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true } as const
+
+  test('a row from an old daemon, with no schedule, matches an input on schedule default', () => {
+    expect(sameSettings(row as unknown as ObserverSettingsRow, { ...input, schedule: 'default' })).toBe(true)
+    expect(sameSettings(row as unknown as ObserverSettingsRow, input)).toBe(true)
+  })
+
+  test('a row without a schedule differs from an input on schedule save', () => {
+    expect(sameSettings(row as unknown as ObserverSettingsRow, { ...input, schedule: 'save' })).toBe(false)
+  })
 })

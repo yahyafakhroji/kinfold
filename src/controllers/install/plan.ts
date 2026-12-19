@@ -8,6 +8,7 @@ import { randomBytes } from 'node:crypto'
 import { chmodSync, closeSync, fsyncSync, linkSync, mkdirSync, openSync, rmSync, writeSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fsyncDirectory } from '../../system/fs/atomic'
+import { observerMode } from '../../resources/observer/types'
 import { HMAC_LEGACY_REF } from '../../resources/secrets/hmac-keys'
 import { type KeyStoreRecord, keyStoreRecordContent, readKeyStoreRecord, recordUnreadableMessage } from '../../resources/secrets/key-store-record'
 import { KEY_STORE_MODULES } from '../../resources/secrets/stores/select'
@@ -65,7 +66,7 @@ export function describeAction(action: Action): string {
     case 'wait-health': return `wait up to ${START_WAIT_MS / 1000} s for GET /health (a large store takes a while to open)`
     case 'settings-put': {
       const { host, provider, model, credentialRef } = action.input
-      return `PUT /observer/settings host=${host} provider=${provider} model=${model} credentialRef=${credentialRef ?? 'none'}`
+      return `PUT /observer/settings host=${host} provider=${provider} model=${model} credentialRef=${credentialRef ?? 'none'} mode=${observerMode(action.input)}`
     }
     case 'display-put': {
       const parts = [...(action.change.showRecall !== undefined ? [`showRecall=${action.change.showRecall}`] : []), ...(action.change.holdout !== undefined ? [`holdout=${action.change.holdout}`] : [])]
