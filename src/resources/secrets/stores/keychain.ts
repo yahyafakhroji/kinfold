@@ -218,6 +218,14 @@ export function createKeychainStore(api: KeychainApi, run: SecurityRunner): KeyS
     if (removed === 'missing') return false
     throw new Error(`keychain delete failed (code ${removed.code})`)
   }
+  // A copy left by a move cut short would outlive this write or delete and be read, or restored by install, in its place.
+  const dropCopy = (ref: string): boolean => {
+    if (!api.locks) return false
+    const removed = api.remove(KEYCHAIN_SERVICE, `${ref}${LOCKING_SUFFIX}`)
+    if (removed === 'removed') return true
+    if (removed === 'missing') return false
+    throw new Error(`keychain delete failed (code ${removed.code})`)
+  }
   const write = (ref: string, value: string): void => {
     assertCredentialRef(ref)
     assertStorableValue(value)
@@ -257,13 +265,17 @@ export function createKeychainStore(api: KeychainApi, run: SecurityRunner): KeyS
       assertStorableValue(value)
       remove(ref)
       write(ref, value)
+      dropCopy(ref)
     },
     create: (ref, value) => {
       if (exists(ref)) return false
       write(ref, value)
       return true
     },
-    delete: remove,
+    delete: (ref) => {
+      const removed = remove(ref)
+      return dropCopy(ref) || removed
+    },
     describeSet: (ref) => api.locks
       ? `keychain: replace the item with service ${KEYCHAIN_SERVICE} and account ${ref} by one only this Kinfold program can read (value <hidden>)`
       : `keychain: ${SECURITY_BINARY} delete-generic-password -s ${KEYCHAIN_SERVICE} -a ${ref}, then ${SECURITY_BINARY} -i <<< "add-generic-password -s ${KEYCHAIN_SERVICE} -a ${ref} -w <hidden>"`,

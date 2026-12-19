@@ -140,3 +140,42 @@ test('an item already locked to this program and a missing one are left alone', 
   expect(needsLocking(keychain.api, SERVICE, 'db-key')).toBe(false)
   expect(needsLocking(keychain.api, SERVICE, 'hmac-master')).toBe(false)
 })
+
+const NEW_VALUE = 'db-key-value-fedcba9876543210fedcba9876543210'
+
+for (const [name, line] of [
+  ['between deleting the original and making it again', 'createLocked kinfold db-key'],
+  ['before the temporary delete', 'remove kinfold db-key.locking'],
+] as const) {
+  test(`a key written after a move cut short ${name} survives the next run`, () => {
+    const keychain = oldWayItem()
+    const legacy = securityOver(keychain)
+    expect(() => migrateItem(crashingAt(keychain, line), legacy, SERVICE, 'db-key')).toThrow(Crash)
+    // As rekey, encrypt and key recover write the key.
+    createKeychainStore(keychain.api, legacy).set('db-key', NEW_VALUE)
+    expect(keychain.items.has(TEMP)).toBe(false)
+    expect(migrateItem(keychain.api, legacy, SERVICE, 'db-key')).toBe('already-locked')
+    expect(keychain.items.get(KEY)).toEqual({ value: NEW_VALUE, locked: true })
+  })
+}
+
+test('an original locked to this program wins over a copy left behind, which is dropped', () => {
+  const keychain = fakeKeychainApi()
+  keychain.items.set(KEY, { value: NEW_VALUE, locked: true })
+  keychain.items.set(TEMP, { value: VALUE, locked: true })
+  expect(migrateItem(keychain.api, securityOver(keychain), SERVICE, 'db-key')).toBe('moved')
+  expect(keychain.items.get(KEY)).toEqual({ value: NEW_VALUE, locked: true })
+  expect(keychain.items.has(TEMP)).toBe(false)
+})
+
+test('a key deleted after a move cut short stays deleted', () => {
+  const keychain = oldWayItem()
+  const legacy = securityOver(keychain)
+  expect(() => migrateItem(crashingAt(keychain, 'createLocked kinfold db-key'), legacy, SERVICE, 'db-key')).toThrow(Crash)
+  const store = createKeychainStore(keychain.api, legacy)
+  // As decrypt removes the key.
+  expect(store.delete('db-key')).toBe(true)
+  expect(store.exists('db-key')).toBe(false)
+  expect(store.get('db-key')).toBeNull()
+  expect(migrateItem(keychain.api, legacy, SERVICE, 'db-key')).toBe('absent')
+})

@@ -8,9 +8,10 @@
 //   4. replace the original with a locked item (delete, create, read back);
 //   5. delete the temporary one.
 // A run cut short anywhere leaves either the original or the temporary item
-// holding the value, and the next run finishes from there. Reads in the
-// keychain store prefer the temporary item while it exists. No value reaches
-// a result, a log line or an error.
+// holding the value, and the next run finishes from there. Until then the
+// keychain store reads the temporary item when the original is gone or needs
+// approval, and its writes and deletes remove the temporary item, so a key
+// written since always wins. No value reaches a result, a log line or an error.
 
 import { CLAUDE_TOKEN_REF, DEFAULT_CREDENTIAL_REFS, OPENAI_COMPATIBLE_CREDENTIAL_REF } from '../../observer/settings'
 import { SYSTEM_CREDENTIAL_REFS } from '../credentials'
@@ -77,12 +78,14 @@ function replaceOriginal(api: KeychainApi, service: string, account: string, tem
 /** A run cut short: finish it from the temporary item. True when there was one. */
 function finishCutShort(api: KeychainApi, service: string, account: string, temp: string): boolean {
   if (!present(api, service, temp)) return false
-  if (present(api, service, account) && api.trustsOnlySelf(service, account) !== true) {
-    // Cut before the replace: the original still holds the value, the copy is dropped and the move starts over.
+  if (present(api, service, account)) {
+    // Locked to this program: made by the replace, or written since by the store, so it holds the newer value.
+    // Otherwise cut before the replace: the original still holds the value and the move starts over.
+    if (api.trustsOnlySelf(service, account) === true) readLocked(api, service, account)
     remove(api, service, temp)
     return true
   }
-  // Cut after the replace began: the temporary item holds the value.
+  // Cut between deleting the original and making it again: only the temporary item holds the value.
   replaceOriginal(api, service, account, temp, readLocked(api, service, temp))
   return true
 }

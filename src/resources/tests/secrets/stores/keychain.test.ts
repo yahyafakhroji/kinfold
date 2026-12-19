@@ -39,7 +39,7 @@ test('set removes the item and makes it again locked to this program, so no old 
   const keychain = fakeKeychainApi()
   keychain.items.set(itemKey('kinfold', 'openrouter'), { value: 'old', locked: false })
   createKeychainStore(keychain.api, emptyLegacy()).set('openrouter', VALUE)
-  expect(keychain.calls).toEqual(['remove kinfold openrouter', 'createLocked kinfold openrouter'])
+  expect(keychain.calls).toEqual(['remove kinfold openrouter', 'createLocked kinfold openrouter', 'remove kinfold openrouter.locking'])
   expect(keychain.items.get(itemKey('kinfold', 'openrouter'))).toEqual({ value: VALUE, locked: true })
 })
 
@@ -105,7 +105,7 @@ test('the keychain module opens over deps.keychain on macOS only; linux and wind
   const deps: KeyStoreDeps = { platform: { os: 'macos', wsl: false, node: 'darwin' }, homeDir: '/h', dataDir: '/h/.kinfold', envVars: {}, keychain: keychain.api, security: emptyLegacy() }
   const store = openKeyStore('keychain', deps)
   store.set('openrouter', VALUE)
-  expect(keychain.calls).toEqual(['remove kinfold openrouter', 'createLocked kinfold openrouter'])
+  expect(keychain.calls).toEqual(['remove kinfold openrouter', 'createLocked kinfold openrouter', 'remove kinfold openrouter.locking'])
   expect(KEY_STORE_MODULES.keychain).toBe(keychainModule)
   expect(candidateKeyStores({ os: 'macos', wsl: false, node: 'darwin' })).toEqual(['keychain'])
   expect(candidateKeyStores({ os: 'linux', wsl: false, node: 'linux' })).toEqual(['libsecret', 'key-file'])
