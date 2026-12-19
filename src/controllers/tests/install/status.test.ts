@@ -643,14 +643,14 @@ test('status names the key each API provider reads and the address of an endpoin
     if (new URL(url).pathname !== '/observer/settings') return realFetch(url, init)
     const effective = [
       { host: 'claude-code', settings: { provider: 'anthropic-api', model: 'claude-haiku-5-5', credentialRef: null, enabled: true, source: 'host' } },
-      { host: 'opencode', settings: { provider: 'openai-compatible', model: 'llama3.2', credentialRef: null, enabled: true, source: 'host', endpoint: 'http://127.0.0.1:11434/v1' } },
+      { host: 'opencode', settings: { provider: 'openai-compatible', model: 'llama3.2', credentialRef: null, enabled: true, source: 'host', endpoint: 'http://127.0.0.1:1234/v1' } },
     ]
     return new Response(JSON.stringify({ rows: [], effective }), { status: 200, headers: { 'content-type': 'application/json' } })
   }
   w.out.length = 0
   await status(w.env)
   expect(w.out).toContain('  claude-code: anthropic-api/claude-haiku-5-5 key anthropic; source host')
-  expect(w.out).toContain('  opencode: openai-compatible/llama3.2 at http://127.0.0.1:11434/v1; source host')
+  expect(w.out).toContain('  opencode: openai-compatible/llama3.2 at http://127.0.0.1:1234/v1; source host')
   expect(w.out).toContain('keychain anthropic: missing')
 })
 
@@ -678,4 +678,22 @@ test('status names the beta channel when it is on', async () => {
 
 test('status says a running prerelease reads the beta channel even with it off in the record', async () => {
   expect(await linesOf(installed(), '0.6.0-beta.1')).toContain('beta releases: on while this prerelease runs (each one waits for your yes); kinfold install --beta keeps them after 0.6.0')
+})
+
+test('status names a local or OpenRouter free observer by preset and keeps the address and key ref', async () => {
+  const w = make()
+  expect(await install(w.env, YES)).toBe(EXIT_OK)
+  const realFetch = w.env.fetch
+  w.env.fetch = async (url, init) => {
+    if (new URL(url).pathname !== '/observer/settings') return realFetch(url, init)
+    const effective = [
+      { host: 'claude-code', settings: { provider: 'openai-compatible', model: 'qwen2.5:3b', credentialRef: null, enabled: true, source: 'host', endpoint: 'http://127.0.0.1:11434/v1' } },
+      { host: 'opencode', settings: { provider: 'openrouter', model: 'z-ai/glm-5.3:free', credentialRef: 'openrouter', enabled: true, source: 'host' } },
+    ]
+    return new Response(JSON.stringify({ rows: [], effective }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }
+  w.out.length = 0
+  await status(w.env)
+  expect(w.out).toContain('  claude-code: Local model (Ollama) · qwen2.5:3b at http://127.0.0.1:11434/v1; source host')
+  expect(w.out).toContain('  opencode: OpenRouter free model · z-ai/glm-5.3:free key openrouter; source host')
 })

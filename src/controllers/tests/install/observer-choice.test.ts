@@ -15,7 +15,7 @@ import { afterEach } from 'bun:test'
 import type { CliObserverRunner } from '../../../resources/observer/runners/cli-core'
 import { ObserverError } from '../../../resources/observer/types'
 import { CLAUDE_TOKEN_REF } from '../../../resources/observer/settings'
-import { parseObserverFlag } from '../../install/args'
+import { parseArgs, parseObserverFlag } from '../../install/args'
 import { NO_TOOLS_OFF } from '../../../plugins/agents/profile'
 import { UNPROVEN_CLI_PROVIDERS } from '../../../resources/observer/types'
 import { INSTALL_PROFILES } from '../../../plugins/agents/install-profiles'
@@ -136,6 +136,7 @@ test('with every CLI found the plain prompt lists every provider, and auggie-cli
   expect(asked[1]).toBe(
     'Observer for claude-code: default claude-cli/haiku. Providers: claude-cli, openrouter, codex-cli, opencode-cli, goose-cli, anthropic-api, openai-api, gemini-api, qwen-api, openai-compatible, ' +
       `auggie-cli (${UNPROVEN_CLI_PROVIDERS['auggie-cli']}).\n` +
+      'Free: local (Ollama on this machine) or openrouter-free (text goes to OpenRouter).\n' +
       "Press Enter to keep the default, or type provider:model (a bare codex-cli or opencode-cli lists that CLI's models), or off (capture only, no summaries) > ",
   )
 })
@@ -261,7 +262,7 @@ test('settingsInputFor gives each API provider its own key ref, and a local Open
 })
 
 test('describeInput names the endpoint of an endpoint provider', () => {
-  expect(describeInput(settingsInputFor('codex', 'openai-compatible', 'llama3.2', 'http://127.0.0.1:11434/v1'))).toBe('openai-compatible/llama3.2 at http://127.0.0.1:11434/v1')
+  expect(describeInput(settingsInputFor('codex', 'openai-compatible', 'llama3.2', 'http://127.0.0.1:1234/v1'))).toBe('openai-compatible/llama3.2 at http://127.0.0.1:1234/v1')
 })
 
 test('the plain prompt asks an endpoint provider for its address, offers a default, and refuses one the rules forbid', async () => {
@@ -407,4 +408,123 @@ test('--observer-token-stdin is refused with no claude-cli observer, with a seco
   const refused = chooseObservers(world.env, ['claude-code'], { ...options, yes: true, observerTokenStdin: true, skipCheck: true })
   await expect(refused).rejects.toBeInstanceOf(ChoiceError)
   await expect(refused).rejects.not.toThrow(/has a space/)
+})
+
+// ---- free and local choices ------------------------------------------------------
+
+const LOCAL_ROW = { host: 'claude-code', provider: 'openai-compatible', model: 'qwen2.5:3b', credentialRef: null, enabled: true, endpoint: LOCAL_ENDPOINT } as const
+const FREE_ROW = { host: 'claude-code', provider: 'openrouter', model: 'z-ai/glm-5.3:free', credentialRef: 'openrouter', enabled: true } as const
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+}
+
+/** Answers the two listings the plain prompt may ask; any other address is refused. */
+function listingsFetch(w: FakeWorld, answers: { ollama?: () => Response; openrouter?: () => Response }, seen: string[] = []): void {
+  w.env.fetch = async (url) => {
+    seen.push(url)
+    if (url === 'http://127.0.0.1:11434/api/tags') return answers.ollama?.() ?? Promise.reject(new Error('connection refused'))
+    if (url === 'https://openrouter.ai/api/v1/models') return answers.openrouter?.() ?? Promise.reject(new Error('offline'))
+    throw new Error(`unexpected fetch ${url}`)
+  }
+}
+
+test('describeInput names a local or OpenRouter free row by preset, keeping save mode', () => {
+  expect(describeInput(LOCAL_ROW)).toBe('Local model (Ollama) · qwen2.5:3b')
+  expect(describeInput({ ...LOCAL_ROW, schedule: 'save' })).toBe('Local model (Ollama) · qwen2.5:3b, save mode')
+  expect(describeInput(FREE_ROW)).toBe('OpenRouter free model · z-ai/glm-5.3:free')
+  expect(describeInput(settingsInputFor('codex', 'openai-compatible', 'm', 'http://127.0.0.1:1234/v1'))).toBe('openai-compatible/m at http://127.0.0.1:1234/v1')
+  expect(describeInput({ ...FREE_ROW, model: 'openrouter/auto' })).toBe('openrouter/openrouter/auto')
+})
+
+test('parseProviderModel takes local:<model> and openrouter-free:<id>', () => {
+  expect(parseProviderModel('local:qwen2.5:3b')).toEqual({ provider: 'openai-compatible', model: 'qwen2.5:3b', endpoint: LOCAL_ENDPOINT })
+  expect(parseProviderModel('openrouter-free:x')).toBeNull()
+  expect(parseProviderModel('openrouter-free:x:free')).toEqual({ provider: 'openrouter', model: 'x:free' })
+  expect(parseProviderModel('local:')).toBeNull()
+})
+
+test('--observer host=local:<model> needs no --observer-endpoint and refuses one', () => {
+  expect(parseArgs(['install', '--observer', 'claude-code=local:qwen2.5:3b'])).toMatchObject({
+    ok: true,
+    value: { observers: [{ host: 'claude-code', provider: 'openai-compatible', model: 'qwen2.5:3b', endpoint: LOCAL_ENDPOINT }] },
+  })
+  expect(parseArgs(['install', '--observer', 'claude-code=local:qwen2.5:3b', '--observer-endpoint', LOCAL_ENDPOINT])).toEqual({ ok: false, error: '--observer-endpoint does not apply to local:<model>' })
+  expect(parseArgs(['install', '--observer', 'claude-code=openrouter-free:a/b:free'])).toMatchObject({ ok: true, value: { observers: [{ provider: 'openrouter', model: 'a/b:free' }] } })
+})
+
+test('a bare local lists Ollama models with sizes and takes Enter for the suggested one', async () => {
+  world = createWorld({ interactive: true, answers: ['', 'local', ''] })
+  listingsFetch(world, { ollama: () => json({ models: [{ name: 'llama3.2:3b', size: 2e9 }, { name: 'qwen2.5:3b', size: 1.9e9 }, { name: 'nomic-embed-text' }] }) })
+  const asked = recordingAsk(world)
+  const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, agentName, missingClis: async () => new Map() })
+  expect(choice?.input).toMatchObject({ provider: 'openai-compatible', model: 'qwen2.5:3b', endpoint: LOCAL_ENDPOINT, credentialRef: null })
+  expect(world.out).toContain('Ollama models (first 2):')
+  expect(world.out).toContain('  qwen2.5:3b  1.9 GB')
+  expect(asked[2]).toBe('Local model for Claude Code (Enter for qwen2.5:3b) > ')
+})
+
+test('a bare local takes a typed model and shows at most 20 names', async () => {
+  const models = Array.from({ length: 25 }, (_, index) => ({ name: `m${index + 1}:1b` }))
+  world = createWorld({ interactive: true, answers: ['', 'local', 'm7:1b'] })
+  listingsFetch(world, { ollama: () => json({ models }) })
+  const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, missingClis: async () => new Map() })
+  expect(choice?.input).toMatchObject({ model: 'm7:1b' })
+  expect(world.out.filter((line) => /^ {2}m\d+:1b$/.test(line))).toHaveLength(20)
+  expect(world.out).toContain('Ollama models (first 20):')
+})
+
+test('a bare local with nothing answering says so and asks the provider question again', async () => {
+  world = createWorld({ interactive: true, answers: ['', 'local', 'local', 'openrouter:a/b'], keychainRefs: ['openrouter'] })
+  listingsFetch(world, { ollama: () => json('not json at all', 500) })
+  const asked = recordingAsk(world)
+  const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, missingClis: async () => new Map() })
+  expect(choice?.input).toMatchObject({ provider: 'openrouter', model: 'a/b' })
+  expect(world.out.filter((line) => line === 'Ollama not found; install it from ollama.com and run kinfold install again')).toHaveLength(2)
+  expect(asked.filter((question) => question.startsWith('Observer for claude-code'))).toHaveLength(3)
+})
+
+test('a bare local with only embedding models says Ollama has no chat models', async () => {
+  world = createWorld({ interactive: true, answers: ['', 'local', 'off'] })
+  listingsFetch(world, { ollama: () => json({ models: [{ name: 'nomic-embed-text:latest' }, { name: 'x', details: { family: 'bert' } }] }) })
+  const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, missingClis: async () => new Map() })
+  expect(choice?.input.enabled).toBe(false)
+  expect(world.out).toContain('Ollama has no chat models; run ollama pull qwen2.5:3b and run kinfold install again')
+})
+
+test('local:<model> typed at the prompt keeps the Ollama address without asking for one or listing', async () => {
+  world = createWorld({ interactive: true, answers: ['', 'local:qwen2.5:3b'] })
+  const seen: string[] = []
+  listingsFetch(world, {}, seen)
+  const asked = recordingAsk(world)
+  const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, missingClis: async () => new Map() })
+  expect(choice?.input).toMatchObject({ provider: 'openai-compatible', model: 'qwen2.5:3b', endpoint: LOCAL_ENDPOINT, credentialRef: null })
+  expect(seen).toEqual([])
+  expect(asked.some((question) => question.startsWith('Endpoint for'))).toBe(false)
+})
+
+test('a bare openrouter-free lists the free ids, suggests the default and refuses an id without :free', async () => {
+  world = createWorld({ interactive: true, answers: ['', 'openrouter-free', 'paid/model', ''], keychainRefs: ['openrouter'] })
+  listingsFetch(world, { openrouter: () => json({ data: [{ id: 'a/b:free' }, { id: 'google/gemma-4-26b-a4b-it:free' }, { id: 'paid/model' }] }) })
+  const asked = recordingAsk(world)
+  const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, agentName, missingClis: async () => new Map() })
+  expect(choice?.input).toMatchObject({ provider: 'openrouter', model: 'google/gemma-4-26b-a4b-it:free', credentialRef: 'openrouter' })
+  expect(world.out).toContain('OpenRouter free models (first 2):')
+  expect(world.out).toContain('a free OpenRouter model id ends in :free')
+  expect(asked[2]).toBe('OpenRouter free model for Claude Code (Enter for google/gemma-4-26b-a4b-it:free) > ')
+})
+
+test('a bare openrouter-free that cannot read the list still takes a typed id', async () => {
+  world = createWorld({ interactive: true, answers: ['', 'openrouter-free', 'x/y:free'], keychainRefs: ['openrouter'] })
+  listingsFetch(world, {})
+  const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, missingClis: async () => new Map() })
+  expect(choice?.input).toMatchObject({ provider: 'openrouter', model: 'x/y:free' })
+  expect(world.out).toContain('free model list unavailable; type a model id')
+})
+
+test('openrouter-free:<id> without :free is refused at the prompt', async () => {
+  world = createWorld({ interactive: true, answers: ['', 'openrouter-free:paid/model', 'openrouter-free:a/b:free'], keychainRefs: ['openrouter'] })
+  const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, missingClis: async () => new Map() })
+  expect(choice?.input).toMatchObject({ provider: 'openrouter', model: 'a/b:free' })
+  expect(world.out).toContain('a free OpenRouter model id ends in :free')
 })
