@@ -157,9 +157,9 @@ export function credentialRefFor(settings: ObserverSettings): string | null {
   return settings.credentialRef ?? DEFAULT_CREDENTIAL_REFS[settings.provider] ?? null
 }
 
-/** What decides which observer runs; `source` is left out, so a row equal to the default is no change. Holds no secret. */
+/** What decides which observer runs; `source` and `schedule` are left out (the schedule picks no observer, and stored fingerprints predate it), so a Default/Save switch is no change. Holds no secret. */
 export function settingsFingerprint(settings: ObserverSettings): string {
-  return JSON.stringify([settings.provider, settings.model, settings.credentialRef, settings.enabled, settings.schedule ?? 'default', settings.endpoint ?? null])
+  return JSON.stringify([settings.provider, settings.model, settings.credentialRef, settings.enabled, settings.endpoint ?? null])
 }
 
 /** Throws ObserverError('config_invalid') for a row it cannot honour. */

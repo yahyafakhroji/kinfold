@@ -120,13 +120,14 @@ test('a row whose key belongs to another provider is a config error, so a stored
 
 const ROW = { host: 'claude-code', provider: 'claude-cli' as const, model: 'haiku', credentialRef: null, enabled: true }
 
-test('a host row with schedule save resolves with schedule save; the fingerprint changes with it', () => {
+test('a host row with schedule save resolves with schedule save; the fingerprint does not change with it', () => {
   const db = temp.store.db
   upsertObserverSettings(db, { ...ROW, schedule: 'save' }, 1)
   const settings = resolveObserverSettings(db, 'claude-code')
   expect(settings.schedule).toBe('save')
-  expect(settingsFingerprint({ ...settings, schedule: 'save' })).not.toBe(settingsFingerprint({ ...settings, schedule: 'default' }))
+  expect(settingsFingerprint({ ...settings, schedule: 'save' })).toBe(settingsFingerprint({ ...settings, schedule: 'default' }))
   expect(settingsFingerprint({ ...settings, schedule: undefined })).toBe(settingsFingerprint({ ...settings, schedule: 'default' }))
+  expect(settingsFingerprint({ ...settings, schedule: 'save' })).toBe('["claude-cli","haiku",null,true,null]')
 })
 
 test('observerMode is off when disabled whatever the schedule, else the schedule', () => {

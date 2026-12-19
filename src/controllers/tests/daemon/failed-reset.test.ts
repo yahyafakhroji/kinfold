@@ -231,3 +231,15 @@ test('the hosts of a backing-off provider are read from recent runs only', () =>
   const baselined = temp.store.db.query('SELECT host FROM observer_fingerprints ORDER BY host').all()
   expect(baselined).toEqual([{ host: 'opencode' }])
 })
+
+test.each(['default', 'save'] as const)('a fingerprint stored before schedules existed does not reset a host whose row now has schedule %s', (schedule) => {
+  const { claude } = seedStuck()
+  temp.store.db.run(
+    `INSERT INTO observer_settings (host, provider, model, credential_ref, enabled, schedule, updated_at) VALUES ('claude-code', 'claude-cli', 'haiku', NULL, 1, '${schedule}', 1)`,
+  )
+  temp.store.db.run(
+    `INSERT INTO observer_fingerprints (host, settings, credential, checked_at) VALUES ('claude-code', '["claude-cli","haiku",null,true,null]', 'none', 1)`,
+  )
+  expect(check()).toEqual([])
+  expect(states(claude)[0]).toEqual({ state: 'failed', attempts: 3 })
+})
