@@ -11,6 +11,7 @@ import { CHECK_PROMPT } from '../../resources/observer/check-prompt'
 import type { AgentProfile } from '../../plugins/agents/profile'
 import type { Parsed } from '../../resources/context/types'
 import { DASHSCOPE_DEFAULT_ENDPOINT, checkEndpoint, isLoopbackEndpoint } from '../../resources/observer/endpoint'
+import { LOCAL_ENDPOINT } from '../../resources/observer/free-models'
 import { parseGooseModel } from '../../resources/observer/runners/goose-cli'
 import { CLAUDE_TOKEN_REF, DEFAULT_CREDENTIAL_REFS, OPENAI_COMPATIBLE_CREDENTIAL_REF, builtInSettings, credentialRefFor, isEndpointProvider } from '../../resources/observer/settings'
 import { runPlantedCheck } from '../../resources/observer/planted-check'
@@ -164,8 +165,7 @@ export function defaultEndpoint(provider: EndpointProvider, host: string, saved?
   return provider === 'qwen-api' ? DASHSCOPE_DEFAULT_ENDPOINT : LOCAL_ENDPOINT
 }
 
-/** Ollama's address; LM Studio's is http://127.0.0.1:1234/v1. */
-export const LOCAL_ENDPOINT = 'http://127.0.0.1:11434/v1'
+export { LOCAL_ENDPOINT }
 
 const ENDPOINT_RULE: Readonly<Record<EndpointProvider, string>> = {
   'openai-compatible': 'https, or http on this machine',
