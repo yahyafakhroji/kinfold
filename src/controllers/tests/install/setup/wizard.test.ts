@@ -682,6 +682,35 @@ test('--observer-mode answers the mode question and the wizard still asks for th
   expect(answers.observers[0]?.input).toEqual({ ...CLAUDE_ROW, schedule: 'save' })
 })
 
+/** A re-run of claude-code whose saved row is Off, with the given keys and choice options; returns the wizard's answers. */
+async function savedOffRun(keys: readonly string[], choice: ChoiceOptions): Promise<{ w: FakeWorld; answers: Awaited<ReturnType<typeof runWizard>>; plain: string }> {
+  const { w, term } = setup(keys, { claudeVersion: '2.0.0', codexVersion: '1.0.0' })
+  await installedWithTwoHosts(w)
+  const store = openStore(w.dataDir, { keys: NO_DB_KEYS })
+  try {
+    upsertObserverSettings(store.db, { ...CLAUDE_ROW, enabled: false }, 2)
+  } finally {
+    store.db.close()
+  }
+  const state = rerun(await readSetupState(w.env), { wiredHosts: ['claude-code'] })
+  const answers = await runWizard(w.env, ask(w), state, flagsOf(), choice)
+  return { w, answers, plain: stripVTControlCharacters(term.output()) }
+}
+
+test('a saved Off agent switched on at the mode question is a new choice, and its observer is checked', async () => {
+  // Agents; the mode question starts on Off, so up twice to Default; then keep the current row and Enter through the rest.
+  const { w, answers, plain } = await savedOffRun([ENTER, UP, UP, ENTER, ...Array(6).fill(ENTER)], NO_CHOICE)
+  expect(plain).toContain('claude-cli/haiku  saved')
+  expect(answers.observers[0]).toMatchObject({ input: { ...CLAUDE_ROW, schedule: 'default' }, origin: 'flag', check: 'ok' })
+  expect(w.checks.map((settings) => `${settings.provider}/${settings.model}`)).toEqual(['claude-cli/haiku'])
+})
+
+test('--observer-mode default on a saved Off agent in the wizard is a new choice, and its observer is checked', async () => {
+  const { w, answers } = await savedOffRun(Array(8).fill(ENTER), { ...NO_CHOICE, modes: [{ host: 'claude-code', mode: 'default' }] })
+  expect(answers.observers[0]).toMatchObject({ input: { ...CLAUDE_ROW, schedule: 'default' }, origin: 'flag', check: 'ok' })
+  expect(w.checks.map((settings) => `${settings.provider}/${settings.model}`)).toEqual(['claude-cli/haiku'])
+})
+
 const OFF_ROW = 'off (capture only, no summaries)'
 
 // ---- the observer question follows what is installed -------------------------

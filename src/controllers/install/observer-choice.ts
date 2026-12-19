@@ -227,6 +227,16 @@ export function withMode(input: ObserverSettingsInput, mode: ObserverMode): Obse
   return mode === 'off' ? offInput(input) : { ...input, enabled: true, schedule: mode }
 }
 
+/**
+ * A candidate put in a mode. A saved row the mode switches on or off (against
+ * `saved`, the row as read) is a new choice, checked like one; a schedule
+ * change alone runs the same model, so the saved row stays unchecked.
+ */
+export function candidateInMode(candidate: Candidate, mode: ObserverMode | undefined, saved: ObserverSettingsInput = candidate.input): Candidate {
+  const input = mode === undefined ? candidate.input : withMode(candidate.input, mode)
+  return { input, origin: candidate.origin === 'saved' && input.enabled !== saved.enabled ? 'flag' : candidate.origin }
+}
+
 /** What a flag names: a provider and model, or off, which keeps the agent's saved provider and model when it has one. */
 export function flagInput(host: InstallHost, flag: ObserverFlag, saved?: ObserverSettingsInput): ObserverSettingsInput {
   return flag.off === true ? offInput(saved ?? settingsInputFor(host, flag.provider, flag.model)) : settingsInputFor(host, flag.provider, flag.model, flag.endpoint)
@@ -375,12 +385,7 @@ async function pickCandidate(env: InstallEnv, host: InstallHost, options: Choice
   const flag = options.flags.find((entry) => entry.host === host)
   const mode = options.modes?.find((entry) => entry.host === host)?.mode ?? answered
   const saved = options.saved?.get(host)
-  const moded = (candidate: Candidate): Candidate => {
-    if (mode === undefined) return candidate
-    const input = withMode(candidate.input, mode)
-    // A saved row switched on or off by the flag is a new choice, tested like one; a schedule change alone runs the same model.
-    return { input, origin: candidate.origin === 'saved' && input.enabled !== candidate.input.enabled ? 'flag' : candidate.origin }
-  }
+  const moded = (candidate: Candidate): Candidate => candidateInMode(candidate, mode)
   if (!retry && flag !== undefined) return moded({ input: flagInput(host, flag, saved), origin: 'flag' })
   if (!retry && options.yes && saved !== undefined) return moded({ input: saved, origin: 'saved' })
   if (!retry && options.yes) return moded({ input: defaultInput(host), origin: 'default' })

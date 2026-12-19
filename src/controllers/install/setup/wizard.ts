@@ -30,6 +30,7 @@ import {
   ChoiceError,
   MAX_CHOICE_ATTEMPTS,
   MODE_CHOICES,
+  candidateInMode,
   OFF_LABEL,
   type ObserverChoice,
   type ObserverFlag,
@@ -373,11 +374,13 @@ async function observerFor(env: InstallEnv, ask: Prompts, profile: AgentProfile,
   const flag = flags.observers.find((entry) => entry.host === host)
   const flagged = choice.modes?.find((entry) => entry.host === host)?.mode
   const mode = flagged ?? (flag === undefined ? await ask.select(`Summaries for ${profile.name}:`, [...MODE_CHOICES], observerMode(current.input)) : undefined)
-  const moded = (candidate: Candidate): Candidate => (mode === undefined ? candidate : { ...candidate, input: withMode(candidate.input, mode) })
+  const moded = (candidate: Candidate): Candidate => candidateInMode(candidate, mode, row)
+  // The question's first row: the current choice as the mode leaves it, still labelled saved or built-in.
+  const shown: Candidate = mode === undefined ? current : { ...current, input: withMode(current.input, mode) }
   const pick = async (attempt: number): Promise<Candidate> => {
     if (attempt === 0 && flag !== undefined) return moded({ input: flagInput(host, flag, row), origin: 'flag' })
     if (mode === 'off') return { input: offInput(current.input), origin: 'prompt' }
-    return moded(await askCandidate(env, ask, host, moded(current), await clis(), saved, choice.embeddingUrl, mode))
+    return moded(await askCandidate(env, ask, host, shown, await clis(), saved, choice.embeddingUrl, mode))
   }
   const note = choice.observerNote?.(host) ?? null
   if (note !== null && flag === undefined && mode !== 'off') ask.say(note)
