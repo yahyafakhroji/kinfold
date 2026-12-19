@@ -83,14 +83,16 @@ describe('listOllamaModels', () => {
 })
 
 describe('listOpenRouterFreeModels', () => {
-  test('keeps :free ids, caps at 200, drops unclean ids and sends no key', async () => {
+  test('keeps only clean :free ids and sends no key', async () => {
     let seenUrl = ''
     let seenHeaders: Headers | null = null
     const data = [
-      ...Array.from({ length: 500 }, (_, i) => ({ id: `vendor/model-${i}:free` })),
       { id: 'vendor/paid' },
+      { id: 'vendor/one:free' },
       { id: 'vendor/ctrl\u0007:free' },
+      { id: 'vendor/two:free' },
       { id: `${'x'.repeat(200)}:free` },
+      { id: 'vendor/three:free' },
     ]
     const fake: HttpFetch = async (url, init) => {
       seenUrl = url
@@ -100,10 +102,13 @@ describe('listOpenRouterFreeModels', () => {
     const result = await listOpenRouterFreeModels(fake)
     expect(seenUrl).toBe('https://openrouter.ai/api/v1/models')
     expect(seenHeaders!.has('authorization')).toBe(false)
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(result.models.length).toBe(200)
-    expect(result.models.every((id) => id.endsWith(':free') && id.startsWith('vendor/model-'))).toBe(true)
+    expect(result).toEqual({ ok: true, models: ['vendor/one:free', 'vendor/two:free', 'vendor/three:free'] })
+  })
+
+  test('caps the list at 200 ids', async () => {
+    const data = Array.from({ length: 500 }, (_, i) => ({ id: `vendor/model-${i}:free` }))
+    const result = await listOpenRouterFreeModels(async () => json({ data }))
+    expect(result.ok && result.models.length).toBe(200)
   })
 
   test('reports unreachable on a timeout and bad_answer on a wrong shape', async () => {
