@@ -315,13 +315,14 @@ export interface Prepared {
   keyStore?: InstallKeyStore
 }
 
-function sameSettings(row: ObserverSettingsRow | undefined, input: ObserverSettingsInput): boolean {
+/** An old daemon's rows carry no schedule, which reads as Default. */
+export function sameSettings(row: ObserverSettingsRow | undefined, input: ObserverSettingsInput): boolean {
   return row !== undefined
     && row.provider === input.provider
     && row.model === input.model
     && row.credentialRef === input.credentialRef
     && row.enabled === input.enabled
-    && (input.schedule === undefined || row.schedule === input.schedule)
+    && (row.schedule ?? 'default') === (input.schedule ?? 'default')
 }
 
 /** A saved choice put in another mode: Default, Save or Off differs from the row it was read from. */
