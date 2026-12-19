@@ -144,6 +144,24 @@ test('status says an observer is off, in the words the wizard used', async () =>
   expect(w.out).toContain('  opencode: openrouter/openrouter/auto key openrouter; source built-in')
 })
 
+test('status names save mode on the agent line', async () => {
+  const w = make()
+  expect(await install(w.env, YES)).toBe(EXIT_OK)
+  const realFetch = w.env.fetch
+  w.env.fetch = async (url, init) => {
+    if (new URL(url).pathname !== '/observer/settings') return realFetch(url, init)
+    const effective = [
+      { host: 'claude-code', settings: { provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, schedule: 'save', source: 'host' } },
+      { host: 'opencode', settings: { provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, schedule: 'default', source: 'host' } },
+    ]
+    return new Response(JSON.stringify({ rows: [], effective }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }
+  w.out.length = 0
+  await status(w.env)
+  expect(w.out).toContain('  claude-code: claude-cli/haiku; save mode; source host')
+  expect(w.out).toContain('  opencode: claude-cli/haiku; source host')
+})
+
 test('status says which observer provider is backing off and what to check', async () => {
   const w = make()
   expect(await install(w.env, YES)).toBe(EXIT_OK)

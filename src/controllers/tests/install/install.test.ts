@@ -207,6 +207,19 @@ test('with the daemon down, a saved observer read from the store gets no PUT, so
   expect(plan).toContain('PUT /observer/settings host=claude-code provider=claude-cli')
 })
 
+test('with the daemon down, --observer-mode on a saved observer is still sent, since the change is the person\'s own', async () => {
+  const w = both()
+  const store = openStore(w.dataDir, { keys: NO_DB_KEYS })
+  upsertObserverSettings(store.db, { host: 'opencode', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true }, 1)
+  store.db.close()
+  expect(await install(w.env, { ...YES, dryRun: true, modes: [{ host: 'opencode', mode: 'save' }] })).toBe(EXIT_OK)
+  expect(w.out.join('\n')).toContain('PUT /observer/settings host=opencode provider=claude-cli model=haiku')
+  w.out.length = 0
+  // The mode it already has changes nothing, so nothing is sent.
+  expect(await install(w.env, { ...YES, dryRun: true, modes: [{ host: 'opencode', mode: 'default' }] })).toBe(EXIT_OK)
+  expect(w.out.join('\n')).not.toContain('PUT /observer/settings host=opencode')
+})
+
 test('a re-run with the daemon down still clears a failed safety row for a saved CLI observer', async () => {
   const w = both()
   const store = openStore(w.dataDir, { keys: NO_DB_KEYS })

@@ -21,8 +21,10 @@ import {
   type EndpointProvider,
   OBSERVER_PROVIDERS,
   type ObserverProvider,
+  type ObserverMode,
   type ObserverSettings,
   UNPROVEN_CLI_PROVIDERS,
+  observerMode,
   toObserverError,
 } from '../../resources/observer/types'
 import type { ObserverSettingsInput } from '../../resources/store/observer-settings-store'
@@ -49,6 +51,19 @@ export interface ObserverFlag {
   off?: true
 }
 
+/** `--observer-mode <host>=<mode>`: when that agent's summaries run, or off. */
+export interface ObserverModeFlag {
+  host: InstallHost
+  mode: ObserverMode
+}
+
+/** The mode question's rows, in the wizard and (as words) in the plain prompt. */
+export const MODE_CHOICES: readonly { value: ObserverMode; label: string; hint: string }[] = [
+  { value: 'default', label: 'Default', hint: 'memories after every turn · about one model call a minute while you work' },
+  { value: 'save', label: 'Save', hint: 'one summary when the session ends · fewest calls; memories arrive after you stop' },
+  { value: 'off', label: 'Off', hint: 'capture only, no summaries · no model calls, nothing new to recall' },
+]
+
 /** What the wizard and the plain prompt call the choice that stops summaries for one agent. */
 export const OFF_LABEL = 'off (capture only, no summaries)'
 
@@ -63,6 +78,8 @@ export interface ChoiceOptions {
   /** The claude-cli login is failing on this machine (the daemon backs off on it): ask for a token where a question can be asked. */
   offerClaudeToken?: boolean
   flags: readonly ObserverFlag[]
+  /** --observer-mode: each named agent's mode, put on whatever provider it ends up with. */
+  modes?: readonly ObserverModeFlag[]
   /** What each host has now (setup/prefill.ts); under --yes a host with no flag keeps its row instead of taking the built-in default. */
   saved?: ReadonlyMap<InstallHost, ObserverSettingsInput>
   /** The local LLM address the embeddings use, offered for an OpenAI-compatible observer; read only when that question is asked. */
@@ -128,7 +145,7 @@ export function parseProviderModel(value: string): { provider: ObserverProvider;
 
 export function describeInput(input: ObserverSettingsInput): string {
   if (!input.enabled) return 'off (capture only)'
-  return `${input.provider}/${input.model}${input.endpoint === undefined ? '' : ` at ${input.endpoint}`}`
+  return `${input.provider}/${input.model}${input.endpoint === undefined ? '' : ` at ${input.endpoint}`}${input.schedule === 'save' ? ', save mode' : ''}`
 }
 
 /**
@@ -203,6 +220,11 @@ export function withObserverEndpoint(flags: readonly ObserverFlag[], endpoint: s
  */
 export function offInput(current: ObserverSettingsInput): ObserverSettingsInput {
   return { ...current, enabled: false }
+}
+
+/** The same agent in a mode: Off keeps the provider and model (offInput); Default or Save turns it on with that schedule. */
+export function withMode(input: ObserverSettingsInput, mode: ObserverMode): ObserverSettingsInput {
+  return mode === 'off' ? offInput(input) : { ...input, enabled: true, schedule: mode }
 }
 
 /** What a flag names: a provider and model, or off, which keeps the agent's saved provider and model when it has one. */
@@ -293,8 +315,35 @@ function unprovenNamed(answer: string): string | null {
   return Object.hasOwn(UNPROVEN_CLI_PROVIDERS, name) ? name : null
 }
 
-async function promptCandidate(env: InstallEnv, host: InstallHost, options: ChoiceOptions): Promise<Candidate> {
+function parseMode(answer: string): ObserverMode | null {
+  const mode = answer.trim().toLowerCase()
+  return MODE_CHOICES.find((choice) => choice.value === mode)?.value ?? null
+}
+
+/** The plain mode question, asked before the provider; Enter keeps what the agent has now. */
+async function askMode(env: InstallEnv, host: InstallHost, current: ObserverSettingsInput): Promise<ObserverMode> {
+  const now = observerMode(current)
+  for (let attempt = 0; attempt < MAX_CHOICE_ATTEMPTS; attempt += 1) {
+    const answer = (await env.io.ask(`Summaries for ${host}: default, save or off (Enter for ${now}) > `)).trim()
+    if (answer === '') return now
+    const mode = parseMode(answer)
+    if (mode !== null) return mode
+    env.out('"default", "save" or "off" expected')
+  }
+  throw new ChoiceError(`no valid summary mode for ${host}`)
+}
+
+async function promptCandidate(env: InstallEnv, host: InstallHost, options: ChoiceOptions, flagged?: ObserverMode): Promise<Candidate> {
   const fallback = defaultInput(host)
+  const saved = options.saved?.get(host)
+  const mode = flagged ?? (await askMode(env, host, saved ?? fallback))
+  if (mode === 'off') return { input: offInput(saved ?? fallback), origin: 'prompt' }
+  const candidate = await promptProvider(env, host, options, fallback)
+  // "off" typed at the provider question still means off.
+  return candidate.input.enabled ? { ...candidate, input: withMode(candidate.input, mode) } : candidate
+}
+
+async function promptProvider(env: InstallEnv, host: InstallHost, options: ChoiceOptions, fallback: ObserverSettingsInput): Promise<Candidate> {
   const missing: MissingClis = (await options.missingClis?.()) ?? new Map()
   const stale = missing.get(fallback.provider)
   const note = options.observerNote?.(host) ?? null
@@ -321,13 +370,22 @@ async function promptCandidate(env: InstallEnv, host: InstallHost, options: Choi
   throw new ChoiceError(`no valid observer choice for ${host}`)
 }
 
-async function pickCandidate(env: InstallEnv, host: InstallHost, options: ChoiceOptions, retry: boolean): Promise<Candidate> {
+/** `answered`: the mode the person already gave at an earlier try, so a failed check asks only for another provider. */
+async function pickCandidate(env: InstallEnv, host: InstallHost, options: ChoiceOptions, retry: boolean, answered?: ObserverMode): Promise<Candidate> {
   const flag = options.flags.find((entry) => entry.host === host)
+  const mode = options.modes?.find((entry) => entry.host === host)?.mode ?? answered
   const saved = options.saved?.get(host)
-  if (!retry && flag !== undefined) return { input: flagInput(host, flag, saved), origin: 'flag' }
-  if (!retry && options.yes && saved !== undefined) return { input: saved, origin: 'saved' }
-  if (!retry && options.yes) return { input: defaultInput(host), origin: 'default' }
-  if (env.io.interactive && !options.yes) return promptCandidate(env, host, options)
+  const moded = (candidate: Candidate): Candidate => {
+    if (mode === undefined) return candidate
+    const input = withMode(candidate.input, mode)
+    // A saved row switched on or off by the flag is a new choice, tested like one; a schedule change alone runs the same model.
+    return { input, origin: candidate.origin === 'saved' && input.enabled !== candidate.input.enabled ? 'flag' : candidate.origin }
+  }
+  if (!retry && flag !== undefined) return moded({ input: flagInput(host, flag, saved), origin: 'flag' })
+  if (!retry && options.yes && saved !== undefined) return moded({ input: saved, origin: 'saved' })
+  if (!retry && options.yes) return moded({ input: defaultInput(host), origin: 'default' })
+  if (!retry && mode === 'off') return moded({ input: saved ?? defaultInput(host), origin: saved === undefined ? 'default' : 'saved' })
+  if (env.io.interactive && !options.yes) return promptCandidate(env, host, options, mode)
   throw new ChoiceError(`cannot ask about the ${host} observer without a TTY; pass --yes or --observer ${host}=<provider>:<model>`)
 }
 
@@ -529,10 +587,14 @@ export async function chooseObserverWith(
 }
 
 async function chooseOne(env: InstallEnv, host: InstallHost, options: ChoiceOptions, session: CredentialSession): Promise<ObserverChoice> {
+  let answered: ObserverMode | undefined
   for (let attempt = 0; attempt < MAX_CHOICE_ATTEMPTS; attempt += 1) {
-    const result = await chooseObserverWith(env, host, await pickCandidate(env, host, options, attempt > 0), options, session)
+    const candidate = await pickCandidate(env, host, options, attempt > 0, answered)
+    const result = await chooseObserverWith(env, host, candidate, options, session)
     if (!('failed' in result)) return result
     if (options.yes || !env.io.interactive) throw new ChoiceError(`observer check for ${host} failed: ${result.failed}`)
+    // Only an --observer flag skips the mode question; any other pick carries the mode that was answered.
+    if (candidate.origin !== 'flag') answered = observerMode(candidate.input)
   }
   throw new ChoiceError(`no working observer for ${host} after ${MAX_CHOICE_ATTEMPTS} tries`)
 }

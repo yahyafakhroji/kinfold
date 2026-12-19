@@ -9,7 +9,7 @@
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DEFAULT_PORT } from '../../daemon/port'
-import { OBSERVER_PROVIDERS } from '../../../resources/observer/types'
+import { OBSERVER_PROVIDERS, OBSERVER_SCHEDULES } from '../../../resources/observer/types'
 import { dbKeyStoreOf } from '../../../resources/sqlite/keys'
 import { fileState, openStoreFile } from '../../../resources/sqlite/open'
 import { DB_FILE } from '../../../resources/store/data-dir'
@@ -78,6 +78,7 @@ interface RowLike {
   model: string
   credentialRef: string | null
   enabled: boolean
+  schedule?: string
   endpoint?: string
 }
 
@@ -87,7 +88,12 @@ function toMap(rows: readonly RowLike[]): Map<InstallHost, ObserverSettingsInput
     if (!isInstallHost(row.host)) continue
     const provider = OBSERVER_PROVIDERS.find((known) => known === row.provider)
     if (provider === undefined) continue
-    map.set(row.host, { host: row.host, provider, model: row.model, credentialRef: row.credentialRef, enabled: row.enabled, ...(row.endpoint === undefined ? {} : { endpoint: row.endpoint }) })
+    const schedule = OBSERVER_SCHEDULES.find((known) => known === row.schedule)
+    map.set(row.host, {
+      host: row.host, provider, model: row.model, credentialRef: row.credentialRef, enabled: row.enabled,
+      ...(schedule === undefined ? {} : { schedule }),
+      ...(row.endpoint === undefined ? {} : { endpoint: row.endpoint }),
+    })
   }
   return map
 }

@@ -128,7 +128,7 @@ test('a failed check under --yes exits non-zero, names the error class, and writ
 
 test('interactively, a failed check says so and asks again; no other provider is tried on its own', async () => {
   let calls = 0
-  const w = make({ interactive: true, answers: ['', 'not-a-choice', 'claude-cli:sonnet', ''], keychainRefs: ['openrouter'] })
+  const w = make({ interactive: true, answers: ['', '', 'not-a-choice', 'claude-cli:sonnet', '', ''], keychainRefs: ['openrouter'] })
   w.env.runnerFor = (settings) => {
     w.checks.push(settings)
     calls += 1

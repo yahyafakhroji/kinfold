@@ -8,7 +8,7 @@ import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { checkEndpoint } from '../../../resources/observer/endpoint'
 import { defaultModelFor, isEndpointProvider } from '../../../resources/observer/settings'
-import { type EndpointProvider, OBSERVER_PROVIDERS, type ObserverProvider, UNPROVEN_CLI_PROVIDERS, isCliLoginProvider } from '../../../resources/observer/types'
+import { type EndpointProvider, OBSERVER_PROVIDERS, type ObserverMode, type ObserverProvider, UNPROVEN_CLI_PROVIDERS, isCliLoginProvider, observerMode } from '../../../resources/observer/types'
 import { readDisplayFile } from '../../../resources/context/display-file'
 import { HOLDOUT_HOSTS } from '../../../resources/context/holdout'
 import { encodeRecoveryCode } from '../../../resources/sqlite/recovery'
@@ -29,6 +29,7 @@ import {
   type CredentialSession,
   ChoiceError,
   MAX_CHOICE_ATTEMPTS,
+  MODE_CHOICES,
   OFF_LABEL,
   type ObserverChoice,
   type ObserverFlag,
@@ -48,6 +49,7 @@ import {
   selfObserverNote,
   settingsInputFor,
   showModels,
+  withMode,
 } from '../observer-choice'
 import { type MissingClis, missingClis } from '../observer-clis'
 import { type PathAnswer, type PathFlag, pathQuestionNeeded, planPathSetup } from '../path-setup'
@@ -325,7 +327,7 @@ async function askEndpoint(ask: Prompts, host: InstallHost, provider: EndpointPr
  * first row that names one stays open, since a saved choice is the person's
  * to keep, but says so, and the cursor starts on a row that will work.
  */
-function observerChoices(current: Candidate, missing: MissingClis): { choices: Choice<ProviderPick>[]; initial: ProviderPick } {
+function observerChoices(current: Candidate, missing: MissingClis, offerOff: boolean): { choices: Choice<ProviderPick>[]; initial: ProviderPick } {
   const stale = missing.get(current.input.provider)
   const providers = OBSERVER_PROVIDERS.map((provider): Choice<ProviderPick> => {
     const reason = missing.get(provider)
@@ -343,12 +345,13 @@ function observerChoices(current: Candidate, missing: MissingClis): { choices: C
   }
   const pickable = providers.find((choice) => choice.disabled === undefined)
   // Last, and only when the agent is not off already: then the first row is that choice.
-  const off: Choice<ProviderPick>[] = current.input.enabled ? [{ value: 'off', label: OFF_LABEL }] : []
+  const off: Choice<ProviderPick>[] = offerOff && current.input.enabled ? [{ value: 'off', label: OFF_LABEL }] : []
   return { choices: [first, ...providers, ...unproven, ...off], initial: stale === undefined || pickable === undefined ? 'current' : pickable.value }
 }
 
-async function askCandidate(env: InstallEnv, ask: Prompts, host: InstallHost, current: Candidate, missing: MissingClis, saved: ChoiceOptions['saved'], embeddingUrl?: ChoiceOptions['embeddingUrl']): Promise<Candidate> {
-  const { choices, initial } = observerChoices(current, missing)
+/** With a mode chosen, off is answered there and the provider question does not offer it again. */
+async function askCandidate(env: InstallEnv, ask: Prompts, host: InstallHost, current: Candidate, missing: MissingClis, saved: ChoiceOptions['saved'], embeddingUrl: ChoiceOptions['embeddingUrl'], mode: ObserverMode | undefined): Promise<Candidate> {
+  const { choices, initial } = observerChoices(current, missing, mode === undefined)
   const picked = await ask.select(`Observer for ${host}:`, choices, initial)
   if (picked === 'current') return current
   if (picked === 'off') return { input: offInput(current.input), origin: 'prompt' }
@@ -358,14 +361,28 @@ async function askCandidate(env: InstallEnv, ask: Prompts, host: InstallHost, cu
   return { input: settingsInputFor(host, picked, model, endpoint), origin: 'prompt' }
 }
 
-async function observerFor(env: InstallEnv, ask: Prompts, host: InstallHost, flags: SetupFlags, choice: ChoiceOptions, saved: ChoiceOptions['saved'], clis: () => Promise<MissingClis>, session: CredentialSession): Promise<ObserverChoice> {
+/**
+ * The mode question comes first, and goes with the provider question: an
+ * --observer flag that answers the provider answers this too (its agent keeps
+ * its saved mode), and an --observer-mode flag answers only this one.
+ */
+async function observerFor(env: InstallEnv, ask: Prompts, profile: AgentProfile, flags: SetupFlags, choice: ChoiceOptions, saved: ChoiceOptions['saved'], clis: () => Promise<MissingClis>, session: CredentialSession): Promise<ObserverChoice> {
+  const host = profile.id as InstallHost
   const row = saved?.get(host)
   const current: Candidate = row === undefined ? { input: defaultInput(host), origin: 'default' } : { input: row, origin: 'saved' }
   const flag = flags.observers.find((entry) => entry.host === host)
+  const flagged = choice.modes?.find((entry) => entry.host === host)?.mode
+  const mode = flagged ?? (flag === undefined ? await ask.select(`Summaries for ${profile.name}:`, [...MODE_CHOICES], observerMode(current.input)) : undefined)
+  const moded = (candidate: Candidate): Candidate => (mode === undefined ? candidate : { ...candidate, input: withMode(candidate.input, mode) })
+  const pick = async (attempt: number): Promise<Candidate> => {
+    if (attempt === 0 && flag !== undefined) return moded({ input: flagInput(host, flag, row), origin: 'flag' })
+    if (mode === 'off') return { input: offInput(current.input), origin: 'prompt' }
+    return moded(await askCandidate(env, ask, host, moded(current), await clis(), saved, choice.embeddingUrl, mode))
+  }
   const note = choice.observerNote?.(host) ?? null
-  if (note !== null && flag === undefined) ask.say(note)
+  if (note !== null && flag === undefined && mode !== 'off') ask.say(note)
   for (let attempt = 0; attempt < MAX_CHOICE_ATTEMPTS; attempt += 1) {
-    const candidate: Candidate = attempt === 0 && flag !== undefined ? { input: flagInput(host, flag, row), origin: 'flag' } : await askCandidate(env, ask, host, current, await clis(), saved, choice.embeddingUrl)
+    const candidate = await pick(attempt)
     const result = await chooseObserverWith(env, host, candidate, choice, session)
     if (!('failed' in result)) return result
   }
@@ -394,7 +411,7 @@ async function observersStep(env: InstallEnv, ask: Prompts | null, state: SetupS
   // One session for every agent, as the plain prompt has: a key or token entered once is not asked for again.
   const session = newCredentialSession()
   const choices: ObserverChoice[] = []
-  for (const host of hosts) choices.push(await observerFor(env, ask, host, flags, options, saved, clis, session))
+  for (const host of hosts) choices.push(await observerFor(env, ask, profiles[host], flags, options, saved, clis, session))
   if (options.observerTokenStdin === true && !choices.some((choice) => choice.input.enabled && choice.input.provider === 'claude-cli')) {
     throw new ChoiceError('--observer-token-stdin is for the claude-cli observer, and no agent here uses it')
   }

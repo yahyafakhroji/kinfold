@@ -16,6 +16,7 @@ import { LEGACY_LAUNCH_AGENT_LABEL } from '../../system/names'
 import type { EmbeddedAssets } from '../../system/runtime/embedded'
 import type { KeyStore, KeyStoreKind, KeyStoreModule } from '../../resources/secrets/key-store'
 import { DAEMON_INFO_FILE, DATA_DIR_MODE, DATA_FILE_MODE } from '../../resources/store/data-dir'
+import { observerMode } from '../../resources/observer/types'
 import type { ObserverSettingsInput, ObserverSettingsRow } from '../../resources/store/observer-settings-store'
 import { type Health, checkHealth, getObserverSettings, readDaemonInfo, waitForStart } from './daemon-client'
 import { dataDirAccessFor } from './access/check'
@@ -320,6 +321,12 @@ function sameSettings(row: ObserverSettingsRow | undefined, input: ObserverSetti
     && row.model === input.model
     && row.credentialRef === input.credentialRef
     && row.enabled === input.enabled
+    && (input.schedule === undefined || row.schedule === input.schedule)
+}
+
+/** A saved choice put in another mode: Default, Save or Off differs from the row it was read from. */
+function modeChanged(input: ObserverSettingsInput, saved: ObserverSettingsInput | undefined): boolean {
+  return saved !== undefined && observerMode(input) !== observerMode(saved)
 }
 
 /**
@@ -332,9 +339,11 @@ function sameSettings(row: ObserverSettingsRow | undefined, input: ObserverSetti
  * when memory.db holds a failed safety row for its provider (`stored`, read
  * with the saved rows): that PUT is what clears the row. Any other saved choice
  * gets none, since its row came from memory.db itself, so the PUT could only
- * repeat it or, from a read that missed newer rows, put an older one back.
+ * repeat it or, from a read that missed newer rows, put an older one back;
+ * the exception is a saved choice whose mode was just changed (`observers`,
+ * the saved rows), since that change is the person's own.
  */
-export async function settingsActions(env: InstallEnv, choices: readonly ObserverChoice[], stored: Pick<SetupState, 'failedProviders'>): Promise<Action[]> {
+export async function settingsActions(env: InstallEnv, choices: readonly ObserverChoice[], stored: Pick<SetupState, 'failedProviders'> & Partial<Pick<SetupState, 'observers'>>): Promise<Action[]> {
   const hub = centralHubName(env)
   if (hub !== null) {
     // The observer runs on the hub with the hub's settings; this device's daemon would refuse the change.
@@ -345,7 +354,7 @@ export async function settingsActions(env: InstallEnv, choices: readonly Observe
   if (!read.ok) {
     const failedInStore = new Set(stored.failedProviders)
     return choices
-      .filter((choice) => choice.origin !== 'saved' || failedInStore.has(choice.input.provider))
+      .filter((choice) => choice.origin !== 'saved' || failedInStore.has(choice.input.provider) || modeChanged(choice.input, stored.observers?.get(choice.input.host as InstallHost)))
       .map((choice): Action => ({ kind: 'settings-put', input: choice.input }))
   }
   const rows = new Map(read.view.rows.map((row) => [row.host, row]))
@@ -360,7 +369,7 @@ export async function settingsActions(env: InstallEnv, choices: readonly Observe
 export const SETTINGS_NOT_SENT_LINE = 'observer settings: not sent, since no daemon is running; run kinfold install again once it runs'
 
 /** Where the user starts the daemon, settings go only to one that answered while the plan was built. */
-async function plannedSettingsActions(env: InstallEnv, choices: readonly ObserverChoice[], stored: Pick<SetupState, 'failedProviders'>, noDaemon: boolean): Promise<Action[]> {
+async function plannedSettingsActions(env: InstallEnv, choices: readonly ObserverChoice[], stored: Pick<SetupState, 'failedProviders' | 'observers'>, noDaemon: boolean): Promise<Action[]> {
   if (!noDaemon) return settingsActions(env, choices, stored)
   noticeOf(env)(SETTINGS_NOT_SENT_LINE)
   return []

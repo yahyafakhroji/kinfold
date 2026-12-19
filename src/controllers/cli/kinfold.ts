@@ -259,6 +259,7 @@ export async function runKinfold(argv: readonly string[], env?: InstallEnv, runn
       takeover: installArgs.takeover,
       hosts: installArgs.hosts,
       flags: installArgs.observers,
+      modes: installArgs.observerModes,
       dataDirFlag: global.value.dataDir,
       noEncrypt: installArgs.noEncrypt,
       port: installArgs.port,

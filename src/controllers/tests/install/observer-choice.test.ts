@@ -19,7 +19,7 @@ import { parseObserverFlag } from '../../install/args'
 import { NO_TOOLS_OFF } from '../../../plugins/agents/profile'
 import { UNPROVEN_CLI_PROVIDERS } from '../../../resources/observer/types'
 import { INSTALL_PROFILES } from '../../../plugins/agents/install-profiles'
-import { ChoiceError, chooseObservers, describeInput, runCheck, selfObserverNote, withObserverEndpoint } from '../../install/observer-choice'
+import { ChoiceError, chooseObservers, describeInput, runCheck, selfObserverNote, withMode, withObserverEndpoint } from '../../install/observer-choice'
 import { type FakeWorld, createWorld } from './test-support'
 
 let world: FakeWorld | null = null
@@ -71,7 +71,7 @@ test('--yes ends the install on a planted failure; skip-check runs neither check
 
 test('the prompt lists at most 20 models for a CLI provider and accepts a typed name', async () => {
   const names = Array.from({ length: 25 }, (_, index) => `model-${index + 1}`)
-  world = createWorld({ interactive: true, answers: ['codex-cli', 'model-3'], cliRunner: () => cli({ listModels: async () => names }) })
+  world = createWorld({ interactive: true, answers: ['', 'codex-cli', 'model-3'], cliRunner: () => cli({ listModels: async () => names }) })
   const [choice] = await chooseObservers(world.env, ['codex'], { ...options, skipCheck: true })
   expect(choice?.input).toMatchObject({ provider: 'codex-cli', model: 'model-3' })
   expect(world.out.filter((line) => /^\s*model-\d+$/.test(line))).toHaveLength(20)
@@ -80,7 +80,7 @@ test('the prompt lists at most 20 models for a CLI provider and accepts a typed 
 
 test('the model list drops names holding control or format characters (bidi overrides, zero-width)', async () => {
   const names = ['good-model', 'bad\u001b[31m', 'rtl\u202Eevil', 'zero\u200Bwidth', 'bom\uFEFF', 'also-good']
-  world = createWorld({ interactive: true, answers: ['codex-cli', 'good-model'], cliRunner: () => cli({ listModels: async () => names }) })
+  world = createWorld({ interactive: true, answers: ['', 'codex-cli', 'good-model'], cliRunner: () => cli({ listModels: async () => names }) })
   await chooseObservers(world.env, ['codex'], { ...options, skipCheck: true })
   const listed = world.out.filter((line) => line.startsWith('  '))
   expect(listed).toEqual(['  good-model', '  also-good'])
@@ -88,7 +88,7 @@ test('the model list drops names holding control or format characters (bidi over
 })
 
 test('the prompt says the list is unavailable when listing fails, and still takes a typed name', async () => {
-  world = createWorld({ interactive: true, answers: ['opencode-cli', 'typed/name'], cliRunner: () => cli({ listModels: async () => { throw new ObserverError('cli_missing', 'secret path /x') } }) })
+  world = createWorld({ interactive: true, answers: ['', 'opencode-cli', 'typed/name'], cliRunner: () => cli({ listModels: async () => { throw new ObserverError('cli_missing', 'secret path /x') } }) })
   const [choice] = await chooseObservers(world.env, ['opencode'], { ...options, skipCheck: true })
   expect(choice?.input).toMatchObject({ provider: 'opencode-cli', model: 'typed/name' })
   expect(world.out).toContain('model list unavailable (cli_missing); type a model name')
@@ -106,33 +106,33 @@ function recordingAsk(w: FakeWorld): string[] {
 const CODEX_MISSING = async () => new Map([['codex-cli', 'codex not installed']] as const)
 
 test('the plain prompt marks a provider whose CLI is missing and refuses it when typed', async () => {
-  world = createWorld({ interactive: true, answers: ['codex-cli:gpt-x', 'codex-cli', 'opencode-cli:m'] })
+  world = createWorld({ interactive: true, answers: ['', 'codex-cli:gpt-x', 'codex-cli', 'opencode-cli:m'] })
   const asked = recordingAsk(world)
   const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, missingClis: CODEX_MISSING })
   expect(choice?.input).toMatchObject({ provider: 'opencode-cli', model: 'm' })
-  expect(asked[0]).toContain('Providers: claude-cli, openrouter, codex-cli (codex not installed), opencode-cli, goose-cli, anthropic-api,')
-  expect(asked[0]).toContain('a bare opencode-cli lists')
-  expect(asked[0]).not.toContain('a bare codex-cli')
+  expect(asked[1]).toContain('Providers: claude-cli, openrouter, codex-cli (codex not installed), opencode-cli, goose-cli, anthropic-api,')
+  expect(asked[1]).toContain('a bare opencode-cli lists')
+  expect(asked[1]).not.toContain('a bare codex-cli')
   expect(world.out.filter((line) => line === 'codex-cli cannot be picked: codex not installed')).toHaveLength(2)
 })
 
 test('the plain prompt does not keep a default whose CLI is missing', async () => {
-  world = createWorld({ interactive: true, answers: ['', 'openrouter:some/model'], keychainRefs: ['openrouter'] })
+  world = createWorld({ interactive: true, answers: ['', '', 'openrouter:some/model'], keychainRefs: ['openrouter'] })
   const asked = recordingAsk(world)
   const claudeMissing = async () => new Map([['claude-cli', 'claude not installed']] as const)
   const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, missingClis: claudeMissing })
   expect(choice?.input).toMatchObject({ provider: 'openrouter', model: 'some/model' })
-  expect(asked[0]).toContain('default claude-cli/haiku (claude not installed; pick another). Providers: claude-cli (claude not installed), openrouter,')
-  expect(asked[0]).not.toContain('Press Enter to keep the default')
+  expect(asked[1]).toContain('default claude-cli/haiku (claude not installed; pick another). Providers: claude-cli (claude not installed), openrouter,')
+  expect(asked[1]).not.toContain('Press Enter to keep the default')
   expect(world.out).toContain('claude not installed; pick another')
 })
 
 test('with every CLI found the plain prompt lists every provider, and auggie-cli with why it cannot be picked', async () => {
-  world = createWorld({ interactive: true, answers: [''] })
+  world = createWorld({ interactive: true, answers: ['', ''] })
   const asked = recordingAsk(world)
   const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, missingClis: async () => new Map() })
   expect(choice?.origin).toBe('default')
-  expect(asked[0]).toBe(
+  expect(asked[1]).toBe(
     'Observer for claude-code: default claude-cli/haiku. Providers: claude-cli, openrouter, codex-cli, opencode-cli, goose-cli, anthropic-api, openai-api, gemini-api, qwen-api, openai-compatible, ' +
       `auggie-cli (${UNPROVEN_CLI_PROVIDERS['auggie-cli']}).\n` +
       "Press Enter to keep the default, or type provider:model (a bare codex-cli or opencode-cli lists that CLI's models), or off (capture only, no summaries) > ",
@@ -143,7 +143,7 @@ test('with every CLI found the plain prompt lists every provider, and auggie-cli
 
 test('the plain prompt takes "off": capture only, with no key asked and no model call', async () => {
   const calls: string[] = []
-  world = createWorld({ interactive: true, answers: ['off'], cliRunner: () => cli({ calls }) })
+  world = createWorld({ interactive: true, answers: ['', 'off'], cliRunner: () => cli({ calls }) })
   const asked = recordingAsk(world)
   const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, missingClis: async () => new Map() })
   expect(choice?.input).toEqual({ host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: false })
@@ -151,8 +151,8 @@ test('the plain prompt takes "off": capture only, with no key asked and no model
   expect(choice?.check).toBe('not run (observer off)')
   expect(choice?.credential).toBeNull()
   expect(calls).toEqual([])
-  expect(asked).toHaveLength(1)
-  expect(asked[0]).toContain('or off (capture only, no summaries)')
+  expect(asked).toHaveLength(2)
+  expect(asked[1]).toContain('or off (capture only, no summaries)')
   expect(describeInput(choice!.input)).toBe('off (capture only)')
 })
 
@@ -174,6 +174,81 @@ test('--observer <host>=off turns that observer off and keeps the model it had',
   expect(parseObserverFlag('codex=openrouter:off')).toEqual({ ok: true, value: { host: 'codex', provider: 'openrouter', model: 'off' } })
 })
 
+// ---- modes: default, save, off ---------------------------------------------------
+
+const HAIKU_ROW = { host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true } as const
+
+test('--yes with --observer-mode save keeps the saved provider and sets save', async () => {
+  world = createWorld({})
+  const saved = new Map([['claude-code', HAIKU_ROW]] as const)
+  const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, yes: true, saved, modes: [{ host: 'claude-code', mode: 'save' }] })
+  expect(choice?.input).toEqual({ ...HAIKU_ROW, schedule: 'save', enabled: true })
+  expect(choice?.check).toBe('unchanged')
+})
+
+test('--yes with --observer-mode switches a saved agent that is off back on, and tests it', async () => {
+  world = createWorld({})
+  const saved = new Map([['claude-code', { ...HAIKU_ROW, enabled: false }]] as const)
+  const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, yes: true, skipCheck: true, saved, modes: [{ host: 'claude-code', mode: 'default' }] })
+  expect(choice?.input).toEqual({ ...HAIKU_ROW, schedule: 'default' })
+  expect(choice).toMatchObject({ origin: 'flag', check: 'skipped' })
+})
+
+test('--yes without a mode flag keeps the saved schedule', async () => {
+  world = createWorld({})
+  const saved = new Map([['claude-code', { ...HAIKU_ROW, schedule: 'save' }]] as const)
+  const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, yes: true, saved })
+  expect(choice?.input.schedule).toBe('save')
+})
+
+test('--observer-mode off with no TTY and no --yes turns the agent off without asking', async () => {
+  world = createWorld({ interactive: false })
+  const saved = new Map([['claude-code', HAIKU_ROW]] as const)
+  const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, saved, modes: [{ host: 'claude-code', mode: 'off' }] })
+  expect(choice?.input).toEqual({ ...HAIKU_ROW, enabled: false })
+  expect(choice?.check).toBe('not run (observer off)')
+})
+
+test('the plain prompt asks for the mode first, and off skips the provider question', async () => {
+  world = createWorld({ interactive: true, answers: ['off'] })
+  const asked = recordingAsk(world)
+  const saved = new Map([['claude-code', { ...HAIKU_ROW, schedule: 'save' }]] as const)
+  const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, saved, missingClis: async () => new Map() })
+  expect(asked).toEqual(['Summaries for claude-code: default, save or off (Enter for save) > '])
+  expect(choice?.input).toEqual({ ...HAIKU_ROW, schedule: 'save', enabled: false })
+})
+
+test('the plain prompt puts the chosen mode on the provider picked next, and asks again on a word it does not know', async () => {
+  world = createWorld({ interactive: true, answers: ['weekly', 'save', 'codex-cli:gpt-x'] })
+  const asked = recordingAsk(world)
+  const [choice] = await chooseObservers(world.env, ['codex'], { ...options, skipCheck: true, missingClis: async () => new Map() })
+  expect(asked[0]).toBe('Summaries for codex: default, save or off (Enter for default) > ')
+  expect(world.out).toContain('"default", "save" or "off" expected')
+  expect(choice?.input).toEqual({ host: 'codex', provider: 'codex-cli', model: 'gpt-x', credentialRef: null, enabled: true, schedule: 'save' })
+})
+
+test('a failed check in the plain prompt asks for another provider and keeps the mode already answered', async () => {
+  let runs = 0
+  const failingOnce = cli({ run: async () => { runs += 1; if (runs === 1) throw new ObserverError('exit_nonzero', 'x'); return { text: 'OK', model: 'm' } } })
+  world = createWorld({ interactive: true, answers: ['save', 'codex-cli:gpt-x', 'codex-cli:gpt-y'], cliRunner: () => failingOnce })
+  const asked = recordingAsk(world)
+  const [choice] = await chooseObservers(world.env, ['codex'], { ...options, missingClis: async () => new Map() })
+  expect(asked.filter((question) => question.startsWith('Summaries for '))).toHaveLength(1)
+  expect(choice?.input).toEqual({ host: 'codex', provider: 'codex-cli', model: 'gpt-y', credentialRef: null, enabled: true, schedule: 'save' })
+})
+
+test('describeInput names save mode', () => {
+  expect(describeInput({ ...HAIKU_ROW, schedule: 'save' })).toBe('claude-cli/haiku, save mode')
+  expect(describeInput({ ...HAIKU_ROW, schedule: 'default' })).toBe('claude-cli/haiku')
+  expect(describeInput({ ...HAIKU_ROW, schedule: 'save', enabled: false })).toBe('off (capture only)')
+})
+
+test('withMode keeps the endpoint and credential ref', () => {
+  const remote = settingsInputFor('codex', 'openai-compatible', 'llama-4', 'https://api.groq.com/openai/v1')
+  expect(withMode({ ...remote, enabled: false }, 'save')).toEqual({ ...remote, enabled: true, schedule: 'save' })
+  expect(withMode(remote, 'off')).toEqual({ ...remote, enabled: false })
+})
+
 // ---- API providers, endpoints and goose -------------------------------------------
 
 test('settingsInputFor gives each API provider its own key ref, and a local OpenAI-compatible endpoint none', () => {
@@ -189,30 +264,30 @@ test('describeInput names the endpoint of an endpoint provider', () => {
 })
 
 test('the plain prompt asks an endpoint provider for its address, offers a default, and refuses one the rules forbid', async () => {
-  world = createWorld({ interactive: true, answers: ['openai-compatible:llama3.2', 'http://example.com/v1', ''] })
+  world = createWorld({ interactive: true, answers: ['', 'openai-compatible:llama3.2', 'http://example.com/v1', ''] })
   const asked = recordingAsk(world)
   const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, missingClis: async () => new Map() })
-  expect(choice?.input).toEqual({ host: 'claude-code', provider: 'openai-compatible', model: 'llama3.2', credentialRef: null, enabled: true, endpoint: 'http://127.0.0.1:11434/v1' })
+  expect(choice?.input).toEqual({ host: 'claude-code', provider: 'openai-compatible', model: 'llama3.2', credentialRef: null, enabled: true, schedule: 'default', endpoint: 'http://127.0.0.1:11434/v1' })
   expect(choice?.credentialNote).toBe('no key needed')
-  expect(asked[1]).toBe('Endpoint for openai-compatible on claude-code (https, or http on this machine; Enter for http://127.0.0.1:11434/v1) > ')
+  expect(asked[2]).toBe('Endpoint for openai-compatible on claude-code (https, or http on this machine; Enter for http://127.0.0.1:11434/v1) > ')
   expect(world.out).toContain('the endpoint must use https unless it is on this machine (127.0.0.1, ::1 or localhost)')
 })
 
 test('Qwen takes the Singapore DashScope address by default and asks for its key', async () => {
-  world = createWorld({ interactive: true, answers: ['qwen-api:qwen3.8-flash', ''], keychainRefs: ['dashscope'] })
+  world = createWorld({ interactive: true, answers: ['', 'qwen-api:qwen3.8-flash', ''], keychainRefs: ['dashscope'] })
   const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, missingClis: async () => new Map() })
   expect(choice?.input).toMatchObject({ provider: 'qwen-api', credentialRef: 'dashscope', endpoint: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1' })
   expect(choice?.credentialNote).toContain('dashscope present')
 })
 
 test('the plain prompt refuses a goose model it cannot run safely, and auggie-cli with its reason', async () => {
-  world = createWorld({ interactive: true, answers: ['goose-cli:claude-code/sonnet', 'auggie-cli:x', 'goose-cli:ollama/qwen2.5:1.5b'] })
+  world = createWorld({ interactive: true, answers: ['', 'goose-cli:claude-code/sonnet', 'auggie-cli:x', 'goose-cli:ollama/qwen2.5:1.5b'] })
   const asked = recordingAsk(world)
   const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, missingClis: async () => new Map() })
   expect(choice?.input).toMatchObject({ provider: 'goose-cli', model: 'ollama/qwen2.5:1.5b' })
   expect(world.out).toContain('goose-cli models are <provider>/<model>, provider one of anthropic, openai, google, openrouter, xai, ollama, tetrate')
   expect(world.out).toContain(`auggie-cli cannot be picked: ${UNPROVEN_CLI_PROVIDERS['auggie-cli']}`)
-  expect(asked[0]).toContain(`auggie-cli (${UNPROVEN_CLI_PROVIDERS['auggie-cli']})`)
+  expect(asked[1]).toContain(`auggie-cli (${UNPROVEN_CLI_PROVIDERS['auggie-cli']})`)
 })
 
 test('an agent whose own CLI cannot observe is told why before the question', async () => {
@@ -232,11 +307,11 @@ test('--observer-endpoint gives an endpoint provider its address; Qwen without o
 })
 
 test('a bare goose-cli asks for a model in goose\'s format, lists none, and refuses one it cannot run', async () => {
-  world = createWorld({ interactive: true, answers: ['goose-cli', 'ollama', 'ollama/qwen2.5:7b'], cliRunner: () => cli({ listModels: async () => { throw new Error('goose has no model list') } }) })
+  world = createWorld({ interactive: true, answers: ['', 'goose-cli', 'ollama', 'ollama/qwen2.5:7b'], cliRunner: () => cli({ listModels: async () => { throw new Error('goose has no model list') } }) })
   const asked = recordingAsk(world)
   const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, missingClis: async () => new Map() })
   expect(choice?.input).toMatchObject({ provider: 'goose-cli', model: 'ollama/qwen2.5:7b' })
-  expect(asked[1]).toBe('Model for goose-cli on claude-code, as <goose provider>/<model> such as ollama/qwen2.5:7b > ')
+  expect(asked[2]).toBe('Model for goose-cli on claude-code, as <goose provider>/<model> such as ollama/qwen2.5:7b > ')
   expect(world.out.some((line) => line.includes('model list unavailable'))).toBe(false)
   expect(world.out).toContain('goose-cli models are <provider>/<model>, provider one of anthropic, openai, google, openrouter, xai, ollama, tetrate')
 })
