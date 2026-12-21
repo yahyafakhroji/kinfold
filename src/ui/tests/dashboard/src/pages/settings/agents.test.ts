@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { cardLine, carryOnSwitch, formForService, localModelFill, MODE_HELP, modeOf, modelListEnabled, modelListNote, modelListQuery, namesFrom, serviceOf, settingsBodyFor } from '../../../../../dashboard/src/pages/settings/agents'
+import { cardLine, carryOnSwitch, formForService, keyFieldShown, localModelFill, MODE_HELP, modeOf, modelListEnabled, modelListNote, modelListQuery, namesFrom, serviceOf, settingsBodyFor } from '../../../../../dashboard/src/pages/settings/agents'
 
 const form = { provider: 'claude-cli', model: ' haiku ', credentialRef: '', endpoint: '', enabled: true }
 
@@ -137,4 +137,20 @@ test('a preset list is read only once its card is open or its service was change
 test('a service with no list is never read, and a CLI list is not held back by the card', () => {
   expect(modelListEnabled('claude-cli', { open: true, changed: true })).toBe(false)
   expect(modelListEnabled('codex-cli', { open: false, changed: false })).toBe(true)
+})
+
+test('Local fills the model install would suggest, not just the first listed', () => {
+  expect(localModelFill('', null, ['mistral', 'llama3.2:3b-instruct', 'qwen2.5:7b'])).toBe('llama3.2:3b-instruct')
+  expect(localModelFill('', null, ['mistral', 'llama3.2:1b', 'qwen2.5:7b'])).toBe('qwen2.5:7b')
+  expect(localModelFill('', null, ['mistral', 'qwen2.5:3b-instruct', 'llama3.2:3b'])).toBe('qwen2.5:3b-instruct')
+  expect(localModelFill('', null, ['mistral', 'llama3.2:1b'])).toBe('llama3.2:1b')
+  expect(localModelFill('', null, ['mistral', 'phi3'])).toBe('mistral')
+  expect(localModelFill('phi3', null, ['mistral', 'phi3'])).toBeNull()
+})
+
+test('the key name field is hidden for Local, which saves no key', () => {
+  expect(keyFieldShown('preset:local-ollama', 'openai-compatible')).toBe(false)
+  expect(keyFieldShown('openai-compatible', 'openai-compatible')).toBe(true)
+  expect(keyFieldShown('preset:openrouter-free', 'openrouter')).toBe(true)
+  expect(keyFieldShown('claude-cli', 'claude-cli')).toBe(false)
 })
