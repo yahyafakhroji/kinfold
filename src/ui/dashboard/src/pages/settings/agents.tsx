@@ -138,7 +138,7 @@ export function formForService(form: AgentForm, service: string): AgentForm {
   if (service === LOCAL_SERVICE) return { ...form, provider: 'openai-compatible', endpoint: LOCAL_ENDPOINT, credentialRef: '' }
   const endpoint = isOllamaEndpoint(form.endpoint) ? '' : form.endpoint
   if (service === FREE_SERVICE) return { ...form, provider: 'openrouter', endpoint, credentialRef: '', model: form.model.endsWith(':free') ? form.model : '' }
-  return { ...form, provider: service, endpoint }
+  return { ...form, provider: service, endpoint, model: service === 'openrouter' && form.model.endsWith(':free') ? '' : form.model }
 }
 
 /** The `/observer/models` URL for a service, or null when it has no list. */
@@ -160,6 +160,20 @@ export function modelListNote(service: string, data: ModelList | undefined): str
   if (service !== LOCAL_SERVICE || data === undefined || data.ok) return null
   if (data.errorClass === 'no_chat_models') return NO_CHAT_MODELS_NOTE
   return data.errorClass === 'not_found' || data.errorClass === 'bad_answer' ? NO_OLLAMA_NOTE : null
+}
+
+export interface Carry {
+  /** The model that came from another service, so Local may replace it. */
+  carried: string | null
+  /** The model Local held when the person left it. */
+  keptFromLocal: string | null
+}
+
+/** What to remember when the service changes. A model Local held, left and came back to is Local's own, not carried over. */
+export function carryOnSwitch(input: { from: string; to: string; model: string; keptFromLocal: string | null }): Carry {
+  if (input.from === LOCAL_SERVICE) return { carried: null, keptFromLocal: input.model }
+  if (input.to === LOCAL_SERVICE) return { carried: input.model === input.keptFromLocal ? null : input.model, keptFromLocal: null }
+  return { carried: input.model, keptFromLocal: input.keptFromLocal }
 }
 
 /** The model Local should fill in, or null to leave the field alone. Only an empty field or the model carried over from another service is replaced. */
@@ -241,13 +255,13 @@ function AgentForm({ entry, view, disabled }: { entry: Entry; view: SettingsView
   const start = entry.choice ?? { provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true }
   const [form, setForm] = useState({ provider: start.provider, model: start.model, credentialRef: start.credentialRef ?? '', endpoint: start.endpoint ?? '' })
   const [mode, setMode] = useState<Mode>(modeOf(start))
-  const [carried, setCarried] = useState<string | null>(null)
+  const [carry, setCarry] = useState<Carry>({ carried: null, keptFromLocal: null })
   const service = serviceOf(form)
   const onNames = (names: string[]) => {
     if (service !== LOCAL_SERVICE) return
-    const fill = localModelFill(form.model, carried, names)
+    const fill = localModelFill(form.model, carry.carried, names)
     if (fill === null) return
-    setCarried(null)
+    setCarry({ ...carry, carried: null })
     setForm({ ...form, model: fill })
   }
   const body = { host: entry.host, ...settingsBodyFor(form, mode) }
@@ -271,7 +285,7 @@ function AgentForm({ entry, view, disabled }: { entry: Entry; view: SettingsView
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Model service" htmlFor={`${base}-provider`} help="Where Kinfold sends a finished session to be summarized.">
-          <Select id={`${base}-provider`} className="w-full" value={service} disabled={disabled || mode === 'off'} onChange={(event) => { setCarried(form.model); setForm(formForService(form, event.target.value)) }}>
+          <Select id={`${base}-provider`} className="w-full" value={service} disabled={disabled || mode === 'off'} onChange={(event) => { setCarry(carryOnSwitch({ from: service, to: event.target.value, model: form.model, keptFromLocal: carry.keptFromLocal })); setForm(formForService(form, event.target.value)) }}>
             <optgroup label="Free">{PRESETS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</optgroup>
             <optgroup label="Your plans and keys">{PROVIDERS.map((provider) => <option key={provider.value} value={provider.value}>{provider.label}</option>)}</optgroup>
           </Select>
