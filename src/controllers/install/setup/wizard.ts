@@ -7,7 +7,8 @@
 import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { checkEndpoint } from '../../../resources/observer/endpoint'
-import { LOCAL_ENDPOINT, type LocalModel, OPENROUTER_FREE_DEFAULT_MODEL, PRESET_LABELS, formatSize, listOllamaModels, listOpenRouterFreeModels, presetOf, suggestedFreeModel, suggestedLocalModel } from '../../../resources/observer/free-models'
+import { LOCAL_ENDPOINT, PRESET_LABELS, listOllamaModels, listOpenRouterFreeModels } from '../../../resources/observer/free-models'
+import { FREE_HINT, type FreeListing, type FreeLists, type FreePick, type OllamaListing, askFreeModel, askLocalModel, heading, localChoice } from './free-choices'
 import { defaultModelFor, isEndpointProvider } from '../../../resources/observer/settings'
 import { type EndpointProvider, OBSERVER_PROVIDERS, type ObserverMode, type ObserverProvider, UNPROVEN_CLI_PROVIDERS, isCliLoginProvider, observerMode } from '../../../resources/observer/types'
 import { readDisplayFile } from '../../../resources/context/display-file'
@@ -42,11 +43,7 @@ import {
   describeInput,
   endpointQuestion,
   GOOSE_MODEL_HINT,
-  MAX_LISTED_MODELS,
-  OLLAMA_NOT_FOUND,
-  OLLAMA_NO_CHAT_MODELS,
   flagInput,
-  freeModelProblem,
   listModelsFor,
   modelProblem,
   newCredentialSession,
@@ -291,7 +288,7 @@ async function pickAgents(env: InstallEnv, ask: Prompts | null, state: SetupStat
 
 // ---- observers --------------------------------------------------------------
 
-type ProviderPick = 'current' | 'off' | ObserverProvider | 'unproven' | 'heading' | 'preset:local-ollama' | 'preset:openrouter-free'
+type ProviderPick = 'current' | 'off' | ObserverProvider | 'unproven' | FreePick
 
 /** What an API provider asks for, shown beside it; a CLI provider's row says only whether its CLI is here. */
 const PROVIDER_HINTS: Readonly<Partial<Record<ObserverProvider, string>>> = {
@@ -300,21 +297,6 @@ const PROVIDER_HINTS: Readonly<Partial<Record<ObserverProvider, string>>> = {
   'gemini-api': 'your Google AI Studio key',
   'qwen-api': "your DashScope key and its region's address",
   'openai-compatible': 'any OpenAI-style server: Ollama, LM Studio, Groq, DeepSeek…',
-}
-
-const LOCAL_HINT = 'free, on this machine, nothing leaves it'
-const FREE_HINT = 'free, needs the OpenRouter key · text goes to OpenRouter, free models may log it'
-/** The last row of the free model list; no OpenRouter free id can be this, since each ends in :free. */
-const ANOTHER_MODEL = 'another model'
-const ANOTHER_MODEL_LABEL = 'another model…'
-
-type OllamaListing = Awaited<ReturnType<typeof listOllamaModels>>
-type FreeListing = Awaited<ReturnType<typeof listOpenRouterFreeModels>>
-
-/** The two free lists, each read once per wizard run and only when a question needs it. */
-interface FreeLists {
-  ollama(): Promise<OllamaListing>
-  openRouter(): Promise<FreeListing>
 }
 
 /** What the observer question for one agent works from. */
@@ -337,28 +319,6 @@ async function askModel(env: InstallEnv, ask: Prompts, host: InstallHost, provid
   return model.trim()
 }
 
-/** One of Ollama's chat models; the select starts on the current one if Ollama still has it, else on the suggested one. */
-async function askLocalModel(ask: Prompts, name: string, models: readonly LocalModel[], current: Candidate): Promise<string> {
-  const shown = models.slice(0, MAX_LISTED_MODELS)
-  const saved = presetOf(current.input) === 'local-ollama' ? current.input.model : undefined
-  const choices = shown.map((model): Choice<string> => (model.sizeBytes === null ? { value: model.name, label: model.name } : { value: model.name, label: model.name, hint: formatSize(model.sizeBytes) }))
-  return ask.select(`Local model for ${name}:`, choices, suggestedLocalModel(shown, saved) ?? '')
-}
-
-/** An OpenRouter free id: picked from the current list where it can be read, else typed and held to the :free rule. */
-async function askFreeModel(ask: Prompts, name: string, listing: FreeListing, current: Candidate): Promise<string> {
-  const question = `OpenRouter free model for ${name}:`
-  if (listing.ok && listing.models.length > 0) {
-    const shown = listing.models.slice(0, MAX_LISTED_MODELS)
-    const saved = presetOf(current.input) === 'openrouter-free' ? current.input.model : undefined
-    const initial = saved !== undefined && shown.includes(saved) ? saved : suggestedFreeModel(shown)
-    const choices: Choice<string>[] = [...shown.map((id) => ({ value: id, label: id })), { value: ANOTHER_MODEL, label: ANOTHER_MODEL_LABEL }]
-    const picked = await ask.select(question, choices, initial)
-    if (picked !== ANOTHER_MODEL) return picked
-  }
-  return (await ask.text(question, OPENROUTER_FREE_DEFAULT_MODEL, freeModelProblem)).trim()
-}
-
 async function askEndpoint(ask: Prompts, host: InstallHost, provider: EndpointProvider, current: Candidate, saved: ChoiceOptions['saved'], embeddingUrl: ChoiceOptions['embeddingUrl']): Promise<string> {
   const fallback = current.input.provider === provider && current.input.endpoint !== undefined
     ? current.input.endpoint
@@ -372,17 +332,6 @@ async function askEndpoint(ask: Prompts, host: InstallHost, provider: EndpointPr
   if (!checked.ok) throw new ChoiceError(checked.error)
   return checked.value
 }
-
-/** The Local row: open with a count of Ollama's chat models, or closed with what to do when there are none to run. */
-function localChoice(ollama: OllamaListing): Choice<ProviderPick> {
-  const row = { value: 'preset:local-ollama' as const, label: PRESET_LABELS['local-ollama'] }
-  if (!ollama.ok) return { ...row, disabled: OLLAMA_NOT_FOUND }
-  const count = ollama.models.length
-  if (count === 0) return { ...row, disabled: OLLAMA_NO_CHAT_MODELS }
-  return { ...row, hint: `${LOCAL_HINT} · ${count} ${count === 1 ? 'model' : 'models'} installed` }
-}
-
-const heading = (label: string): Choice<ProviderPick> => ({ value: 'heading', label, heading: true })
 
 /**
  * The first row is what the agent has now, then the Free group (a local
