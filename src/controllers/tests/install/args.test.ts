@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { USAGE, parseArgs } from '../../install/args'
+import { USAGE, parseArgs, parseObserverFlag } from '../../install/args'
 
 const INSTALL = ['install', '--hosts', 'opencode', '--observer', 'opencode=claude-cli:haiku', '--no-encrypt', '--port', '40000', '--no-update-check', '--yes']
 
@@ -156,4 +156,15 @@ test('--observer-token-stdin reads the claude-cli token from stdin, for install 
 
 test('--observer usage names the local: and openrouter-free: forms', () => {
   expect(USAGE).toContain('--observer <host>=<provider>:<model>|local:<model>|openrouter-free:<id>|off')
+})
+
+test('--observer errors name the local: and openrouter-free: forms, and an openrouter-free id without :free says so', () => {
+  const generic = parseObserverFlag('claude-code=nope:model')
+  expect(generic.ok).toBe(false)
+  if (!generic.ok) {
+    expect(generic.error).toContain('local:<model>')
+    expect(generic.error).toContain('openrouter-free:<id>')
+  }
+  const paid = parseObserverFlag('claude-code=openrouter-free:paid/x')
+  expect(paid).toEqual({ ok: false, error: '--observer claude-code=openrouter-free:...: a free OpenRouter model id ends in :free' })
 })

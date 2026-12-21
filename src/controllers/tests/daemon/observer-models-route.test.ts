@@ -215,7 +215,7 @@ test('the preset log line carries the preset and result only, no model names', a
   expect(lines).toEqual(['observer models preset=local-ollama result=ok', 'observer models preset=openrouter-free result=unreachable'])
 })
 
-test('the preset answers work through the daemon with the observer off', async () => {
+test('through the daemon with the observer off an unknown preset is 400 and a provider list stays 503', async () => {
   await rig.stop()
   rig = startRig(temp.dataDir)
   const response = await rig.bearer('GET', '/observer/models?preset=nope')

@@ -4,7 +4,7 @@
 
 import { type LocalModel, OPENROUTER_FREE_DEFAULT_MODEL, PRESET_LABELS, formatSize, type listOllamaModels, type listOpenRouterFreeModels, presetOf, suggestedFreeModel, suggestedLocalModel } from '../../../resources/observer/free-models'
 import type { Choice, Prompts } from '../../../resources/install-plan/ports'
-import { type Candidate, MAX_LISTED_MODELS, OLLAMA_NOT_FOUND, OLLAMA_NO_CHAT_MODELS, freeModelProblem } from '../observer-choice'
+import { type Candidate, MAX_LISTED_MODELS, OLLAMA_NOT_FOUND, OLLAMA_NO_CHAT_MODELS, freeModelProblem, modelProblem } from '../observer-choice'
 
 /** The rows of the Free group, and the headings around it. */
 export type FreePick = 'heading' | 'preset:local-ollama' | 'preset:openrouter-free'
@@ -24,13 +24,20 @@ export interface FreeLists {
   openRouter(): Promise<FreeListing>
 }
 
+/** The name asked for at another model…: not empty, and within the model rules. */
+const localNameProblem = (value: string): string | null => (value.trim() === '' ? 'a model name is needed' : modelProblem('openai-compatible', value.trim()))
 
-/** One of Ollama's chat models; the select starts on the current one if Ollama still has it, else on the suggested one. */
+/** One of Ollama's chat models, or another typed; the select starts on the current one if Ollama still has it, else on the suggested one. */
 export async function askLocalModel(ask: Prompts, name: string, models: readonly LocalModel[], current: Candidate): Promise<string> {
   const shown = models.slice(0, MAX_LISTED_MODELS)
   const saved = presetOf(current.input) === 'local-ollama' ? current.input.model : undefined
-  const choices = shown.map((model): Choice<string> => (model.sizeBytes === null ? { value: model.name, label: model.name } : { value: model.name, label: model.name, hint: formatSize(model.sizeBytes) }))
-  return ask.select(`Local model for ${name}:`, choices, suggestedLocalModel(shown, saved) ?? '')
+  const suggested = suggestedLocalModel(shown, saved) ?? ''
+  const question = `Local model for ${name}:`
+  const listed = shown.map((model): Choice<string> => (model.sizeBytes === null ? { value: model.name, label: model.name } : { value: model.name, label: model.name, hint: formatSize(model.sizeBytes) }))
+  const picked = await ask.select(question, [...listed, { value: ANOTHER_MODEL, label: ANOTHER_MODEL_LABEL }], suggested)
+  if (picked !== ANOTHER_MODEL) return picked
+  const initial = saved ?? suggested
+  return (await ask.text(question, initial, localNameProblem)).trim()
 }
 
 /** An OpenRouter free id: picked from the current list where it can be read, else typed and held to the :free rule. */
@@ -46,7 +53,6 @@ export async function askFreeModel(ask: Prompts, name: string, listing: FreeList
   }
   return (await ask.text(question, OPENROUTER_FREE_DEFAULT_MODEL, freeModelProblem)).trim()
 }
-
 
 /** The Local row: open with a count of Ollama's chat models, or closed with what to do when there are none to run. */
 export function localChoice(ollama: OllamaListing): Choice<FreePick> {

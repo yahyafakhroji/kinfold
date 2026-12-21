@@ -1,14 +1,17 @@
+// GET /observer/models?preset=<local-ollama|openrouter-free> lists Ollama's
+// chat models (with sizes) or OpenRouter's free models, for the dashboard's
+// Free group. Those answers need no CLI runner, so they work with the observer
+// off. Ollama is never cached; the OpenRouter list is cached ten minutes. Logs
+// carry the preset and result only. When both provider and preset are given,
+// preset wins and provider is ignored.
+//
 // GET /observer/models?provider=<codex-cli|opencode-cli>: the model names the
-// installed CLI reports, for the dashboard's model list. GET
-// /observer/models?preset=<local-ollama|openrouter-free> lists Ollama's chat
-// models (with sizes) or OpenRouter's free models; those answers need no CLI
-// runner, so they work with the observer off. When both provider and preset
-// are given, preset wins and provider is ignored. Ollama is never cached; the
-// OpenRouter list is cached ten minutes. Logs carry the preset and result only. The runner is built
+// installed CLI reports, for the dashboard's model list. The runner is built
 // with a placeholder model because listModels never reads it. Answers are the
 // names or the ObserverError class only; CLI output, paths and env values stay
 // inside the runner. Good answers are cached for ten minutes per provider, and
-// callers for one provider share a single in-flight listing, so a page full of forms starts one process.
+// callers for one provider share a single in-flight listing, so a page full of
+// forms starts one process.
 
 import type { CliObserverRunner } from '../../resources/observer/runners/cli-core'
 import { CLI_LOGIN_PROVIDERS, type CliLoginProvider, type ObserverSettings, isCliLoginProvider, toObserverError } from '../../resources/observer/types'
