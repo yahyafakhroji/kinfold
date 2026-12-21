@@ -118,3 +118,107 @@ test('listed names are capped at 200 entries and overlong names are dropped', as
   expect(body.models).toHaveLength(200)
   expect(body.models[0]).toBe('m0')
 })
+
+const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+const presetUrl = (preset: string) => new URL(`http://x/observer/models?preset=${preset}`)
+
+function presetRoute(fetchImpl: (url: string) => Promise<Response>, log: (line: string) => void = () => {}, now: () => number = () => 0, cliRunnerFor: Parameters<typeof observerModelsRoute>[0] = null) {
+  return observerModelsRoute(cliRunnerFor, log, now, (url) => fetchImpl(url))
+}
+
+test('preset=local-ollama lists chat models with sizes in the same order, with the observer off', async () => {
+  const urls: string[] = []
+  const route = presetRoute(async (url) => {
+    urls.push(url)
+    return json({ models: [{ name: 'qwen2.5:3b', size: 1900 }, { name: 'nomic-embed-text' }, { name: 'llama3.2:3b' }] })
+  })
+  expect((await route('GET', presetUrl('local-ollama'))).body).toEqual({ ok: true, models: ['qwen2.5:3b', 'llama3.2:3b'], sizes: [1900, null] })
+  expect(urls).toEqual(['http://127.0.0.1:11434/api/tags'])
+})
+
+test('preset=local-ollama answers not_found, bad_answer and no_chat_models, and is not cached', async () => {
+  let mode: 'down' | 'html' | 'embed' | 'ok' = 'down'
+  let calls = 0
+  const route = presetRoute(async () => {
+    calls++
+    if (mode === 'down') throw new Error(LEAK)
+    if (mode === 'html') return new Response('<html>', { status: 200 })
+    if (mode === 'embed') return json({ models: [{ name: 'nomic-embed-text' }] })
+    return json({ models: [{ name: 'm1' }] })
+  })
+  const url = presetUrl('local-ollama')
+  expect((await route('GET', url)).body).toEqual({ ok: false, errorClass: 'not_found' })
+  mode = 'html'
+  expect((await route('GET', url)).body).toEqual({ ok: false, errorClass: 'bad_answer' })
+  mode = 'embed'
+  expect((await route('GET', url)).body).toEqual({ ok: false, errorClass: 'no_chat_models' })
+  mode = 'ok'
+  expect((await route('GET', url)).body).toEqual({ ok: true, models: ['m1'], sizes: [null] })
+  expect((await route('GET', url)).body).toEqual({ ok: true, models: ['m1'], sizes: [null] })
+  expect(calls).toBe(5)
+})
+
+test('preset=openrouter-free lists free models, caches for ten minutes, and does not cache a failure', async () => {
+  let clock = 1_000
+  let calls = 0
+  let fail = true
+  const route = presetRoute(async () => {
+    calls++
+    if (fail) throw new Error(LEAK)
+    return json({ data: [{ id: `a/b-${calls}:free` }, { id: 'c/d' }] })
+  }, () => {}, () => clock)
+  const url = presetUrl('openrouter-free')
+  expect((await route('GET', url)).body).toEqual({ ok: false, errorClass: 'unreachable' })
+  fail = false
+  expect((await route('GET', url)).body).toEqual({ ok: true, models: ['a/b-2:free'] })
+  clock += 9 * 60_000
+  expect((await route('GET', url)).body).toEqual({ ok: true, models: ['a/b-2:free'] })
+  expect(calls).toBe(2)
+  clock += 2 * 60_000
+  expect((await route('GET', url)).body).toEqual({ ok: true, models: ['a/b-3:free'] })
+  expect(calls).toBe(3)
+})
+
+test('preset=openrouter-free answers bad_answer for a body without data', async () => {
+  const route = presetRoute(async () => json({ nope: true }))
+  expect((await route('GET', presetUrl('openrouter-free'))).body).toEqual({ ok: false, errorClass: 'bad_answer' })
+})
+
+test('callers for one preset share one in-flight request', async () => {
+  let calls = 0
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const route = presetRoute(async () => { calls++; await gate; return json({ models: [{ name: 'm' }] }) })
+  const pending = [route('GET', presetUrl('local-ollama')), route('GET', presetUrl('local-ollama'))]
+  await Bun.sleep(10)
+  expect(calls).toBe(1)
+  release()
+  const answers = await Promise.all(pending)
+  expect(answers.map((a) => a.body)).toEqual(Array(2).fill({ ok: true, models: ['m'], sizes: [null] }))
+})
+
+test('an unknown preset is a 400 that does not echo the value, and preset wins over provider', async () => {
+  const route = presetRoute(async () => json({ models: [{ name: 'm' }] }))
+  const bad = await route('GET', presetUrl('bogus-secret-value'))
+  expect(bad.status).toBe(400)
+  expect(bad.body).toEqual({ error: 'preset must be local-ollama or openrouter-free' })
+  const both = await route('GET', new URL('http://x/observer/models?provider=codex-cli&preset=local-ollama'))
+  expect(both.body).toEqual({ ok: true, models: ['m'], sizes: [null] })
+})
+
+test('the preset log line carries the preset and result only, no model names', async () => {
+  const lines: string[] = []
+  const okRoute = presetRoute(async () => json({ models: [{ name: 'secret-model-name' }] }), (line) => lines.push(line))
+  await okRoute('GET', presetUrl('local-ollama'))
+  const downRoute = presetRoute(async () => { throw new Error(LEAK) }, (line) => lines.push(line))
+  await downRoute('GET', presetUrl('openrouter-free'))
+  expect(lines).toEqual(['observer models preset=local-ollama result=ok', 'observer models preset=openrouter-free result=unreachable'])
+})
+
+test('the preset answers work through the daemon with the observer off', async () => {
+  await rig.stop()
+  rig = startRig(temp.dataDir)
+  const response = await rig.bearer('GET', '/observer/models?preset=nope')
+  expect(response.status).toBe(400)
+  expect((await models('codex-cli')).status).toBe(503)
+})
