@@ -191,8 +191,12 @@ export function selfObserverNote(profile: AgentProfile): string | null {
   return 'out' in login ? `${profile.name} cannot summarise through its own CLI: ${login.out}. Any provider below can.` : null
 }
 
+const UNCLEAN_MODEL = /[\p{Cc}\p{Cf}]/u
+const MODEL_NAME_RULE = `a model name is at most ${MAX_MODEL_NAME_CHARS} characters and has no control characters`
+
 /** The rule a model breaks for its provider, or null; only goose-cli has a format of its own. */
 export function modelProblem(provider: ObserverProvider, model: string): string | null {
+  if (model.length > MAX_MODEL_NAME_CHARS || UNCLEAN_MODEL.test(model)) return MODEL_NAME_RULE
   if (provider !== 'goose-cli') return null
   const parsed = parseGooseModel(model)
   return parsed.ok ? null : parsed.error
@@ -206,6 +210,7 @@ export function modelProblem(provider: ObserverProvider, model: string): string 
 export function withObserverEndpoint(flags: readonly ObserverFlag[], endpoint: string | null): Parsed<ObserverFlag[]> {
   const out: ObserverFlag[] = []
   let used = false
+  let sawLocal = false
   for (const flag of flags) {
     const problem = flag.off === true ? null : modelProblem(flag.provider, flag.model)
     if (problem !== null) return { ok: false, error: `--observer ${flag.host}=${flag.provider}:...: ${problem}` }
@@ -213,9 +218,9 @@ export function withObserverEndpoint(flags: readonly ObserverFlag[], endpoint: s
       out.push(flag)
       continue
     }
-    // `local:<model>` came with its own address.
+    // `local:<model>` came with its own address, which --observer-endpoint does not replace.
     if (flag.endpoint !== undefined) {
-      if (endpoint !== null) return { ok: false, error: '--observer-endpoint does not apply to local:<model>' }
+      sawLocal = true
       out.push(flag)
       continue
     }
@@ -226,6 +231,7 @@ export function withObserverEndpoint(flags: readonly ObserverFlag[], endpoint: s
     if (!checked.ok) return { ok: false, error: `--observer-endpoint: ${checked.error}` }
     out.push({ ...flag, endpoint: checked.value })
   }
+  if (endpoint !== null && !used && sawLocal) return { ok: false, error: '--observer-endpoint does not apply to local:<model>' }
   if (endpoint !== null && !used) return { ok: false, error: `--observer-endpoint is only for an --observer naming ${ENDPOINT_PROVIDERS.join(' or ')}` }
   return { ok: true, value: out }
 }
@@ -331,7 +337,7 @@ const FREE_ID_RULE = 'a free OpenRouter model id ends in :free'
 
 /** Why a typed OpenRouter free model id cannot be taken, or null. */
 export function freeModelProblem(id: string): string | null {
-  return id.trim().endsWith(FREE_SUFFIX) ? null : FREE_ID_RULE
+  return id.trim().endsWith(FREE_SUFFIX) ? modelProblem('openrouter', id.trim()) : FREE_ID_RULE
 }
 
 /** The saved model of this agent when it already is the given preset, so Enter keeps it. */
@@ -356,8 +362,14 @@ async function askLocalModel(env: InstallEnv, host: InstallHost, options: Choice
   for (const model of shown) env.out(`  ${model.name}${model.sizeBytes === null ? '' : `  ${formatSize(model.sizeBytes)}`}`)
   const suggested = suggestedLocalModel(listed.models, savedModelOf(options, host, 'local-ollama'))!
   const name = options.agentName?.(host) ?? host
-  const answer = (await env.io.ask(`Local model for ${name} (Enter for ${suggested}) > `)).trim()
-  return answer === '' ? suggested : answer
+  for (let attempt = 0; attempt < MAX_CHOICE_ATTEMPTS; attempt += 1) {
+    const answer = (await env.io.ask(`Local model for ${name} (Enter for ${suggested}) > `)).trim()
+    const model = answer === '' ? suggested : answer
+    const problem = modelProblem('openai-compatible', model)
+    if (problem === null) return model
+    env.out(problem)
+  }
+  throw new ChoiceError(`no local model named for the ${host} observer`)
 }
 
 /** A bare `openrouter-free`: show the current free ids where they can be read, then ask for one ending :free. */

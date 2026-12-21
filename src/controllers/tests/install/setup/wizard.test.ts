@@ -1162,6 +1162,29 @@ test('picking Local asks which of Ollama\'s models, starting on the suggested on
   expect(plain).not.toContain('Model for openai-compatible')
 })
 
+test('Local ends with another model…, which asks for a name held to the model rules', async () => {
+  // folder, summaries, Down to Local, Down twice from the suggested qwen2.5:3b to another model…, a too long name is refused, a good one taken, then the rest.
+  const keys = [ENTER, ENTER, DOWN, ENTER, DOWN, DOWN, ENTER, `${'x'.repeat(201)}\r`, 'my-model:1b\r', ...Array(5).fill(ENTER)]
+  const { w, term } = setup(keys, { claudeVersion: '2.0.0' })
+  freeLists(w, { ollama: ollamaModels(['llama3.2:3b'], ['qwen2.5:3b'], ['mistral:7b']) })
+  const state = await readSetupState(w.env)
+  const answers = await runWizard(w.env, ask(w), state, flagsOf({ hosts: ['claude-code'], noEncrypt: true }), { ...NO_CHOICE, skipCheck: true })
+  expect(answers.observers[0]?.input).toMatchObject({ provider: 'openai-compatible', model: 'my-model:1b', endpoint: LOCAL_ENDPOINT, credentialRef: null })
+  const plain = stripVTControlCharacters(term.output())
+  expect(plain).toContain('another model…')
+  expect(plain).toContain('at most 200 characters')
+})
+
+test('another model… on the OpenRouter free list refuses a name over 200 characters', async () => {
+  const keys = [ENTER, ENTER, DOWN, ENTER, DOWN, ENTER, `${'x'.repeat(201)}:free\r`, 'vendor/typed:free\r', ...Array(5).fill(ENTER)]
+  const { w, term } = setup(keys, { claudeVersion: '2.0.0', keychainRefs: ['openrouter'] })
+  freeLists(w, { ollama: 'down', openrouter: freeIds('meta/llama-x:free', OPENROUTER_FREE_DEFAULT_MODEL) })
+  const state = await readSetupState(w.env)
+  const answers = await runWizard(w.env, ask(w), state, flagsOf({ hosts: ['claude-code'], noEncrypt: true }), { ...NO_CHOICE, skipCheck: true })
+  expect(answers.observers[0]?.input).toMatchObject({ model: 'vendor/typed:free' })
+  expect(term.output()).toContain('at most 200 characters')
+})
+
 /** A re-run of claude-code whose saved row is a Local model. */
 async function savedLocalRun(keys: readonly string[], model: string, ollama: Answer) {
   const { w, term } = setup(keys, { claudeVersion: '2.0.0', codexVersion: '1.0.0' })

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { LOCAL_ENDPOINT, defaultEndpoint, parseProviderModel, settingsInputFor } from '../../install/observer-choice'
+import { LOCAL_ENDPOINT, defaultEndpoint, modelProblem, parseProviderModel, settingsInputFor } from '../../install/observer-choice'
 
 
 test('settingsInputFor gives a CLI-login provider no credential ref', () => {
@@ -527,4 +527,39 @@ test('openrouter-free:<id> without :free is refused at the prompt', async () => 
   const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, missingClis: async () => new Map() })
   expect(choice?.input).toMatchObject({ provider: 'openrouter', model: 'a/b:free' })
   expect(world.out).toContain('a free OpenRouter model id ends in :free')
+})
+
+const LONG = 'x'.repeat(201)
+
+test('modelProblem refuses a name over 200 characters or with a control character, for any provider', () => {
+  expect(modelProblem('openrouter', 'a/b:free')).toBeNull()
+  expect(modelProblem('openai-compatible', 'x'.repeat(200))).toBeNull()
+  expect(modelProblem('openai-compatible', LONG)).toContain('at most 200 characters')
+  expect(modelProblem('openrouter', 'a\u0007b:free')).toContain('control')
+  expect(modelProblem('openrouter', 'a\u200bb:free')).toContain('control')
+})
+
+test('a bare local refuses a typed name that is too long and asks again', async () => {
+  world = createWorld({ interactive: true, answers: ['', 'local', LONG, 'm7:1b'] })
+  listingsFetch(world, { ollama: () => json({ models: [{ name: 'm7:1b' }] }) })
+  const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, missingClis: async () => new Map() })
+  expect(choice?.input).toMatchObject({ model: 'm7:1b' })
+  expect(world.out).toContain(modelProblem('openai-compatible', LONG)!)
+})
+
+test('a bare openrouter-free refuses a free id that is too long or has a control character', async () => {
+  world = createWorld({ interactive: true, answers: ['', 'openrouter-free', `${LONG}:free`, 'a/b\u0007:free', 'x/y:free'], keychainRefs: ['openrouter'] })
+  listingsFetch(world, {})
+  const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, missingClis: async () => new Map() })
+  expect(choice?.input).toMatchObject({ provider: 'openrouter', model: 'x/y:free' })
+  expect(world.out.filter((line) => line.includes('at most 200 characters') || line.includes('control'))).toHaveLength(2)
+})
+
+test('--observer-endpoint skips local: flags and goes to the others; alone with local: it is refused', () => {
+  const mixed = parseArgs(['install', '--observer', 'claude-code=local:x', '--observer', 'codex=openai-compatible:m', '--observer-endpoint', 'https://h.example.com/v1'])
+  expect(mixed).toMatchObject({
+    ok: true,
+    value: { observers: [{ host: 'claude-code', endpoint: LOCAL_ENDPOINT }, { host: 'codex', endpoint: 'https://h.example.com/v1' }] },
+  })
+  expect(parseArgs(['install', '--observer', 'claude-code=local:x', '--observer-endpoint', 'https://h.example.com/v1'])).toEqual({ ok: false, error: '--observer-endpoint does not apply to local:<model>' })
 })
