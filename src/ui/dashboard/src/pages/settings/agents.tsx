@@ -148,6 +148,16 @@ export function modelListQuery(service: string): string | null {
   return CLI_MODEL_LISTS.has(service) ? `/observer/models?provider=${encodeURIComponent(service)}` : null
 }
 
+/**
+ * Whether a service's list is read now. Local's and OpenRouter free's lists are
+ * read only when the person is looking at that card (open) or has just picked
+ * the service (changed), never because a saved row names one and the page loaded.
+ */
+export function modelListEnabled(service: string, gate: { open: boolean; changed: boolean }): boolean {
+  if (modelListQuery(service) === null) return false
+  return service === LOCAL_SERVICE || service === FREE_SERVICE ? gate.open || gate.changed : true
+}
+
 type ModelList = { ok: true; models?: string[] } | { ok: false; errorClass?: string }
 
 /** The names a good answer carries; anything else, including no answer, is none. */
@@ -228,12 +238,12 @@ function Warnings({ view, provider }: { view: SettingsView; provider: string }) 
   )
 }
 
-function ModelNames({ id, service, onNames }: { id: string; service: string; onNames: (names: string[]) => void }) {
+function ModelNames({ id, service, open, changed, onNames }: { id: string; service: string; open: boolean; changed: boolean; onNames: (names: string[]) => void }) {
   const url = modelListQuery(service)
   const models = useQuery({
     queryKey: ['/observer/models', url],
     queryFn: () => get<ModelList>(url ?? ''),
-    enabled: url !== null,
+    enabled: modelListEnabled(service, { open, changed }),
     staleTime: 10 * 60_000,
     retry: false,
   })
@@ -257,6 +267,10 @@ function AgentForm({ entry, view, disabled }: { entry: Entry; view: SettingsView
   const [mode, setMode] = useState<Mode>(modeOf(start))
   const [carry, setCarry] = useState<Carry>({ carried: null, keptFromLocal: null })
   const service = serviceOf(form)
+  const troubled = entry.problem !== null || hasWarning(view, start.provider)
+  // The card's own toggle and a pick in the service select gate the Free lists: a saved Local or OpenRouter free row reads none on page load.
+  const [open, setOpen] = useState(troubled)
+  const [changed, setChanged] = useState(false)
   const onNames = (names: string[]) => {
     if (service !== LOCAL_SERVICE) return
     const fill = localModelFill(form.model, carry.carried, names)
@@ -268,9 +282,8 @@ function AgentForm({ entry, view, disabled }: { entry: Entry; view: SettingsView
   const save = useMutation({ mutationFn: () => api('PUT', '/observer/settings', body), onSuccess: () => void client.invalidateQueries({ queryKey: ['/observer/settings'] }) })
   const test = useMutation({ mutationFn: () => api<{ ok: boolean; errorClass?: string }>('POST', '/observer/test', body) })
   const title = entry.host === '*' ? 'Default for every other agent' : agentName(entry.host)
-  const troubled = entry.problem !== null || hasWarning(view, start.provider)
   return (
-    <details open={troubled} className="group border-t border-border first:border-0">
+    <details open={troubled} onToggle={(event) => setOpen(event.currentTarget.open)} className="group border-t border-border first:border-0">
       <summary className="flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 hover:bg-surface-2/60">
         <span className="font-medium">{title}{modeOf(start) !== 'default' ? <Badge className="ml-2">{modeOf(start) === 'save' ? 'Save' : 'Off'}</Badge> : null}{troubled ? <Badge tone="bad" className="ml-2">Needs a look</Badge> : null}</span>
         <span className="text-sm text-muted">{cardLine(start)}<span className="ml-2 text-xs">{entry.choice === null ? 'built-in default' : SOURCE_SHORT[entry.choice.source ?? 'host'] ?? ''}</span></span>
@@ -285,7 +298,7 @@ function AgentForm({ entry, view, disabled }: { entry: Entry; view: SettingsView
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Model service" htmlFor={`${base}-provider`} help="Where Kinfold sends a finished session to be summarized.">
-          <Select id={`${base}-provider`} className="w-full" value={service} disabled={disabled || mode === 'off'} onChange={(event) => { setCarry(carryOnSwitch({ from: service, to: event.target.value, model: form.model, keptFromLocal: carry.keptFromLocal })); setForm(formForService(form, event.target.value)) }}>
+          <Select id={`${base}-provider`} className="w-full" value={service} disabled={disabled || mode === 'off'} onChange={(event) => { setChanged(true); setCarry(carryOnSwitch({ from: service, to: event.target.value, model: form.model, keptFromLocal: carry.keptFromLocal })); setForm(formForService(form, event.target.value)) }}>
             <optgroup label="Free">{PRESETS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</optgroup>
             <optgroup label="Your plans and keys">{PROVIDERS.map((provider) => <option key={provider.value} value={provider.value}>{provider.label}</option>)}</optgroup>
           </Select>
@@ -293,7 +306,7 @@ function AgentForm({ entry, view, disabled }: { entry: Entry; view: SettingsView
         </Field>
         <Field label="Model" htmlFor={`${base}-model`} help="The model's name as the service knows it. Small, fast models work well.">
           <Input id={`${base}-model`} list={`${base}-models`} className="font-mono" required maxLength={200} autoComplete="off" spellCheck={false} value={form.model} disabled={disabled || mode === 'off'} onChange={(event) => setForm({ ...form, model: event.target.value })} />
-          <ModelNames id={`${base}-models`} service={service} onNames={onNames} />
+          <ModelNames id={`${base}-models`} service={service} open={open} changed={changed} onNames={onNames} />
         </Field>
         {service !== LOCAL_SERVICE && Object.hasOwn(ENDPOINTS, form.provider) ? (
           <Field label="Address" htmlFor={`${base}-endpoint`} help="The service's address. Leave it empty for the usual one.">

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { cardLine, carryOnSwitch, formForService, localModelFill, MODE_HELP, modeOf, modelListNote, modelListQuery, namesFrom, serviceOf, settingsBodyFor } from '../../../../../dashboard/src/pages/settings/agents'
+import { cardLine, carryOnSwitch, formForService, localModelFill, MODE_HELP, modeOf, modelListEnabled, modelListNote, modelListQuery, namesFrom, serviceOf, settingsBodyFor } from '../../../../../dashboard/src/pages/settings/agents'
 
 const form = { provider: 'claude-cli', model: ' haiku ', credentialRef: '', endpoint: '', enabled: true }
 
@@ -124,4 +124,17 @@ test('a model from another service is carried into Local', () => {
   expect(localModelFill('haiku', into.carried, ['qwen2.5:3b'])).toBe('qwen2.5:3b')
   const edited = carryOnSwitch({ from: 'claude-cli', to: 'preset:local-ollama', model: 'sonnet', keptFromLocal: 'mine' })
   expect(edited.carried).toBe('sonnet')
+})
+
+test('a preset list is read only once its card is open or its service was changed', () => {
+  expect(modelListEnabled('preset:openrouter-free', { open: false, changed: false })).toBe(false)
+  expect(modelListEnabled('preset:local-ollama', { open: false, changed: false })).toBe(false)
+  expect(modelListEnabled('preset:openrouter-free', { open: true, changed: false })).toBe(true)
+  expect(modelListEnabled('preset:openrouter-free', { open: false, changed: true })).toBe(true)
+  expect(modelListEnabled('preset:local-ollama', { open: true, changed: false })).toBe(true)
+})
+
+test('a service with no list is never read, and a CLI list is not held back by the card', () => {
+  expect(modelListEnabled('claude-cli', { open: true, changed: true })).toBe(false)
+  expect(modelListEnabled('codex-cli', { open: false, changed: false })).toBe(true)
 })
