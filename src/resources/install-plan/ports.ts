@@ -26,6 +26,8 @@ export interface Choice<T extends string> {
   warn?: string
   /** Why the choice cannot be taken; a disabled choice is shown but skipped. */
   disabled?: string
+  /** A group's title: drawn dim with no marker, hint or reason, and skipped like a disabled row (never focused, never the initial row, never returned). */
+  heading?: true
 }
 
 /** How a row reads at a glance: fine, worth a look, broken, or no mark at all. */

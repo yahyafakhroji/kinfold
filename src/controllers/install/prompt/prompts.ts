@@ -144,20 +144,26 @@ function painter(io: TerminalIO): { paint(lines: readonly string[]): void; erase
   }
 }
 
+/** A row the cursor can rest on: neither disabled nor a heading. */
+export function isOpen<T extends string>(choice: Choice<T> | undefined): boolean {
+  return choice !== undefined && choice.disabled === undefined && choice.heading !== true
+}
+
 function enabledIndexes<T extends string>(choices: readonly Choice<T>[]): number[] {
-  return choices.flatMap((choice, index) => (choice.disabled === undefined ? [index] : []))
+  return choices.flatMap((choice, index) => (isOpen(choice) ? [index] : []))
 }
 
 function step<T extends string>(choices: readonly Choice<T>[], from: number, direction: 1 | -1): number {
   for (let offset = 1; offset <= choices.length; offset++) {
     const index = (from + direction * offset + choices.length * offset) % choices.length
-    if (choices[index]?.disabled === undefined) return index
+    if (isOpen(choices[index])) return index
   }
   return from
 }
 
 function choiceLine<T extends string>(choice: Choice<T>, current: boolean, mark: string): string {
   const label = clean(choice.label)
+  if (choice.heading === true) return `    ${DIM}${label}${RESET}`
   if (choice.disabled !== undefined) return `    ${DIM}${mark}${label} (${clean(choice.disabled)})${RESET}`
   // The caution is not dimmed: it has to be read on a row the cursor is not on.
   const dim = choice.hint === undefined ? '' : `  ${DIM}${clean(choice.hint)}${RESET}`
@@ -168,7 +174,7 @@ function choiceLine<T extends string>(choice: Choice<T>, current: boolean, mark:
 function startIndex<T extends string>(choices: readonly Choice<T>[], initial: T | undefined): number {
   const enabled = enabledIndexes(choices)
   if (enabled.length === 0) throw new Error('a prompt needs at least one choice that can be taken')
-  const wanted = choices.findIndex((choice) => choice.value === initial && choice.disabled === undefined)
+  const wanted = choices.findIndex((choice) => choice.value === initial && isOpen(choice))
   return wanted >= 0 ? wanted : (enabled[0] as number)
 }
 
@@ -224,7 +230,7 @@ export function createPrompts(io: TerminalIO): Prompts {
     multiSelect(question, choices, initial) {
       return session(io, true, async (next) => {
         const screen = painter(io)
-        const chosen = new Set(choices.filter((choice) => choice.disabled === undefined && initial.includes(choice.value)).map((choice) => choice.value))
+        const chosen = new Set(choices.filter((choice) => isOpen(choice) && initial.includes(choice.value)).map((choice) => choice.value))
         let cursor = startIndex(choices, undefined)
         for (;;) {
           screen.paint([

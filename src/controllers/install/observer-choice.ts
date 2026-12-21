@@ -37,7 +37,8 @@ import { isCliLoginProvider } from '../../resources/observer/types'
 
 export const MAX_CHOICE_ATTEMPTS = 5
 
-const MAX_LISTED_MODELS = 20
+/** The most models an install question lists. */
+export const MAX_LISTED_MODELS = 20
 const MAX_MODEL_NAME_CHARS = 200
 
 export { CHECK_PROMPT }
@@ -328,6 +329,11 @@ export const OLLAMA_NOT_FOUND = 'Ollama not found; install it from ollama.com an
 export const OLLAMA_NO_CHAT_MODELS = 'Ollama has no chat models; run ollama pull qwen2.5:3b and run kinfold install again'
 const FREE_ID_RULE = 'a free OpenRouter model id ends in :free'
 
+/** Why a typed OpenRouter free model id cannot be taken, or null. */
+export function freeModelProblem(id: string): string | null {
+  return id.trim().endsWith(FREE_SUFFIX) ? null : FREE_ID_RULE
+}
+
 /** The saved model of this agent when it already is the given preset, so Enter keeps it. */
 function savedModelOf(options: ChoiceOptions, host: InstallHost, preset: 'local-ollama' | 'openrouter-free'): string | undefined {
   const row = options.saved?.get(host)
@@ -370,8 +376,9 @@ async function askFreeModel(env: InstallEnv, host: InstallHost, options: ChoiceO
   for (let attempt = 0; attempt < MAX_CHOICE_ATTEMPTS; attempt += 1) {
     const answer = (await env.io.ask(`OpenRouter free model for ${name} (Enter for ${suggested}) > `)).trim()
     const id = answer === '' ? suggested : answer
-    if (id.endsWith(FREE_SUFFIX)) return id
-    env.out(FREE_ID_RULE)
+    const problem = freeModelProblem(id)
+    if (problem === null) return id
+    env.out(problem)
   }
   throw new ChoiceError(`no free model named for the ${host} observer`)
 }
