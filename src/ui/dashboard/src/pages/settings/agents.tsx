@@ -188,9 +188,25 @@ export function carryOnSwitch(input: { from: string; to: string; model: string; 
 
 /** The model Local should fill in, or null to leave the field alone. Only an empty field or the model carried over from another service is replaced. */
 export function localModelFill(model: string, carried: string | null, listed: readonly string[]): string | null {
-  const first = listed[0]
-  if (first === undefined || listed.includes(model)) return null
-  return model.trim() === '' || model === carried ? first : null
+  const suggested = suggestedLocal(listed)
+  if (suggested === null || listed.includes(model)) return null
+  return model.trim() === '' || model === carried ? suggested : null
+}
+
+/** The order install suggests a Local model in (src/resources/observer/free-models.ts), mirrored here since the dashboard does not import from src/resources. */
+const LOCAL_PREFERENCE: readonly string[] = ['qwen2.5:3b', 'llama3.2:3b', 'qwen2.5', 'llama3.2']
+
+function suggestedLocal(listed: readonly string[]): string | null {
+  for (const prefix of LOCAL_PREFERENCE) {
+    const match = listed.find((name) => name.startsWith(prefix))
+    if (match !== undefined) return match
+  }
+  return listed[0] ?? null
+}
+
+/** The key name field: shown for a service that uses a saved key. Local saves none. */
+export function keyFieldShown(service: string, provider: string): boolean {
+  return service !== LOCAL_SERVICE && Object.hasOwn(KEY_ENTRIES, provider)
 }
 
 interface Entry {
@@ -313,7 +329,7 @@ function AgentForm({ entry, view, disabled }: { entry: Entry; view: SettingsView
             <Input id={`${base}-endpoint`} className="font-mono" inputMode="url" maxLength={500} placeholder={ENDPOINTS[form.provider]} autoComplete="off" spellCheck={false} value={form.endpoint} disabled={disabled || mode === 'off'} onChange={(event) => setForm({ ...form, endpoint: event.target.value })} />
           </Field>
         ) : null}
-        {Object.hasOwn(KEY_ENTRIES, form.provider) ? (
+        {keyFieldShown(service, form.provider) ? (
           <Field label="Key name in the keychain" htmlFor={`${base}-key`} help="Which saved key to use. Leave it empty for the usual name. The key itself never comes to this page.">
             <Input id={`${base}-key`} className="font-mono" maxLength={64} placeholder={KEY_ENTRIES[form.provider]} autoComplete="off" spellCheck={false} value={form.credentialRef} disabled={disabled || mode === 'off'} onChange={(event) => setForm({ ...form, credentialRef: event.target.value })} />
           </Field>
