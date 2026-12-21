@@ -1061,7 +1061,7 @@ export function startDaemon(options: DaemonOptions): RunningDaemon {
         ...(options.autoUpdate?.exists !== undefined ? { exists: options.autoUpdate.exists } : {}),
       }),
     },
-    observerModels: observerModelsRoute(options.observer?.cliRunnerFor ?? null, log, Date.now),
+    observerModels: observerModelsRoute(options.observer?.cliRunnerFor ?? null, log, Date.now, (url, init) => fetch(url, init)),
     observerTest: observerTestRoute(createObserverTester(options.observer?.runnerFor ?? null, log, (provider) => core.passedTest(provider))),
     auth: dashboardAuth,
     dashboardEvents: createDashboardEvents(dashboardNow),
