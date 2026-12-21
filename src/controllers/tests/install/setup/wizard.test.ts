@@ -31,6 +31,7 @@ import { withBlock } from '../../../install/path-setup'
 import { DOCS_HINT, DRY_RUN_NO_CODE, NOT_INSTALLED_HINT, NO_AGENTS_NOTE, NO_TTY_ENCRYPTION_CHANGE, STALE_DB_KEY, type SetupFlags, UNDETECTABLE_HINT, embeddingUrlDefault, freePortFrom, runWizard } from '../../../install/setup/wizard'
 import { posixOnly } from '../../../../../test/platform-guards'
 import { LOCAL_SETTINGS } from '../../../../resources/vectors/embedding-settings'
+import { LOCAL_ENDPOINT, OPENROUTER_FREE_DEFAULT_MODEL } from '../../../../resources/observer/free-models'
 
 let world: FakeWorld | null = null
 afterEach(async () => {
@@ -129,6 +130,8 @@ test('first install takes all defaults with --yes', async () => {
   const answers = await runWizard(w.env, null, state, flagsOf({ yes: true }), { ...NO_CHOICE, yes: true })
   expect(answers).toMatchObject({ dataDir: w.dataDir, hosts: ['claude-code', 'codex'], encryption: { kind: 'new-encrypted', key: null }, port: 37811, updateCheck: true })
   expect(answers.observers.map((choice) => choice.origin)).toEqual(['default', 'default'])
+  // --yes never offers a free preset, so it never asks Ollama what it has.
+  expect(w.fetches).not.toContain('GET /api/tags')
 })
 
 test('--yes never asks, even with a terminal', async () => {
@@ -138,6 +141,7 @@ test('--yes never asks, even with a terminal', async () => {
   expect(answers.hosts).toEqual(['claude-code'])
   expect(term.output()).toBe('')
   expect(term.rawStates()).toEqual([])
+  expect(w.fetches).not.toContain('GET /api/tags')
 })
 
 test('the folder is shown locked on a re-run', async () => {
@@ -177,7 +181,7 @@ test('a failed observer check asks again before encryption', async () => {
     probe: async () => ({ version: '1', binaryPath: '/x' }),
     listModels: async () => [],
   }
-  const keys = [ENTER, ENTER, DOWN, DOWN, DOWN, ENTER, 'gpt-x\r', ENTER, ENTER, ENTER, ENTER, ENTER, ENTER]
+  const keys = [ENTER, ENTER, DOWN, DOWN, DOWN, DOWN, ENTER, 'gpt-x\r', ENTER, ENTER, ENTER, ENTER, ENTER, ENTER]
   const { w, term } = setup(keys, { claudeVersion: '2.0.0', codexVersion: '1.0.0', cliRunner: () => failingOnce })
   await installedWithTwoHosts(w)
   const state = rerun(await readSetupState(w.env), { wiredHosts: ['claude-code'] })
@@ -729,8 +733,12 @@ test('the observer question offers a CLI provider only when its CLI is on this m
   const { w, term } = setup([ENTER, ENTER, ENTER], { claudeVersion: '2.0.0', opencodeVersion: '2.1.0' })
   const state = await readSetupState(w.env)
   await expect(runWizard(w.env, ask(w), state, flagsOf({ noEncrypt: true }), NO_CHOICE)).rejects.toBeInstanceOf(PromptCancelled)
-  expect(observerRows(term.output()).slice(0, 5)).toEqual([
+  expect(observerRows(term.output()).slice(0, 9)).toEqual([
     '> claude-cli/haiku  built-in default',
+    'Free',
+    'Local model (Ollama) (Ollama not found; install it from ollama.com and run kinfold install again)',
+    'OpenRouter free model  free, needs the OpenRouter key · text goes to OpenRouter, free models may log it',
+    'Your plans and keys',
     'claude-cli',
     'openrouter',
     'codex-cli (codex not installed)',
@@ -741,8 +749,8 @@ test('the observer question offers a CLI provider only when its CLI is on this m
 })
 
 test('a disabled observer row is skipped by the arrows, and another agent\'s installed CLI can be picked', async () => {
-  // claude-code's observer: down, down lands on openrouter; down again skips codex-cli to opencode-cli.
-  const keys = [ENTER, ENTER, DOWN, DOWN, DOWN, ENTER, 'some/model\r', ENTER, ENTER, ENTER, ENTER, ENTER]
+  // claude-code's observer: down lands on OpenRouter free model (Local is closed: no Ollama here), then claude-cli, openrouter; down again skips codex-cli to opencode-cli.
+  const keys = [ENTER, ENTER, DOWN, DOWN, DOWN, DOWN, ENTER, 'some/model\r', ENTER, ENTER, ENTER, ENTER, ENTER]
   const { w } = setup(keys, { claudeVersion: '2.0.0', opencodeVersion: '2.1.0' })
   const state = await readSetupState(w.env)
   const answers = await runWizard(w.env, ask(w), state, flagsOf({ hosts: ['claude-code'], noEncrypt: true }), NO_CHOICE)
@@ -767,7 +775,17 @@ test('an agent left out by --hosts still lends its CLI, looked for once and only
   const { w, term } = setup([ENTER, ENTER], { claudeVersion: '2.0.0', codexVersion: '0.9.0' })
   const state = await readSetupState(w.env)
   await expect(runWizard(w.env, ask(w), state, flagsOf({ hosts: ['claude-code'], noEncrypt: true }), NO_CHOICE)).rejects.toBeInstanceOf(PromptCancelled)
-  expect(observerRows(term.output()).slice(0, 5)).toEqual(['> claude-cli/haiku  built-in default', 'claude-cli', 'openrouter', 'codex-cli', 'opencode-cli (opencode not installed)'])
+  expect(observerRows(term.output()).slice(0, 9)).toEqual([
+    '> claude-cli/haiku  built-in default',
+    'Free',
+    'Local model (Ollama) (Ollama not found; install it from ollama.com and run kinfold install again)',
+    'OpenRouter free model  free, needs the OpenRouter key · text goes to OpenRouter, free models may log it',
+    'Your plans and keys',
+    'claude-cli',
+    'openrouter',
+    'codex-cli',
+    'opencode-cli (opencode not installed)',
+  ])
   expect(versionProbes(w, 'codex')).toBe(1)
   expect(versionProbes(w, 'claude')).toBe(1)
 })
@@ -797,8 +815,8 @@ test('--plain on a terminal gets the same rules as plain lines', async () => {
 })
 
 test('a saved choice whose CLI is gone stays on its row with the warning, and can still be kept', async () => {
-  // Wired and saved while claude was installed; now only the folder is left. Up from openrouter skips the disabled claude-cli row to the saved one.
-  const { w, term } = setup([ENTER, ENTER, '\u001b[A', ENTER, ENTER, ENTER, ENTER, ENTER, ENTER], { codexVersion: '1.0.0' })
+  // Wired and saved while claude was installed; now only the folder is left. Up from openrouter skips the disabled claude-cli row and the heading to OpenRouter free model, and up again past the closed Local row and the Free heading to the saved one.
+  const { w, term } = setup([ENTER, ENTER, UP, UP, ENTER, ENTER, ENTER, ENTER, ENTER, ENTER], { codexVersion: '1.0.0' })
   await installedWithTwoHosts(w)
   const state = rerun(await readSetupState(w.env), { wiredHosts: ['claude-code'] })
   const answers = await runWizard(w.env, ask(w), state, flagsOf(), NO_CHOICE)
@@ -877,7 +895,7 @@ test('the observer question lists the API providers with what each needs, and au
   const state = await readSetupState(w.env)
   await expect(runWizard(w.env, ask(w), state, flagsOf({ noEncrypt: true }), NO_CHOICE)).rejects.toBeInstanceOf(PromptCancelled)
   const rows = observerRows(term.output())
-  expect(rows.slice(5, 12)).toEqual([
+  expect(rows.slice(9, 16)).toEqual([
     'goose-cli (goose not installed)',
     'anthropic-api  your Anthropic API key',
     'openai-api  your OpenAI API key',
@@ -889,8 +907,8 @@ test('the observer question lists the API providers with what each needs, and au
 })
 
 test('picking an API provider offers its cheap default model and saves its key ref', async () => {
-  // claude installed only: pickable rows are current, claude-cli, openrouter, then the API providers.
-  const keys = [ENTER, ENTER, ...Array(3).fill(DOWN), ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, ENTER]
+  // claude installed only: pickable rows are current, OpenRouter free model, claude-cli, openrouter, then the API providers.
+  const keys = [ENTER, ENTER, ...Array(4).fill(DOWN), ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, ENTER]
   const { w } = setup(keys, { claudeVersion: '2.0.0', keychainRefs: ['anthropic'] })
   const state = await readSetupState(w.env)
   const answers = await runWizard(w.env, ask(w), state, flagsOf({ hosts: ['claude-code'], noEncrypt: true }), { ...NO_CHOICE, skipCheck: true })
@@ -898,7 +916,7 @@ test('picking an API provider offers its cheap default model and saves its key r
 })
 
 test('picking the OpenAI-compatible provider asks for the model, then the address, and a local one needs no key', async () => {
-  const keys = [ENTER, ENTER, ...Array(7).fill(DOWN), ENTER, 'llama3.2\r', ENTER, ENTER, ENTER, ENTER, ENTER, ENTER]
+  const keys = [ENTER, ENTER, ...Array(8).fill(DOWN), ENTER, 'llama3.2\r', ENTER, ENTER, ENTER, ENTER, ENTER, ENTER]
   const { w, term } = setup(keys, { claudeVersion: '2.0.0' })
   const state = await readSetupState(w.env)
   const answers = await runWizard(w.env, ask(w), state, flagsOf({ hosts: ['claude-code'], noEncrypt: true }), { ...NO_CHOICE, skipCheck: true })
@@ -1036,4 +1054,185 @@ test('a typed port that is in use is refused with who holds it, and the question
   expect(term.output()).toContain('Port 40123 is in use (process 4242). Port for the daemon:')
   // The suggested port was free, so the first question names no busy port.
   expect(term.output()).not.toContain('Port 37811 is in use')
+})
+
+// ---- the Free group: Local model (Ollama) and OpenRouter free model -------------
+
+const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models'
+const LOCAL_HINT = 'free, on this machine, nothing leaves it'
+const FREE_HINT = 'free, needs the OpenRouter key · text goes to OpenRouter, free models may log it'
+const OLLAMA_NOT_FOUND = 'Ollama not found; install it from ollama.com and run kinfold install again'
+const OLLAMA_NO_CHAT = 'Ollama has no chat models; run ollama pull qwen2.5:3b and run kinfold install again'
+
+type Answer = 'down' | 'html' | unknown
+
+/** Answers Ollama's /api/tags and OpenRouter's model list as given; every other call goes to the world's own fetch. Returns the URLs each was asked at. */
+function freeLists(w: FakeWorld, lists: { ollama?: Answer; openrouter?: Answer }): { ollama: string[]; openrouter: string[] } {
+  const asked = { ollama: [] as string[], openrouter: [] as string[] }
+  const base = w.env.fetch
+  const reply = (answer: Answer): Response => {
+    if (answer === 'down') throw new TypeError('connection refused')
+    if (answer === 'html') return new Response('<html>hello</html>', { status: 200, headers: { 'content-type': 'text/html' } })
+    return Response.json(answer)
+  }
+  w.env.fetch = async (url, init) => {
+    if (url.endsWith(':11434/api/tags') && lists.ollama !== undefined) {
+      asked.ollama.push(url)
+      return reply(lists.ollama)
+    }
+    if (url === OPENROUTER_MODELS_URL && lists.openrouter !== undefined) {
+      asked.openrouter.push(url)
+      return reply(lists.openrouter)
+    }
+    if (url === OPENROUTER_MODELS_URL) asked.openrouter.push(url)
+    return base(url, init)
+  }
+  return asked
+}
+
+const ollamaModels = (...models: [string, number?][]) => ({ models: models.map(([name, size]) => ({ name, size: size ?? 1_000_000_000, details: { family: 'llama' } })) })
+const freeIds = (...ids: string[]) => ({ data: ids.map((id) => ({ id })) })
+
+/** A first install of claude-code alone that stops at the observer question: the keys run out there. */
+async function observerQuestion(lists: { ollama?: Answer; openrouter?: Answer }): Promise<string[]> {
+  const { w, term } = setup([ENTER, ENTER], { claudeVersion: '2.0.0' })
+  freeLists(w, lists)
+  const state = await readSetupState(w.env)
+  await expect(runWizard(w.env, ask(w), state, flagsOf({ hosts: ['claude-code'], noEncrypt: true }), NO_CHOICE)).rejects.toBeInstanceOf(PromptCancelled)
+  return observerRows(term.output())
+}
+
+test('the observer question lists the Free group first, under its heading, then Your plans and keys', async () => {
+  const rows = await observerQuestion({ ollama: ollamaModels(['qwen2.5:3b'], ['llama3.2:3b'], ['mistral:7b']) })
+  expect(rows.slice(0, 8)).toEqual([
+    '> claude-cli/haiku  built-in default',
+    'Free',
+    `Local model (Ollama)  ${LOCAL_HINT} · 3 models installed`,
+    `OpenRouter free model  ${FREE_HINT}`,
+    'Your plans and keys',
+    'claude-cli',
+    'openrouter',
+    'codex-cli (codex not installed)',
+  ])
+  // Unproven rows stay last.
+  expect(rows.at(-1)).toMatch(/^auggie-cli \(/)
+})
+
+test('one chat model reads 1 model installed', async () => {
+  const rows = await observerQuestion({ ollama: ollamaModels(['qwen2.5:3b'], ['nomic-embed-text']) })
+  expect(rows[2]).toBe(`Local model (Ollama)  ${LOCAL_HINT} · 1 model installed`)
+})
+
+test('Ollama not answering, or answering with something that is not Ollama, disables the Local row as not found', async () => {
+  for (const ollama of ['down', 'html', { what: 'else' }] as const) {
+    const rows = await observerQuestion({ ollama })
+    expect(rows[2]).toBe(`Local model (Ollama) (${OLLAMA_NOT_FOUND})`)
+    await world?.cleanup()
+    world = null
+  }
+})
+
+test('Ollama with only an embedding model disables the Local row: it has no chat models', async () => {
+  const rows = await observerQuestion({ ollama: ollamaModels(['nomic-embed-text:latest']) })
+  expect(rows[2]).toBe(`Local model (Ollama) (${OLLAMA_NO_CHAT})`)
+})
+
+test('Ollama is asked once per wizard run however many agents there are, and OpenRouter not at all until it is picked', async () => {
+  const { w } = setup(Array(10).fill(ENTER), { claudeVersion: '2.0.0', codexVersion: '1.0.0' })
+  await installedWithTwoHosts(w)
+  const asked = freeLists(w, { ollama: ollamaModels(['qwen2.5:3b']) })
+  const answers = await runWizard(w.env, ask(w), await readSetupState(w.env), flagsOf(), NO_CHOICE)
+  expect(answers.observers.map((choice) => choice.check)).toEqual(['unchanged', 'unchanged'])
+  expect(asked.ollama).toEqual(['http://127.0.0.1:11434/api/tags'])
+  expect(asked.openrouter).toEqual([])
+})
+
+test('picking Local asks which of Ollama\'s models, starting on the suggested one, and saves Ollama\'s address with no key and no address question', async () => {
+  // folder, summaries, Down to Local, the model question takes its suggestion, then port, updates, impact test, summary.
+  const { w, term } = setup([ENTER, ENTER, DOWN, ENTER, ENTER, ...Array(5).fill(ENTER)], { claudeVersion: '2.0.0' })
+  freeLists(w, { ollama: ollamaModels(['llama3.2:3b', 2_000_000_000], ['qwen2.5:3b', 1_900_000_000], ['mistral:7b', 4_100_000_000]) })
+  const state = await readSetupState(w.env)
+  const answers = await runWizard(w.env, ask(w), state, flagsOf({ hosts: ['claude-code'], noEncrypt: true }), { ...NO_CHOICE, skipCheck: true })
+  expect(answers.observers[0]?.input).toEqual({ host: 'claude-code', provider: 'openai-compatible', model: 'qwen2.5:3b', credentialRef: null, enabled: true, schedule: 'default', endpoint: LOCAL_ENDPOINT })
+  const plain = stripVTControlCharacters(term.output())
+  expect(plain).toContain('Local model for Claude Code:')
+  expect(plain).toContain('llama3.2:3b  2.0 GB')
+  expect(plain).toContain('mistral:7b  4.1 GB')
+  expect(plain).not.toContain('Endpoint for')
+  expect(plain).not.toContain('Model for openai-compatible')
+})
+
+/** A re-run of claude-code whose saved row is a Local model. */
+async function savedLocalRun(keys: readonly string[], model: string, ollama: Answer) {
+  const { w, term } = setup(keys, { claudeVersion: '2.0.0', codexVersion: '1.0.0' })
+  await installedWithTwoHosts(w)
+  const store = openStore(w.dataDir, { keys: NO_DB_KEYS })
+  try {
+    upsertObserverSettings(store.db, { host: 'claude-code', provider: 'openai-compatible', model, credentialRef: null, enabled: true, endpoint: LOCAL_ENDPOINT }, 2)
+  } finally {
+    store.db.close()
+  }
+  freeLists(w, { ollama })
+  const state = rerun(await readSetupState(w.env), { wiredHosts: ['claude-code'] })
+  const answers = await runWizard(w.env, ask(w), state, flagsOf({ noEncrypt: true }), { ...NO_CHOICE, skipCheck: true })
+  return { answers, plain: stripVTControlCharacters(term.output()) }
+}
+
+test('a saved Local row reads Local model (Ollama) · <model>, saved, and Enter keeps it even when Ollama no longer lists it', async () => {
+  const { answers, plain } = await savedLocalRun(Array(8).fill(ENTER), 'qwen2.5:3b', ollamaModels(['llama3.2:3b']))
+  expect(plain).toContain('> Local model (Ollama) · qwen2.5:3b  saved')
+  expect(answers.observers[0]).toMatchObject({ input: { provider: 'openai-compatible', model: 'qwen2.5:3b', endpoint: LOCAL_ENDPOINT }, origin: 'saved', check: 'unchanged' })
+})
+
+test('picking Local again on a saved model Ollama no longer has starts on the suggested one', async () => {
+  // agents, summaries, Down to Local, the model question, then the rest.
+  const { answers } = await savedLocalRun([ENTER, ENTER, DOWN, ENTER, ENTER, ...Array(5).fill(ENTER)], 'gone:7b', ollamaModels(['mistral:7b'], ['llama3.2:3b']))
+  expect(answers.observers[0]?.input).toMatchObject({ provider: 'openai-compatible', model: 'llama3.2:3b', endpoint: LOCAL_ENDPOINT })
+})
+
+test('picking OpenRouter free reads the free list only then, offers its ids and another model, and asks for the OpenRouter key', async () => {
+  // folder, summaries, Down to OpenRouter free (Local is disabled: no Ollama here), the model question takes its suggestion, then the rest.
+  const { w, term } = setup([ENTER, ENTER, DOWN, ENTER, ENTER, ...Array(5).fill(ENTER)], { claudeVersion: '2.0.0', secrets: ['sk-or-test'] })
+  const asked = freeLists(w, { ollama: 'down', openrouter: freeIds('meta/llama-x:free', OPENROUTER_FREE_DEFAULT_MODEL, 'openai/gpt-x') })
+  const state = await readSetupState(w.env)
+  const answers = await runWizard(w.env, ask(w), state, flagsOf({ hosts: ['claude-code'], noEncrypt: true }), { ...NO_CHOICE, skipCheck: true })
+  expect(answers.observers[0]?.input).toEqual({ host: 'claude-code', provider: 'openrouter', model: OPENROUTER_FREE_DEFAULT_MODEL, credentialRef: 'openrouter', enabled: true, schedule: 'default' })
+  expect(answers.observers[0]?.credential).toEqual({ ref: 'openrouter', value: 'sk-or-test' })
+  expect(asked.openrouter).toEqual([OPENROUTER_MODELS_URL])
+  const plain = stripVTControlCharacters(term.output())
+  const question = plain.slice(plain.indexOf('OpenRouter free model for Claude Code:'))
+  expect(question).toContain('meta/llama-x:free')
+  expect(question).toContain('another model…')
+  expect(question).not.toContain('openai/gpt-x')
+})
+
+test('the OpenRouter free list shows at most 20 ids', async () => {
+  const ids = Array.from({ length: 25 }, (_, i) => `vendor/m${i}:free`)
+  const { w, term } = setup([ENTER, ENTER, DOWN, ENTER], { claudeVersion: '2.0.0' })
+  freeLists(w, { ollama: 'down', openrouter: freeIds(...ids) })
+  const state = await readSetupState(w.env)
+  await expect(runWizard(w.env, ask(w), state, flagsOf({ hosts: ['claude-code'], noEncrypt: true }), NO_CHOICE)).rejects.toBeInstanceOf(PromptCancelled)
+  const plain = stripVTControlCharacters(term.output())
+  expect(plain).toContain('vendor/m19:free')
+  expect(plain).not.toContain('vendor/m20:free')
+})
+
+test('another model asks for an id, held to the :free rule', async () => {
+  // Down from the suggested id to another model…, then a paid id is refused and a free one taken.
+  const keys = [ENTER, ENTER, DOWN, ENTER, DOWN, ENTER, 'vendor/paid\r', 'vendor/typed:free\r', ...Array(5).fill(ENTER)]
+  const { w, term } = setup(keys, { claudeVersion: '2.0.0', keychainRefs: ['openrouter'] })
+  freeLists(w, { ollama: 'down', openrouter: freeIds('meta/llama-x:free', OPENROUTER_FREE_DEFAULT_MODEL) })
+  const state = await readSetupState(w.env)
+  const answers = await runWizard(w.env, ask(w), state, flagsOf({ hosts: ['claude-code'], noEncrypt: true }), { ...NO_CHOICE, skipCheck: true })
+  expect(answers.observers[0]?.input).toMatchObject({ provider: 'openrouter', model: 'vendor/typed:free', credentialRef: 'openrouter' })
+  expect(term.output()).toContain('a free OpenRouter model id ends in :free')
+})
+
+test('an unreadable free list asks for the id as text, starting on the suggested default', async () => {
+  const { w, term } = setup([ENTER, ENTER, DOWN, ENTER, ENTER, ...Array(5).fill(ENTER)], { claudeVersion: '2.0.0', keychainRefs: ['openrouter'] })
+  freeLists(w, { ollama: 'down', openrouter: 'down' })
+  const state = await readSetupState(w.env)
+  const answers = await runWizard(w.env, ask(w), state, flagsOf({ hosts: ['claude-code'], noEncrypt: true }), { ...NO_CHOICE, skipCheck: true })
+  expect(answers.observers[0]?.input).toMatchObject({ provider: 'openrouter', model: OPENROUTER_FREE_DEFAULT_MODEL })
+  expect(stripVTControlCharacters(term.output())).toContain(`OpenRouter free model for Claude Code: (${OPENROUTER_FREE_DEFAULT_MODEL})`)
 })

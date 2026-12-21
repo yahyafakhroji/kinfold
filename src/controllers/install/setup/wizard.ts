@@ -7,6 +7,7 @@
 import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { checkEndpoint } from '../../../resources/observer/endpoint'
+import { LOCAL_ENDPOINT, type LocalModel, OPENROUTER_FREE_DEFAULT_MODEL, PRESET_LABELS, formatSize, listOllamaModels, listOpenRouterFreeModels, presetOf, suggestedFreeModel, suggestedLocalModel } from '../../../resources/observer/free-models'
 import { defaultModelFor, isEndpointProvider } from '../../../resources/observer/settings'
 import { type EndpointProvider, OBSERVER_PROVIDERS, type ObserverMode, type ObserverProvider, UNPROVEN_CLI_PROVIDERS, isCliLoginProvider, observerMode } from '../../../resources/observer/types'
 import { readDisplayFile } from '../../../resources/context/display-file'
@@ -41,7 +42,11 @@ import {
   describeInput,
   endpointQuestion,
   GOOSE_MODEL_HINT,
+  MAX_LISTED_MODELS,
+  OLLAMA_NOT_FOUND,
+  OLLAMA_NO_CHAT_MODELS,
   flagInput,
+  freeModelProblem,
   listModelsFor,
   modelProblem,
   newCredentialSession,
@@ -286,7 +291,7 @@ async function pickAgents(env: InstallEnv, ask: Prompts | null, state: SetupStat
 
 // ---- observers --------------------------------------------------------------
 
-type ProviderPick = 'current' | 'off' | ObserverProvider | 'unproven'
+type ProviderPick = 'current' | 'off' | ObserverProvider | 'unproven' | 'heading' | 'preset:local-ollama' | 'preset:openrouter-free'
 
 /** What an API provider asks for, shown beside it; a CLI provider's row says only whether its CLI is here. */
 const PROVIDER_HINTS: Readonly<Partial<Record<ObserverProvider, string>>> = {
@@ -297,6 +302,30 @@ const PROVIDER_HINTS: Readonly<Partial<Record<ObserverProvider, string>>> = {
   'openai-compatible': 'any OpenAI-style server: Ollama, LM Studio, Groq, DeepSeek…',
 }
 
+const LOCAL_HINT = 'free, on this machine, nothing leaves it'
+const FREE_HINT = 'free, needs the OpenRouter key · text goes to OpenRouter, free models may log it'
+/** The last row of the free model list; no OpenRouter free id can be this, since each ends in :free. */
+const ANOTHER_MODEL = 'another model'
+const ANOTHER_MODEL_LABEL = 'another model…'
+
+type OllamaListing = Awaited<ReturnType<typeof listOllamaModels>>
+type FreeListing = Awaited<ReturnType<typeof listOpenRouterFreeModels>>
+
+/** The two free lists, each read once per wizard run and only when a question needs it. */
+interface FreeLists {
+  ollama(): Promise<OllamaListing>
+  openRouter(): Promise<FreeListing>
+}
+
+/** What the observer question for one agent works from. */
+interface CandidateContext {
+  missing: MissingClis
+  ollama: OllamaListing
+  lists: FreeLists
+  saved: ChoiceOptions['saved']
+  embeddingUrl: ChoiceOptions['embeddingUrl']
+  mode: ObserverMode | undefined
+}
 
 async function askModel(env: InstallEnv, ask: Prompts, host: InstallHost, provider: ObserverProvider, current: Candidate): Promise<string> {
   // goose has no model list: its question says the format instead.
@@ -306,6 +335,28 @@ async function askModel(env: InstallEnv, ask: Prompts, host: InstallHost, provid
   const check = (value: string): string | null => (value.trim() === '' ? 'a model name is needed' : modelProblem(provider, value.trim()))
   const model = await ask.text(`Model for ${provider} on ${host}${format}:`, initial, check)
   return model.trim()
+}
+
+/** One of Ollama's chat models; the select starts on the current one if Ollama still has it, else on the suggested one. */
+async function askLocalModel(ask: Prompts, name: string, models: readonly LocalModel[], current: Candidate): Promise<string> {
+  const shown = models.slice(0, MAX_LISTED_MODELS)
+  const saved = presetOf(current.input) === 'local-ollama' ? current.input.model : undefined
+  const choices = shown.map((model): Choice<string> => (model.sizeBytes === null ? { value: model.name, label: model.name } : { value: model.name, label: model.name, hint: formatSize(model.sizeBytes) }))
+  return ask.select(`Local model for ${name}:`, choices, suggestedLocalModel(shown, saved) ?? '')
+}
+
+/** An OpenRouter free id: picked from the current list where it can be read, else typed and held to the :free rule. */
+async function askFreeModel(ask: Prompts, name: string, listing: FreeListing, current: Candidate): Promise<string> {
+  const question = `OpenRouter free model for ${name}:`
+  if (listing.ok && listing.models.length > 0) {
+    const shown = listing.models.slice(0, MAX_LISTED_MODELS)
+    const saved = presetOf(current.input) === 'openrouter-free' ? current.input.model : undefined
+    const initial = saved !== undefined && shown.includes(saved) ? saved : suggestedFreeModel(shown)
+    const choices: Choice<string>[] = [...shown.map((id) => ({ value: id, label: id })), { value: ANOTHER_MODEL, label: ANOTHER_MODEL_LABEL }]
+    const picked = await ask.select(question, choices, initial)
+    if (picked !== ANOTHER_MODEL) return picked
+  }
+  return (await ask.text(question, OPENROUTER_FREE_DEFAULT_MODEL, freeModelProblem)).trim()
 }
 
 async function askEndpoint(ask: Prompts, host: InstallHost, provider: EndpointProvider, current: Candidate, saved: ChoiceOptions['saved'], embeddingUrl: ChoiceOptions['embeddingUrl']): Promise<string> {
@@ -322,13 +373,26 @@ async function askEndpoint(ask: Prompts, host: InstallHost, provider: EndpointPr
   return checked.value
 }
 
+/** The Local row: open with a count of Ollama's chat models, or closed with what to do when there are none to run. */
+function localChoice(ollama: OllamaListing): Choice<ProviderPick> {
+  const row = { value: 'preset:local-ollama' as const, label: PRESET_LABELS['local-ollama'] }
+  if (!ollama.ok) return { ...row, disabled: OLLAMA_NOT_FOUND }
+  const count = ollama.models.length
+  if (count === 0) return { ...row, disabled: OLLAMA_NO_CHAT_MODELS }
+  return { ...row, hint: `${LOCAL_HINT} · ${count} ${count === 1 ? 'model' : 'models'} installed` }
+}
+
+const heading = (label: string): Choice<ProviderPick> => ({ value: 'heading', label, heading: true })
+
 /**
- * The first row is what the agent has now, then one row per provider. A
- * provider whose CLI is not on this machine is shown but cannot be picked. A
- * first row that names one stays open, since a saved choice is the person's
- * to keep, but says so, and the cursor starts on a row that will work.
+ * The first row is what the agent has now, then the Free group (a local
+ * Ollama model, an OpenRouter free model), then one row per provider under
+ * Your plans and keys. A provider whose CLI is not on this machine is shown
+ * but cannot be picked. A first row that names one stays open, since a saved
+ * choice is the person's to keep, but says so, and the cursor starts on a
+ * provider row that will work.
  */
-function observerChoices(current: Candidate, missing: MissingClis, offerOff: boolean): { choices: Choice<ProviderPick>[]; initial: ProviderPick } {
+function observerChoices(current: Candidate, missing: MissingClis, offerOff: boolean, ollama: OllamaListing): { choices: Choice<ProviderPick>[]; initial: ProviderPick } {
   const stale = missing.get(current.input.provider)
   const providers = OBSERVER_PROVIDERS.map((provider): Choice<ProviderPick> => {
     const reason = missing.get(provider)
@@ -344,21 +408,36 @@ function observerChoices(current: Candidate, missing: MissingClis, offerOff: boo
     hint: current.origin === 'saved' ? 'saved' : 'built-in default',
     ...(stale === undefined ? {} : { warn: pickAnother(stale) }),
   }
+  const free: Choice<ProviderPick>[] = [
+    heading('Free'),
+    localChoice(ollama),
+    { value: 'preset:openrouter-free', label: PRESET_LABELS['openrouter-free'], hint: FREE_HINT },
+    heading('Your plans and keys'),
+  ]
   const pickable = providers.find((choice) => choice.disabled === undefined)
   // Last, and only when the agent is not off already: then the first row is that choice.
   const off: Choice<ProviderPick>[] = offerOff && current.input.enabled ? [{ value: 'off', label: OFF_LABEL }] : []
-  return { choices: [first, ...providers, ...unproven, ...off], initial: stale === undefined || pickable === undefined ? 'current' : pickable.value }
+  return { choices: [first, ...free, ...providers, ...unproven, ...off], initial: stale === undefined || pickable === undefined ? 'current' : pickable.value }
 }
 
 /** With a mode chosen, off is answered there and the provider question does not offer it again. */
-async function askCandidate(env: InstallEnv, ask: Prompts, host: InstallHost, current: Candidate, missing: MissingClis, saved: ChoiceOptions['saved'], embeddingUrl: ChoiceOptions['embeddingUrl'], mode: ObserverMode | undefined): Promise<Candidate> {
-  const { choices, initial } = observerChoices(current, missing, mode === undefined)
+async function askCandidate(env: InstallEnv, ask: Prompts, profile: AgentProfile, current: Candidate, context: CandidateContext): Promise<Candidate> {
+  const host = profile.id as InstallHost
+  const { choices, initial } = observerChoices(current, context.missing, context.mode === undefined, context.ollama)
   const picked = await ask.select(`Observer for ${host}:`, choices, initial)
   if (picked === 'current') return current
   if (picked === 'off') return { input: offInput(current.input), origin: 'prompt' }
-  if (picked === 'unproven') throw new ChoiceError('an unproven provider cannot be picked')
+  if (picked === 'unproven' || picked === 'heading') throw new ChoiceError('that row cannot be picked')
+  if (picked === 'preset:local-ollama') {
+    // The row is open only when Ollama listed a chat model.
+    const models = context.ollama.ok ? context.ollama.models : []
+    return { input: settingsInputFor(host, 'openai-compatible', await askLocalModel(ask, profile.name, models, current), LOCAL_ENDPOINT), origin: 'prompt' }
+  }
+  if (picked === 'preset:openrouter-free') {
+    return { input: settingsInputFor(host, 'openrouter', await askFreeModel(ask, profile.name, await context.lists.openRouter(), current)), origin: 'prompt' }
+  }
   const model = await askModel(env, ask, host, picked, current)
-  const endpoint = isEndpointProvider(picked) ? await askEndpoint(ask, host, picked, current, saved, embeddingUrl) : undefined
+  const endpoint = isEndpointProvider(picked) ? await askEndpoint(ask, host, picked, current, context.saved, context.embeddingUrl) : undefined
   return { input: settingsInputFor(host, picked, model, endpoint), origin: 'prompt' }
 }
 
@@ -367,7 +446,7 @@ async function askCandidate(env: InstallEnv, ask: Prompts, host: InstallHost, cu
  * --observer flag that answers the provider answers this too (its agent keeps
  * its saved mode), and an --observer-mode flag answers only this one.
  */
-async function observerFor(env: InstallEnv, ask: Prompts, profile: AgentProfile, flags: SetupFlags, choice: ChoiceOptions, saved: ChoiceOptions['saved'], clis: () => Promise<MissingClis>, session: CredentialSession): Promise<ObserverChoice> {
+async function observerFor(env: InstallEnv, ask: Prompts, profile: AgentProfile, flags: SetupFlags, choice: ChoiceOptions, saved: ChoiceOptions['saved'], clis: () => Promise<MissingClis>, lists: FreeLists, session: CredentialSession): Promise<ObserverChoice> {
   const host = profile.id as InstallHost
   const row = saved?.get(host)
   const current: Candidate = row === undefined ? { input: defaultInput(host), origin: 'default' } : { input: row, origin: 'saved' }
@@ -380,7 +459,9 @@ async function observerFor(env: InstallEnv, ask: Prompts, profile: AgentProfile,
   const pick = async (attempt: number): Promise<Candidate> => {
     if (attempt === 0 && flag !== undefined) return moded({ input: flagInput(host, flag, row), origin: 'flag' })
     if (mode === 'off') return { input: offInput(current.input), origin: 'prompt' }
-    return moded(await askCandidate(env, ask, host, shown, await clis(), saved, choice.embeddingUrl, mode))
+    // Both looked for together, at the first question: Ollama's wait overlaps the CLI probes.
+    const [missing, ollama] = await Promise.all([clis(), lists.ollama()])
+    return moded(await askCandidate(env, ask, profile, shown, { missing, ollama, lists, saved, embeddingUrl: choice.embeddingUrl, mode }))
   }
   const note = choice.observerNote?.(host) ?? null
   if (note !== null && flag === undefined && mode !== 'off') ask.say(note)
@@ -401,6 +482,13 @@ async function observersStep(env: InstallEnv, ask: Prompts | null, state: SetupS
   // Worked out at the first question and kept: a run that asks nothing (--yes, a flag for every agent) looks for no CLI.
   let found: Promise<MissingClis> | null = null
   const clis = (): Promise<MissingClis> => (found ??= missingClis(env, agents.detections, profiles))
+  // The same for the free lists: Ollama when the first question is drawn, OpenRouter only once its free model is picked.
+  let ollama: Promise<OllamaListing> | null = null
+  let openRouter: Promise<FreeListing> | null = null
+  const lists: FreeLists = {
+    ollama: () => (ollama ??= listOllamaModels(env.fetch, LOCAL_ENDPOINT)),
+    openRouter: () => (openRouter ??= listOpenRouterFreeModels(env.fetch)),
+  }
   const observerNote = (host: InstallHost): string | null => selfObserverNote(profiles[host])
   const embeddingUrl = async (): Promise<string | null> => {
     const settings = await savedEmbeddings()
@@ -414,7 +502,7 @@ async function observersStep(env: InstallEnv, ask: Prompts | null, state: SetupS
   // One session for every agent, as the plain prompt has: a key or token entered once is not asked for again.
   const session = newCredentialSession()
   const choices: ObserverChoice[] = []
-  for (const host of hosts) choices.push(await observerFor(env, ask, profiles[host], flags, options, saved, clis, session))
+  for (const host of hosts) choices.push(await observerFor(env, ask, profiles[host], flags, options, saved, clis, lists, session))
   if (options.observerTokenStdin === true && !choices.some((choice) => choice.input.enabled && choice.input.provider === 'claude-cli')) {
     throw new ChoiceError('--observer-token-stdin is for the claude-cli observer, and no agent here uses it')
   }

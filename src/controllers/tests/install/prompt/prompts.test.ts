@@ -134,3 +134,33 @@ test('a warning sits on its row whether or not the row is focused', async () => 
   expect(await createPrompts(term).select('Pick:', rows, 'b')).toBe('b')
   expect(term.output()).toContain('gone; pick another')
 })
+
+const grouped: Choice<string>[] = [
+  { value: 'current', label: 'claude-cli/haiku', hint: 'saved' },
+  { value: 'free', label: 'Free', heading: true },
+  { value: 'local', label: 'Local model (Ollama)', hint: 'free' },
+  { value: 'keys', label: 'Your plans and keys', heading: true },
+  { value: 'openrouter', label: 'openrouter' },
+]
+
+test('a heading row is skipped by the arrows both ways, and is never the starting row', async () => {
+  expect(await createPrompts(fakeTerminal(['\u001b[B', '\r'])).select('Pick:', grouped, 'current')).toBe('local')
+  expect(await createPrompts(fakeTerminal(['\u001b[B', '\r'])).select('Pick:', grouped, 'local')).toBe('openrouter')
+  expect(await createPrompts(fakeTerminal(['\u001b[A', '\r'])).select('Pick:', grouped, 'openrouter')).toBe('local')
+  // An initial value that names a heading starts on the first row that can be taken.
+  expect(await createPrompts(fakeTerminal(['\r'])).select('Pick:', grouped, 'free')).toBe('current')
+})
+
+test('a heading row is drawn dim, with no cursor, mark, hint or reason', async () => {
+  const term = fakeTerminal(['\r'])
+  await createPrompts(term).select('Pick:', grouped, 'current')
+  const lines = term.output().split(/\r?\n/)
+  expect(lines.some((line) => line.endsWith('\u001b[2mFree\u001b[0m') && !line.includes('>'))).toBe(true)
+  expect(term.output()).not.toContain('Free (')
+  expect(term.output()).not.toContain('Your plans and keys (')
+})
+
+test('multiSelect never ticks or returns a heading row', async () => {
+  const term = fakeTerminal(['\u001b[B', ' ', '\r'])
+  expect(await createPrompts(term).multiSelect('Pick:', grouped, ['free'])).toEqual(['local'])
+})
