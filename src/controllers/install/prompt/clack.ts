@@ -33,8 +33,8 @@ function answerOf<T>(value: T): Exclude<T, symbol> {
  * the reason it is unticked. A `warn` is always in the label.
  */
 function optionOf<T extends string>(choice: Choice<T>, pinned: boolean): { value: T; label: string; hint?: string; disabled?: boolean } {
-  // A heading is a disabled option with nothing beside it: clack's arrows skip it and it is never returned.
-  if (choice.heading === true) return { value: choice.value, label: clean(choice.label), disabled: true }
+  // A heading is a disabled option with nothing beside it: clack's arrows skip it and it is never returned. Drawn as a bold rule so it does not read as an option that cannot be picked.
+  if (choice.heading === true) return { value: choice.value, label: styleText('bold', `${clack.S_BAR_H.repeat(2)} ${clean(choice.label)} ${clack.S_BAR_H.repeat(2)}`), disabled: true }
   // A caution is part of the label, so it stays on the row when the cursor starts somewhere else.
   const label = choice.warn === undefined ? clean(choice.label) : `${clean(choice.label)} ${styleText('yellow', `(${clean(choice.warn)})`)}`
   if (choice.disabled !== undefined) return { value: choice.value, label, hint: clean(choice.disabled), disabled: true }
