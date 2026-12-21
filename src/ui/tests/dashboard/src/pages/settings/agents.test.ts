@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { cardLine, formForService, localModelFill, MODE_HELP, modeOf, modelListNote, modelListQuery, namesFrom, serviceOf, settingsBodyFor } from '../../../../../dashboard/src/pages/settings/agents'
+import { cardLine, carryOnSwitch, formForService, localModelFill, MODE_HELP, modeOf, modelListNote, modelListQuery, namesFrom, serviceOf, settingsBodyFor } from '../../../../../dashboard/src/pages/settings/agents'
 
 const form = { provider: 'claude-cli', model: ' haiku ', credentialRef: '', endpoint: '', enabled: true }
 
@@ -100,4 +100,28 @@ test('Local fills the first model only over an empty or carried-over one', () =>
   expect(localModelFill('llama3.2', null, listed)).toBeNull()
   expect(localModelFill('haiku', 'haiku', ['haiku'])).toBeNull()
   expect(localModelFill('', null, [])).toBeNull()
+})
+
+test('choosing plain OpenRouter over a :free model clears the model so the select does not snap back', () => {
+  const free = { provider: 'openrouter', model: 'g/x:free', credentialRef: '', endpoint: '' }
+  const next = formForService(free, 'openrouter')
+  expect(next.model).toBe('')
+  expect(serviceOf(next)).toBe('openrouter')
+  expect(formForService({ ...free, model: 'anthropic/claude-haiku' }, 'openrouter').model).toBe('anthropic/claude-haiku')
+})
+
+test('a model typed for Local is not carried over after a trip away and back', () => {
+  const away = carryOnSwitch({ from: 'preset:local-ollama', to: 'claude-cli', model: 'mine', keptFromLocal: null })
+  expect(away.carried).toBeNull()
+  const back = carryOnSwitch({ from: 'claude-cli', to: 'preset:local-ollama', model: 'mine', keptFromLocal: away.keptFromLocal })
+  expect(back.carried).toBeNull()
+  expect(localModelFill('mine', back.carried, ['qwen2.5:3b'])).toBeNull()
+})
+
+test('a model from another service is carried into Local', () => {
+  const into = carryOnSwitch({ from: 'claude-cli', to: 'preset:local-ollama', model: 'haiku', keptFromLocal: null })
+  expect(into.carried).toBe('haiku')
+  expect(localModelFill('haiku', into.carried, ['qwen2.5:3b'])).toBe('qwen2.5:3b')
+  const edited = carryOnSwitch({ from: 'claude-cli', to: 'preset:local-ollama', model: 'sonnet', keptFromLocal: 'mine' })
+  expect(edited.carried).toBe('sonnet')
 })
