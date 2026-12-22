@@ -111,6 +111,24 @@ test('the view lists an agent whose fallback is writing its summaries, once', ()
   }
 })
 
+test('the view lists no fallback in use for a CLI the safety gate has stopped', () => {
+  const temp = openTempStore('kinfold-view-blocked-')
+  try {
+    upsertObserverSettings(temp.store.db, { host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, fallback: { provider: 'codex-cli', model: 'gpt-5-mini', credentialRef: null } }, T0)
+    const session = seedSession(temp.store, 'claude-code', 's1')
+    const id = startRun(temp.store.db, { sessionId: session, host: 'claude-code', provider: 'claude-cli', model: 'haiku', eventCount: 1, startedAt: T0 + 1_000 })
+    finishRun(temp.store.db, id, 'failed', 'rate_limited: claude exited 1', T0 + 2_000)
+    const view = (probe: Parameters<typeof observerSettingsView>[1] = []) => observerSettingsView(temp.store.db, probe, T0 + 20_000)
+    expect(view().fallbacks).toHaveLength(1)
+    expect(view([{ provider: 'codex-cli', errorClass: 'cli_missing' }]).fallbacks).toEqual([])
+    recordSafety(temp.store.db, { provider: 'codex-cli', cliVersion: '1.0', binaryPath: '/bin/codex' }, 'failed', 'safety_check_failed', T0 + 3_000)
+    expect(view().fallbacks).toEqual([])
+    expect(view().backoff.map((entry) => entry.provider)).toEqual(['claude-cli'])
+  } finally {
+    temp.cleanup()
+  }
+})
+
 test('PUT upserts one row per host, which the observer then resolves', async () => {
   const first = await put({ host: 'opencode', provider: 'openrouter', model: 'openrouter/auto', credentialRef: 'openrouter' })
   expect(first.status).toBe(200)

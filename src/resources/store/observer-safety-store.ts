@@ -52,6 +52,11 @@ export function clearFailedSafety(db: Database, provider: CliLoginProvider): num
   return db.query("DELETE FROM observer_safety WHERE provider = $provider AND status = 'failed'").run({ provider }).changes
 }
 
+/** The provider's newest row, whichever version or binary it is for; a failed one wins a tie. */
+export function latestSafety(db: Database, provider: CliLoginProvider): SafetyRow | null {
+  return db.query<SafetyRow, { provider: string }>(`SELECT ${COLUMNS} FROM observer_safety WHERE provider = $provider ORDER BY checked_at DESC, status LIMIT 1`).get({ provider })
+}
+
 export function listSafety(db: Database): SafetyRow[] {
   return db.query<SafetyRow, []>(`SELECT ${COLUMNS} FROM observer_safety ORDER BY provider, cli_version, binary_path`).all()
 }

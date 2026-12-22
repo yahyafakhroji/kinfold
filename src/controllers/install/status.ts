@@ -164,7 +164,8 @@ function waitingLines(view: ObserverSettingsView): string[] {
 async function observerLines(env: InstallEnv): Promise<{ lines: string[]; needs: HostRef[] }> {
   const read = await getObserverSettings(env)
   if (!read.ok) return { lines: [`observer settings: unknown (${read.reason})`], needs: [] }
-  const usesClaude = read.view.effective.some((entry) => 'settings' in entry && entry.settings.enabled && entry.settings.provider === 'claude-cli')
+  const usesClaude = read.view.effective.some((entry) => 'settings' in entry && entry.settings.enabled
+    && [entry.settings, fallbackSettings(entry.settings)].some((settings) => settings?.provider === 'claude-cli'))
   const auth = usesClaude ? claudeAuthLine(read.view.claudeAuth) : null
   return { lines: ['observer settings:', ...read.view.effective.map(effectiveLine), ...waitingLines(read.view), ...(auth === null ? [] : [auth])], needs: read.view.effective.flatMap(hostRefs) }
 }

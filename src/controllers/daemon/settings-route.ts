@@ -204,7 +204,7 @@ export function observerSettingsView(db: Database, probe: readonly ProbeFailure[
     provider: entry.provider, errorClass: entry.errorClass, failures: entry.failures, since: entry.since, retryAt: entry.retryAt, line: backoffLine(entry, now, { claudeToken: claudeAuth === 'token' }),
   }))
   const effective = hosts.map((host) => effectiveFor(db, host))
-  const fallbacks = effective.flatMap((entry) => ('settings' in entry ? fallbackInUse(db, entry.host, entry.settings, now) ?? [] : []))
+  const fallbacks = effective.flatMap((entry) => ('settings' in entry ? fallbackInUse(db, entry.host, entry.settings, now, probe) ?? [] : []))
   return { rows, safety, probe: probe.map(({ provider, errorClass }) => ({ provider, errorClass })), backoff, fallbacks, effective, claudeAuth }
 }
 

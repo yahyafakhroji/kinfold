@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { fallbackInUse } from '../../observer/fallback'
 import type { ObserverFallback, ObserverSettings } from '../../observer/types'
+import { recordSafety } from '../../store/observer-safety-store'
 import { finishRun, startRun } from '../../store/observer-store'
 import { type TempStore, T0, openTempStore, seedSession } from './test-support'
 
@@ -57,4 +58,24 @@ test('a fallback that is waiting too is not said to be writing summaries', () =>
   failed('openai-compatible')
   expect(inUse()).toBeNull()
   expect(inUse(SETTINGS, AT + 3_600_000)).toBeNull()
+})
+
+const CODEX: ObserverSettings = { ...SETTINGS, fallback: { provider: 'codex-cli', model: 'gpt-5-mini', credentialRef: null } }
+const key = (cliVersion: string) => ({ provider: 'codex-cli' as const, cliVersion, binaryPath: '/bin/codex' })
+
+test('a fallback CLI whose latest safety check failed is not said to be writing summaries', () => {
+  failed('claude-cli')
+  recordSafety(temp.store.db, key('1.0'), 'passed', null, T0)
+  expect(inUse(CODEX)?.fallback).toBe('codex-cli/gpt-5-mini')
+  recordSafety(temp.store.db, key('1.1'), 'failed', 'safety_check_failed', T0 + 1_000)
+  expect(inUse(CODEX)).toBeNull()
+  recordSafety(temp.store.db, key('1.2'), 'passed', null, T0 + 2_000)
+  expect(inUse(CODEX)?.fallback).toBe('codex-cli/gpt-5-mini')
+})
+
+test('a fallback CLI whose probe failed is not said to be writing summaries', () => {
+  failed('claude-cli')
+  const probe = (provider: 'codex-cli' | 'goose-cli') => fallbackInUse(temp.store.db, 'claude-code', CODEX, AT, [{ provider, errorClass: 'cli_missing' }])
+  expect(probe('codex-cli')).toBeNull()
+  expect(probe('goose-cli')?.fallback).toBe('codex-cli/gpt-5-mini')
 })

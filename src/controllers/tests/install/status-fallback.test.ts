@@ -1,6 +1,13 @@
 import { afterEach, expect, test } from 'bun:test'
+import { recordSafety } from '../../../resources/store/observer-safety-store'
+import { upsertObserverSettings } from '../../../resources/store/observer-settings-store'
+import { finishRun, startRun } from '../../../resources/store/observer-store'
+import { T0, openTempStore, seedSession } from '../../../resources/tests/observer/test-support'
+import { observerSettingsView } from '../../daemon/settings-route'
 import { EXIT_OK, install } from '../../install/install'
 import { status, statusMark } from '../../install/status'
+import { runFramed } from '../../install/prompt/frame'
+import { fakeTerminal } from './prompt/fake-terminal'
 import { type FakeWorld, YES, createWorld } from './test-support'
 
 let world: FakeWorld | null = null
@@ -96,4 +103,42 @@ test('a fallback in use and a fallback that cannot be used are marked as warning
   expect(statusMark(`  observer fallback in use (claude-code): ${IN_USE}`)).toBe('warn')
   expect(statusMark('  codex: claude-cli/haiku; fallback cannot be used (x); source host')).toBe('warn')
   expect(statusMark(`  codex: claude-cli/haiku; falls back to ${LABEL}; source host`)).toBe('none')
+})
+
+test('a fallback the safety gate has stopped leaves the ordinary backoff line', async () => {
+  const temp = openTempStore('kinfold-status-blocked-')
+  try {
+    upsertObserverSettings(temp.store.db, { host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, fallback: { provider: 'codex-cli', model: 'gpt-5-mini', credentialRef: null } }, T0)
+    const session = seedSession(temp.store, 'claude-code', 's1')
+    const id = startRun(temp.store.db, { sessionId: session, host: 'claude-code', provider: 'claude-cli', model: 'haiku', eventCount: 1, startedAt: T0 + 1_000 })
+    finishRun(temp.store.db, id, 'failed', 'rate_limited: claude exited 1', T0 + 2_000)
+    recordSafety(temp.store.db, { provider: 'codex-cli', cliVersion: '1.0', binaryPath: '/bin/codex' }, 'failed', 'safety_check_failed', T0)
+    const view = observerSettingsView(temp.store.db, [], T0 + 20_000)
+    expect(view.backoff).toHaveLength(1)
+    const w = await statusWith({ ...view })
+    expect(w.out.filter((line) => line.startsWith('  observer '))).toEqual([`  observer backing off: ${view.backoff[0]?.line}`])
+  } finally {
+    temp.cleanup()
+  }
+})
+
+test('the claude-cli auth line covers an agent that only falls back to claude-cli', async () => {
+  const main = { provider: 'codex-cli', model: 'gpt-5-mini' }
+  const fallback = { provider: 'claude-cli', model: 'haiku', credentialRef: null }
+  const authLines = async (change: Record<string, unknown>): Promise<string[]> => {
+    const w = await statusWith({ effective: [agent('codex', { ...main, ...change })], claudeAuth: 'token' })
+    await world?.cleanup()
+    return w.out.filter((line) => line.startsWith('claude-cli auth:'))
+  }
+  expect(await authLines({ fallback })).toEqual(['claude-cli auth: a long-lived token from `claude setup-token`, kept in the key store'])
+  expect(await authLines({ fallback, enabled: false })).toEqual([])
+  expect(await authLines({})).toEqual([])
+})
+
+test('the framed view flags a missing key for the fallback of an agent that is here', async () => {
+  const w = await statusWith({ effective: [agent('claude-code', { fallback: { provider: 'openai-api', model: 'm', credentialRef: null } })] })
+  const term = fakeTerminal([])
+  w.env = { ...w.env, terminal: term }
+  expect(await runFramed(w.env, 'status', (env) => status(env))).toBe(EXIT_OK)
+  expect(term.output().replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '')).toContain('! keychain openai: missing')
 })
