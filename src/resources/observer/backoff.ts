@@ -3,7 +3,7 @@
 // made about 1,300 failed runs a day on one machine. The state is read from
 // observer_runs, so it survives a restart and needs no schema change: the
 // failed runs of one error class since the provider's last success, its last
-// settings change or its last clear (a passed observer test, a new
+// settings change (as a main model or a fallback) or its last clear (a passed observer test, a new
 // credential) set the wait, doubling from a minute up to an hour. A login
 // that expired or is missing waits the full hour at once, since nothing but
 // the user can fix it. Clears live in data_settings, one key per provider, so
@@ -81,7 +81,7 @@ export function providerBackoff(db: Database, provider: string): ProviderBackoff
   ).get({ provider, restart: RESTART_CLASS })
   if (latest === null || latest.status !== 'failed' || latest.errorClass === null || !backsOff(latest.errorClass)) return null
   const settingsAt = Math.max(
-    db.query<{ at: number }, { provider: string }>('SELECT coalesce(max(updated_at), 0) AS at FROM observer_settings WHERE provider = $provider').get({ provider })?.at ?? 0,
+    db.query<{ at: number }, { provider: string }>('SELECT coalesce(max(updated_at), 0) AS at FROM observer_settings WHERE provider = $provider OR fallback_provider = $provider').get({ provider })?.at ?? 0,
     db.query<{ at: number | null }, { key: string }>('SELECT value AS at FROM data_settings WHERE key = $key').get({ key: clearKey(provider) })?.at ?? 0,
   )
   if (latest.at <= settingsAt) return null

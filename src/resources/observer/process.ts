@@ -1,14 +1,16 @@
 // One observer batch for one session: claim its retryable events, call the
 // runner its host's settings name, validate the reply, store the result. Any
 // failure (bad settings, missing credential, missing CLI, non-zero exit, bad
-// JSON) is recorded on the run; nothing switches to another provider (no
-// silent fallback). A failure of the provider as a whole sends the events back
-// to pending and backs the provider off; a failure of this batch alone makes
-// its events failed-and-retryable.
+// JSON) is recorded on the run. The only switch to another provider is to the
+// fallback the person named, only while the main one waits on a usage limit,
+// and the run row and log line say so. A failure of the provider as a whole
+// sends the events back to pending and backs the provider off; a failure of
+// this batch alone makes its events failed-and-retryable.
 // Logs carry ids, counts, durations, provider/model and error class only.
 
 import type { Database } from '../sqlite/types'
 import {
+  MAX_FALLBACK_ATTEMPTS,
   type ObserverSession,
   finishRun,
   getObserverSession,
@@ -29,9 +31,9 @@ import { DEFAULT_PROMPT_LIMITS, type PromptLimits, buildObserverPrompt } from '.
 import type { RunnerFactory } from './runners'
 import { providerBackoff, returnsToPending } from './backoff'
 import type { SafetyGate } from './safety-gate'
-import { resolveObserverSettings, settingsFingerprint } from './settings'
+import { fallbackSettings, resolveObserverSettings, settingsFingerprint } from './settings'
 import { toSourceEvent } from './sources'
-import { ObserverError, type ObserverEvent, type ObserverSettings, type RunnerUsage, toObserverError } from './types'
+import { ObserverError, type ObserverErrorClass, type ObserverEvent, type ObserverSettings, type RunnerUsage, toObserverError } from './types'
 import { type WriteCounts, writeBatchResult } from './write'
 
 export const MAX_BATCH_EVENTS = 50
@@ -67,7 +69,8 @@ function chooseSettings(db: Database, host: string): SettingsChoice {
   }
 }
 
-function claim(db: Database, session: ObserverSession, batch: readonly ObserverEvent[], choice: SettingsChoice, now: number): number {
+function claim(db: Database, route: Route, batch: readonly ObserverEvent[], now: number): number {
+  const { session, choice, fallbackFor } = route
   return db.transaction(() => {
     markProcessing(db, batch.map((event) => event.eventId))
     return startRun(db, {
@@ -77,6 +80,7 @@ function claim(db: Database, session: ObserverSession, batch: readonly ObserverE
       model: choice.ok ? choice.settings.model : 'unresolved',
       eventCount: batch.length,
       startedAt: now,
+      fallbackFor,
     })
   })()
 }
@@ -96,9 +100,10 @@ async function observe(deps: ProcessDeps, choice: SettingsChoice, prompt: Return
   return { text: result.text, model: result.model, usage: result.usage }
 }
 
-function describe(session: ObserverSession, choice: SettingsChoice, outcome: BatchOutcome, ms: number, retryAt: number | null): string {
+function describe({ session, choice, fallbackFor }: Route, outcome: BatchOutcome, ms: number, retryAt: number | null): string {
   const who = choice.ok ? `provider=${choice.settings.provider} model=${choice.settings.model}` : 'provider=unresolved'
-  const head = `observer session=${session.id} host=${session.host} ${who}`
+  const standIn = fallbackFor === null ? '' : ` fallback=1 main=${fallbackFor} main_error=${FALLBACK_CLASS}`
+  const head = `observer session=${session.id} host=${session.host} ${who}${standIn}`
   if (outcome.status === 'succeeded') {
     return `${head} run=${outcome.runId} events=${outcome.events} status=succeeded observations=${outcome.observations} echoes=${outcome.echoes} inserted=${outcome.inserted} downgraded=${outcome.downgraded} summary=${outcome.summary} links=${outcome.links} contradicted=${outcome.contradicted} relations_dropped=${outcome.droppedRelations} ms=${ms}`
   }
@@ -109,9 +114,19 @@ function describe(session: ObserverSession, choice: SettingsChoice, outcome: Bat
   return `${head} status=${outcome.status}`
 }
 
+/** The one failure of a main model that sends a batch to its fallback. */
+const FALLBACK_CLASS: ObserverErrorClass = 'rate_limited'
+
 interface PendingBatch {
   session: ObserverSession
   candidates: ObserverEvent[]
+}
+
+/** The events a batch may take and the settings of the model that gets them. */
+interface Route extends PendingBatch {
+  choice: SettingsChoice
+  /** The main provider the fallback stands in for; null when the main model runs. */
+  fallbackFor: string | null
 }
 
 /** The session and its retryable events, or the outcome when there is nothing to observe. */
@@ -145,43 +160,62 @@ function probesOf(db: Database): Set<string> {
 }
 
 /** The backoff outcome while this provider's wait lasts or another batch is trying it, else null. */
-function backoffOf(db: Database, choice: SettingsChoice, now: number): BatchOutcome | null {
+function backoffOf(db: Database, choice: SettingsChoice, now: number): Extract<BatchOutcome, { status: 'backoff' }> | null {
   const entry = providerBackoff(db, providerOf(choice))
   if (entry === null) return null
   if (entry.retryAt <= now && !probesOf(db).has(entry.provider)) return null
   return { status: 'backoff', provider: entry.provider, errorClass: entry.errorClass, failures: entry.failures, retryAt: entry.retryAt }
 }
 
-/** Gate passes per batch before giving up to the next tick, if settings keep changing during the checks. */
+/**
+ * Where the session's next batch goes right now: the main model, its fallback
+ * while the main one waits on a usage limit, or the outcome when nothing runs.
+ * Synchronous, so a claim made without an await in between acts on what it read.
+ */
+function routeBatch(db: Database, sessionId: number, now: number): Route | BatchOutcome {
+  const pending = pendingBatch(db, sessionId, now)
+  if ('status' in pending) return pending
+  const main = chooseSettings(db, pending.session.host)
+  if (main.ok && !main.settings.enabled) {
+    // Off means capture only. What waited is closed here, so switching the observer back on never starts with a batch of old turns.
+    markSkipped(db, sessionId)
+    return { status: 'disabled' }
+  }
+  const mainWait = backoffOf(db, main, now)
+  if (mainWait === null) return { ...pending, choice: main, fallbackFor: null }
+  const fallback = main.ok ? fallbackSettings(main.settings) : null
+  if (fallback === null || mainWait.errorClass !== FALLBACK_CLASS) return mainWait
+  const choice: SettingsChoice = { ok: true, settings: fallback }
+  const fallbackWait = backoffOf(db, choice, now)
+  if (fallbackWait !== null) return fallbackWait
+  const candidates = retryableEvents(db, sessionId, now, MAX_BATCH_EVENTS, MAX_FALLBACK_ATTEMPTS)
+  // Nothing left that a summary could cite: the rest waits for the main model.
+  if (candidates.every((event) => toSourceEvent(event) === null)) return mainWait
+  return { session: pending.session, candidates, choice, fallbackFor: mainWait.provider }
+}
+
+function sameRoute(a: Route, b: Route): boolean {
+  const key = ({ choice, fallbackFor }: Route): string => JSON.stringify([fallbackFor, choice.ok ? settingsFingerprint(choice.settings) : null])
+  return key(a) === key(b)
+}
+
+/** Gate passes per batch before giving up to the next tick, if the route keeps changing during the checks. */
 const MAX_GATE_PASSES = 3
 
-type Gated = { pending: PendingBatch; choice: SettingsChoice } | BatchOutcome
-
 /**
- * Settings, then the safety gate. The gate may run a planted check for
- * minutes, so after an ok it reads the batch and the settings again; changed
- * settings go through the enabled check and the gate once more.
+ * The route, then the safety gate. The gate may run a planted check for
+ * minutes, so after an ok the route is worked out again; a changed one goes
+ * through the gate once more.
  */
-async function gated(deps: ProcessDeps, sessionId: number, first: PendingBatch, now: () => number): Promise<Gated> {
-  let pending = first
-  let choice = chooseSettings(deps.db, pending.session.host)
+async function gated(deps: ProcessDeps, sessionId: number, now: () => number): Promise<Route | BatchOutcome> {
+  let route = routeBatch(deps.db, sessionId, now())
   for (let pass = 0; pass < MAX_GATE_PASSES; pass += 1) {
-    if (choice.ok && !choice.settings.enabled) {
-      // Off means capture only. What waited is closed here, so switching the observer back on never starts with a batch of old turns.
-      markSkipped(deps.db, sessionId)
-      return { status: 'disabled' }
-    }
-    const waiting = backoffOf(deps.db, choice, now())
-    if (waiting !== null) return waiting
-    if (!choice.ok || deps.safety === undefined) return { pending, choice }
-    const gate = await deps.safety.check(choice.settings)
+    if ('status' in route || !route.choice.ok || deps.safety === undefined) return route
+    const gate = await deps.safety.check(route.choice.settings)
     if (!gate.ok) return { status: 'blocked', errorClass: gate.errorClass }
-    const again = pendingBatch(deps.db, sessionId, now())
-    if ('status' in again) return again
-    pending = again
-    const checked = choice.settings
-    choice = chooseSettings(deps.db, pending.session.host)
-    if (choice.ok && settingsFingerprint(choice.settings) === settingsFingerprint(checked)) return { pending, choice }
+    const again = routeBatch(deps.db, sessionId, now())
+    if ('status' in again || sameRoute(again, route)) return again
+    route = again
   }
   return { status: 'idle' }
 }
@@ -189,27 +223,25 @@ async function gated(deps: ProcessDeps, sessionId: number, first: PendingBatch, 
 export async function processSessionBatch(deps: ProcessDeps, sessionId: number): Promise<BatchOutcome> {
   const now = deps.now ?? Date.now
   const log = deps.log ?? (() => {})
-  const first = pendingBatch(deps.db, sessionId, now())
-  if ('status' in first) return first
-  const ready = await gated(deps, sessionId, first, now)
+  const ready = await gated(deps, sessionId, now)
   if ('status' in ready) return ready
-  const { pending, choice } = ready
-  const { session, candidates } = pending
+  // Worked out again with no await before the claim: another batch may have started trying this provider meanwhile.
+  const route = routeBatch(deps.db, sessionId, now())
+  if ('status' in route) return route
+  if (!sameRoute(route, ready)) return { status: 'idle' }
+  const { session, candidates, choice } = route
 
   const known = injectedObservations(deps.db, sessionId)
   const repeats = repeatedPromptNumbers(deps.db, session.id, session.projectKey, candidates)
   const prompt = buildObserverPrompt(candidates, deps.limits ?? DEFAULT_PROMPT_LIMITS, known, repeats)
   const included = new Set(prompt.eventIds)
   const batch = candidates.filter((event) => included.has(event.eventId))
-  // Checked again here, with no await before the claim: the gate above can take minutes.
-  const waiting = backoffOf(deps.db, choice, now())
-  if (waiting !== null) return waiting
   const provider = providerOf(choice)
   const probes = probesOf(deps.db)
   const isProbe = providerBackoff(deps.db, provider) !== null
   if (isProbe) probes.add(provider)
   const startedAt = now()
-  const runId = claim(deps.db, session, batch, choice, startedAt)
+  const runId = claim(deps.db, route, batch, startedAt)
 
   let outcome: BatchOutcome
   try {
@@ -233,6 +265,6 @@ export async function processSessionBatch(deps: ProcessDeps, sessionId: number):
     if (isProbe) probes.delete(provider)
   }
   const retryAt = outcome.status === 'failed' ? providerBackoff(deps.db, providerOf(choice))?.retryAt ?? null : null
-  log(describe(session, choice, outcome, now() - startedAt, retryAt))
+  log(describe(route, outcome, now() - startedAt, retryAt))
   return outcome
 }

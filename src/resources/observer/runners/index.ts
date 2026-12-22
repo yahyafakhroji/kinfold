@@ -1,6 +1,7 @@
-// Picks the runner the settings name, and nothing else (no silent
-// fallback): a missing credential or a lookup failure is an ObserverError the
-// caller records, never a reason to try another provider.
+// Picks the runner the settings name, and nothing else: a missing credential
+// or a lookup failure is an ObserverError the caller records, never a reason to
+// try another provider here. The one switch there is belongs to process.ts: to
+// the fallback the person named, only on a usage limit, and recorded.
 
 import { type CredentialProvider, isSystemCredentialRef } from '../../secrets/credentials'
 import { CLAUDE_TOKEN_REF, credentialRefFor } from '../settings'

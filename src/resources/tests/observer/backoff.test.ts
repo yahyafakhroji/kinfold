@@ -97,6 +97,17 @@ test('a settings change after the last failure clears the wait; failures after i
   expect(providerBackoff(temp.store.db, 'claude-cli')).toMatchObject({ failures: 1, since: T0 + 30_000 })
 })
 
+test('saving a row that names the provider as its fallback ends that wait too', () => {
+  run('openai-compatible', T0, 'http_error: 500')
+  run('codex-cli', T0, 'exit_nonzero: exited 1')
+  const fallback = { provider: 'openai-compatible', model: 'qwen2.5:7b', credentialRef: null, endpoint: 'http://127.0.0.1:11434/v1' } as const
+  upsertObserverSettings(temp.store.db, { host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, fallback }, T0 + 20_000)
+  expect(providerBackoff(temp.store.db, 'openai-compatible')).toBeNull()
+  expect(providerBackoff(temp.store.db, 'codex-cli')).toMatchObject({ failures: 1 })
+  run('openai-compatible', T0 + 30_000, 'http_error: 500')
+  expect(providerBackoff(temp.store.db, 'openai-compatible')).toMatchObject({ failures: 1, since: T0 + 30_000 })
+})
+
 test('the status line says how often, since when, when it tries next and what to check', () => {
   const entry = { provider: 'claude-cli', errorClass: 'exit_nonzero', failures: 1300, since: T0, lastFailedAt: T0 + 5_000, retryAt: T0 + 5_000 + BACKOFF_MAX_MS }
   const line = backoffLine(entry, T0 + 10_000)
