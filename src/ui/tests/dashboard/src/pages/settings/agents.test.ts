@@ -161,6 +161,9 @@ test('a closed card ends with the fallback it has', () => {
   const row = { enabled: true, provider: 'claude-cli', model: 'haiku', fallback: { provider: 'openai-compatible', model: 'qwen2.5:7b', credentialRef: null, endpoint: LOCAL } }
   expect(cardLine(row)).toBe('Default · Claude Code CLI · haiku · falls back to Local model (Ollama) · qwen2.5:7b')
   expect(cardLine({ ...row, enabled: false })).toBe('Capture only, no summaries')
+  // A model on this machine has no usage limit, so its fallback never runs.
+  const free = { provider: 'openrouter', model: 'g/x:free', credentialRef: null }
+  expect(cardLine({ enabled: true, provider: 'openai-compatible', model: 'qwen2.5:7b', endpoint: LOCAL, fallback: free })).toBe('Default · Local model (Ollama) · qwen2.5:7b')
 })
 
 const view = (change: Partial<SettingsView>): SettingsView => ({ rows: [], effective: [], ...change })

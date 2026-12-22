@@ -15,12 +15,13 @@ const view = (settings: Partial<Choice>, change: Partial<SettingsView> = {}): Se
   rows: [], effective: [{ host: 'claude-code', settings: { ...MAIN, ...settings } }], safety: [], probe: [], backoff: [], fallbacks: [], ...change,
 })
 
-async function open(answer: SettingsView) {
+async function open(answers: SettingsView | (() => SettingsView), refusal?: string) {
+  const answer = typeof answers === 'function' ? answers : () => answers
   const { fireEvent, render, within } = await import('@testing-library/react/pure')
   const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
   const { AgentsSection } = await import('../../../../../dashboard/src/pages/settings/agents')
   const daemon = fakeDaemon({
-    '/observer/settings': (init) => (init?.method === 'PUT' ? { body: { saved: {} } } : { body: answer }),
+    '/observer/settings': (init) => (init?.method !== 'PUT' ? { body: answer() } : refusal === undefined ? { body: { saved: {} } } : { status: 400, body: { error: refusal } }),
     '/observer/test': { body: { ok: true } },
     '/observer/recheck': { body: { cleared: 1 } },
     '/observer/models': { body: { ok: true, models: ['qwen2.5:7b'] } },
@@ -38,9 +39,20 @@ async function open(answer: SettingsView) {
       return call.body as Record<string, unknown>
     })
   }
-  const save = () => {
-    fireEvent.click(card.getByRole('button', { name: 'Save' }))
-    return sent('PUT', '/observer/settings')
+  const save = async (): Promise<Record<string, unknown>> => {
+    const { waitFor } = await import('@testing-library/react/pure')
+    const puts = () => daemon.calls.filter((entry) => entry.method === 'PUT')
+    const before = puts().length
+    fireEvent.click(await waitFor(() => {
+      const button = card.getByRole('button', { name: 'Save' }) as HTMLButtonElement
+      if (button.disabled) throw new Error('still saving')
+      return button
+    }))
+    return waitFor(() => {
+      const call = puts()[before]
+      if (call === undefined) throw new Error('no PUT yet')
+      return call.body as Record<string, unknown>
+    })
   }
   return { card, pick, save, sent, click: (role: string, name: string) => fireEvent.click(card.getByRole(role, { name })) }
 }
@@ -57,7 +69,9 @@ test('an agent without a fallback waits, and its main service cannot be the fall
   expect(selected(service)).toBe(WAIT)
   expect([...service.options].filter((option) => option.disabled).map((option) => option.value)).toEqual(['preset:openrouter-free', 'openrouter'])
   expect(card.queryByLabelText('Fallback model')).toBeNull()
-  expect(await save()).toMatchObject({ host: 'claude-code', provider: 'openrouter', fallback: null })
+  const body = await save()
+  expect(body).toMatchObject({ host: 'claude-code', provider: 'openrouter' })
+  expect(body).not.toHaveProperty('fallback')
 })
 
 test('a picked fallback gets its own fields, is tested as a main model and is saved', async () => {
@@ -155,4 +169,67 @@ test('a main model on this machine never needs a look over its fallback, unless 
   expect(blocked.card.getByText('Needs a look')).toBeDefined()
   blocked.pick('Fallback service', 'wait')
   expect(await blocked.save()).toMatchObject({ fallback: null })
+})
+
+const FREE = { provider: 'openrouter', model: 'g/x:free', credentialRef: null }
+const SAME_SERVICE = 'the fallback uses the same service as the main model; pick another service, or none'
+
+test('a fallback added elsewhere while the page is open survives saves that did not change it', async () => {
+  let answer = view({})
+  const { card, click, save } = await open(() => answer)
+  answer = view({ fallback: FREE })
+  click('radio', 'Save')
+  expect(await save()).not.toHaveProperty('fallback')
+  // The refreshed answer re-seeds the untouched section.
+  expect(await card.findByLabelText('Fallback model')).toBeDefined()
+  expect(selected(card.getByLabelText('Fallback service'))).toBe('OpenRouter free model')
+  click('radio', 'Default')
+  expect(await save()).not.toHaveProperty('fallback')
+})
+
+test('an unusable fallback that a main change made usable survives the next save', async () => {
+  let answer = view({ provider: 'openrouter', model: 'a/b', fallbackProblem: SAME_SERVICE }, { rows: [{ host: 'claude-code', ...MAIN, provider: 'openrouter', model: 'a/b', fallback: FREE }] })
+  const { card, pick, save } = await open(() => answer)
+  pick('Model service', 'claude-cli')
+  answer = view({ fallback: FREE })
+  expect(await save()).not.toHaveProperty('fallback')
+  await card.findByLabelText('Fallback model')
+  pick('Model', 'sonnet')
+  expect(await save()).not.toHaveProperty('fallback')
+})
+
+test('a saved change is no longer a change: the next save leaves the fallback alone', async () => {
+  let answer = view({ fallback: FREE })
+  const { card, pick, save } = await open(() => answer)
+  pick('Fallback service', 'wait')
+  answer = view({ fallback: LOCAL })
+  expect(await save()).toMatchObject({ fallback: null })
+  await card.findByLabelText('Fallback model')
+  expect(selected(card.getByLabelText('Fallback service'))).toBe('Local model (Ollama)')
+  expect(await save()).not.toHaveProperty('fallback')
+})
+
+test('a refusal over a fallback the page did not know about is shown', async () => {
+  const { card, pick, save } = await open(view({}), SAME_SERVICE)
+  pick('Model service', 'openai-api')
+  expect(await save()).not.toHaveProperty('fallback')
+  expect(await card.findByText(SAME_SERVICE)).toBeDefined()
+})
+
+test('an agent on the default keeps the inherited fallback in its own Off row, unless the main change dropped it', async () => {
+  const kept = await open(view({ source: 'default-row', fallback: FREE }))
+  kept.click('radio', 'Off')
+  expect(await kept.save()).toMatchObject({ enabled: false, fallback: FREE })
+  const { cleanup } = await import('@testing-library/react/pure')
+  cleanup()
+  const dropped = await open(view({ source: 'default-row', fallback: FREE }))
+  dropped.pick('Model service', 'openrouter')
+  dropped.click('radio', 'Off')
+  expect(await dropped.save()).toMatchObject({ enabled: false, fallback: null })
+})
+
+test('the address help does not offer an empty address the daemon refuses', async () => {
+  const { card } = await open(view({ provider: 'qwen-api', model: 'qwen3.8-flash', endpoint: 'https://example.com/v1' }))
+  expect(card.queryByText(/service's address\. Leave it empty/)).toBeNull()
+  expect(card.getByText(/This service needs one/)).toBeDefined()
 })

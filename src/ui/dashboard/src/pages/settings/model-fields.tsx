@@ -82,6 +82,11 @@ function isOllamaEndpoint(endpoint: string): boolean {
   return loopbackUrl(endpoint)?.port === '11434'
 }
 
+/** Whether the daemon would take it: a model, and an address for a service that needs one. */
+export function isComplete(form: AgentForm): boolean {
+  return form.model.trim() !== '' && (!Object.hasOwn(ENDPOINTS, form.provider) || form.endpoint.trim() !== '')
+}
+
 /** What the service select shows: a preset when the saved row is one, else the provider. Mirrors the daemon's presetOf. */
 export function serviceOf(row: Pick<AgentForm, 'provider' | 'model'> & Partial<AgentForm>): string {
   if (row.provider === 'openai-compatible' && row.endpoint !== undefined && isOllamaEndpoint(row.endpoint)) return LOCAL_SERVICE
@@ -253,7 +258,7 @@ export function ModelFields({ base, form, onChange, disabled, open, help, fallba
             <ModelNames id={`${base}-models`} service={service} open={open} changed={changed} onNames={onNames} />
           </Field>
           {service !== LOCAL_SERVICE && Object.hasOwn(ENDPOINTS, form.provider) ? (
-            <Field label={label('Address')} htmlFor={`${base}-endpoint`} help="The service's address. Leave it empty for the usual one.">
+            <Field label={label('Address')} htmlFor={`${base}-endpoint`} help="The service's address. This service needs one; the greyed text is only an example.">
               <Input id={`${base}-endpoint`} className="font-mono" inputMode="url" maxLength={500} placeholder={ENDPOINTS[form.provider]} autoComplete="off" spellCheck={false} value={form.endpoint} disabled={disabled} onChange={(event) => onChange({ ...form, endpoint: event.target.value })} />
             </Field>
           ) : null}

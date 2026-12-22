@@ -41,7 +41,7 @@ export function modeOf(row: { enabled: boolean; schedule?: string }): Mode {
 /** The line on a closed card. */
 export function cardLine(row: Pick<Choice, 'enabled' | 'schedule' | 'provider' | 'model' | 'endpoint' | 'fallback'>): string {
   if (!row.enabled) return 'Capture only, no summaries'
-  const fallback = row.fallback === undefined ? '' : ` · falls back to ${modelLabel(row.fallback)}`
+  const fallback = row.fallback === undefined || !fallbackShown(formOf(row), modeOf(row)) ? '' : ` · falls back to ${modelLabel(row.fallback)}`
   return `${modeOf(row) === 'save' ? 'Save' : 'Default'} · ${modelLabel(row)}${fallback}`
 }
 
@@ -81,8 +81,13 @@ function AgentCard({ entry, view, disabled }: { entry: Entry; view: SettingsView
   const start = entry.choice ?? BUILT_IN
   const [form, setForm] = useState<AgentForm>(formOf(start))
   const [mode, setMode] = useState<Mode>(modeOf(start))
-  const [draft, setDraft] = useState<FallbackDraft>({ form: start.fallback === undefined ? null : formOf(start.fallback), touched: false, dropped: false })
-  const stored = view.rows.find((row) => row.host === host)?.fallback ?? start.fallback ?? null
+  // Null until the person changes the fallback, so an untouched section follows what the daemon has.
+  const [edit, setEdit] = useState<FallbackDraft | null>(null)
+  const savedForm = start.fallback === undefined ? null : formOf(start.fallback)
+  const draft = edit ?? { form: savedForm, touched: false, dropped: false }
+  const ownRow = view.rows.find((row) => row.host === host)
+  const stored = ownRow?.fallback ?? start.fallback ?? null
+  const inherited = ownRow === undefined && start.source === 'default-row' ? savedForm : null
   const inUse = fallbackInUse(view, host)
   const hasFallbacks = view.fallbacks !== undefined
   const problem = hasFallbacks ? start.fallbackProblem : undefined
@@ -94,15 +99,18 @@ function AgentCard({ entry, view, disabled }: { entry: Entry; view: SettingsView
   const [open, setOpen] = useState(troubled)
   const changeMain = (next: AgentForm) => {
     setForm(next)
-    if (next.provider !== form.provider) setDraft(draftAfterMain(draft, stored, next.provider))
+    if (next.provider === form.provider) return
+    const after = draftAfterMain(draft, stored, next.provider)
+    if (after.dropped) setEdit(after)
   }
   const main = { host, ...settingsBodyFor(form, mode) }
-  const body = hasFallbacks ? { ...main, ...fallbackFields(draft, { main: form, mode, stored: stored?.provider ?? null, unusable: problem !== undefined }) } : main
+  const body = hasFallbacks ? { ...main, ...fallbackFields(draft, { main: form, mode, stored: stored?.provider ?? null, inherited, shown: isShown(form, mode) }) } : main
   const save = useMutation({
-    mutationFn: () => api('PUT', '/observer/settings', body),
-    onSuccess: () => {
-      setDraft((current) => ({ ...current, dropped: false }))
-      void client.invalidateQueries({ queryKey: ['/observer/settings'] })
+    mutationFn: (_edit: FallbackDraft | null) => api('PUT', '/observer/settings', body),
+    onSuccess: async (_saved, sent) => {
+      await client.invalidateQueries({ queryKey: ['/observer/settings'] })
+      // A change made while this was saving is not saved yet.
+      setEdit((current) => (current === sent ? null : current))
     },
   })
   const test = useMutation({ mutationFn: () => api<TestResult>('POST', '/observer/test', main) })
@@ -113,7 +121,7 @@ function AgentCard({ entry, view, disabled }: { entry: Entry; view: SettingsView
         <span className="font-medium">{title}{modeOf(start) !== 'default' ? <Badge className="ml-2">{modeOf(start) === 'save' ? 'Save' : 'Off'}</Badge> : null}{inUse !== null ? <Badge className="ml-2">Using fallback</Badge> : null}{troubled ? <Badge tone="bad" className="ml-2">Needs a look</Badge> : null}</span>
         <span className="text-sm text-muted">{cardLine(start)}<span className="ml-2 text-xs">{entry.choice === null ? 'built-in default' : SOURCE_SHORT[entry.choice.source ?? 'host'] ?? ''}</span></span>
       </summary>
-    <form className="space-y-4 pb-5" onSubmit={(event) => { event.preventDefault(); save.mutate() }}>
+    <form className="space-y-4 pb-5" onSubmit={(event) => { event.preventDefault(); save.mutate(edit) }}>
       {entry.problem !== null ? <Notice tone="bad">This agent's setting cannot be used: {entry.problem}</Notice> : null}
       {inUse !== null ? <Notice>{inUse.line}</Notice> : null}
       <Warnings view={view} host={host} provider={form.provider} part="main" />
@@ -123,7 +131,7 @@ function AgentCard({ entry, view, disabled }: { entry: Entry; view: SettingsView
         <p id={`${base}-mode-help`} className="text-xs leading-relaxed text-muted">{MODE_HELP[mode]}</p>
       </div>
       <ModelFields base={base} form={form} onChange={changeMain} disabled={disabled || mode === 'off'} open={open} help="Where Kinfold sends a finished session to be summarized." />
-      {hasFallbacks ? <FallbackSection view={view} host={host} draft={draft} onChange={setDraft} mainProvider={form.provider} problem={problem} shown={isShown(form, mode)} disabled={disabled} open={open} /> : null}
+      {hasFallbacks ? <FallbackSection view={view} host={host} draft={draft} onChange={setEdit} mainProvider={form.provider} problem={problem} shown={isShown(form, mode)} disabled={disabled} open={open} /> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" variant="primary" size="sm" disabled={disabled || save.isPending}>Save</Button>
         <Button size="sm" disabled={disabled || test.isPending} onClick={() => test.mutate()}>{test.isPending ? 'Testing…' : 'Test this model'}</Button>

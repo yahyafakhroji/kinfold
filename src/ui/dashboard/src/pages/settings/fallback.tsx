@@ -7,7 +7,7 @@ import { Button } from '../../components/ui/button'
 import { Notice } from '../../components/ui/notice'
 import { api, errorText } from '../../lib/api'
 import type { Mode } from './agents'
-import { type AgentForm, type ModelChoice, ModelFields, type TestResult, TestAnswer, choiceBody, formOf, isLoopbackEndpoint } from './model-fields'
+import { type AgentForm, type ModelChoice, ModelFields, type TestResult, TestAnswer, choiceBody, formOf, isComplete, isLoopbackEndpoint } from './model-fields'
 import { type SettingsView, Warnings } from './warnings'
 
 /** Null is "Wait for the reset". */
@@ -48,14 +48,17 @@ export interface SavedWith {
   mode: Mode
   /** The stored fallback's provider, usable or not. */
   stored: string | null
-  unusable: boolean
+  /** The usable fallback an agent with no row of its own gets from the default; its new row must name it to keep it. */
+  inherited: FallbackForm
+  /** Whether the page shows the fallback's fields. */
+  shown: boolean
 }
 
-/** What a save says about the fallback; nothing keeps the stored one. */
-export function fallbackFields(draft: FallbackDraft, { main, mode, stored, unusable }: SavedWith): { fallback?: Record<string, unknown> | null } {
+/** What a save says about the fallback. Naming none keeps the stored one, which may be newer than the page. */
+export function fallbackFields(draft: FallbackDraft, { main, mode, stored, inherited, shown }: SavedWith): { fallback?: Record<string, unknown> | null } {
   const dropped = draft.dropped || (draft.touched && stored === main.provider)
-  const isUnfinished = !fallbackShown(main, mode) && draft.form?.model.trim() === ''
-  if (!dropped && (isUnfinished || (unusable && !draft.touched))) return {}
+  const isUnfinished = !shown && draft.form !== null && !isComplete(draft.form)
+  if (!dropped && (!draft.touched || isUnfinished || mode === 'off')) return inherited === null ? {} : { fallback: choiceBody(inherited) }
   return fallbackBody(isUnfinished ? null : draft.form, mode, dropped)
 }
 

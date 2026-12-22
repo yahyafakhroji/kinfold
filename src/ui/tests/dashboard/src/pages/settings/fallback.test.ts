@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { type FallbackDraft, fallbackAfterMain, fallbackBody, fallbackFields, fallbackShown } from '../../../../../dashboard/src/pages/settings/fallback'
+import { type FallbackDraft, type SavedWith, fallbackAfterMain, fallbackBody, fallbackFields, fallbackShown } from '../../../../../dashboard/src/pages/settings/fallback'
 
 const LOCAL = 'http://127.0.0.1:11434/v1'
 const main = { provider: 'claude-cli', model: 'haiku', credentialRef: '', endpoint: '' }
@@ -41,25 +41,40 @@ test('Off leaves the saved fallback alone, unless the main change dropped it', (
 })
 
 const untouched: FallbackDraft = { form: null, touched: false, dropped: false }
+const saved: SavedWith = { main, mode: 'default', stored: null, inherited: null, shown: true }
 
-test('an unusable saved fallback is left out of the body until the person changes it', () => {
-  const saved = { main, mode: 'default', stored: 'gone-provider', unusable: true } as const
+test('a fallback the person did not change is left out, whatever the form holds', () => {
   expect(fallbackFields(untouched, saved)).toEqual({})
+  expect(fallbackFields({ ...untouched, form: free }, { ...saved, stored: 'openrouter' })).toEqual({})
   expect(fallbackFields({ ...untouched, touched: true }, saved)).toEqual({ fallback: null })
   expect(fallbackFields({ form: free, touched: true, dropped: false }, saved)).toEqual({ fallback: freeBody })
   expect(fallbackFields({ ...untouched, dropped: true }, saved)).toEqual({ fallback: null })
 })
 
+test('an agent with no row of its own copies the fallback it inherits, Off included', () => {
+  const inheriting = { ...saved, stored: 'openrouter', inherited: free }
+  expect(fallbackFields({ ...untouched, form: free }, inheriting)).toEqual({ fallback: freeBody })
+  expect(fallbackFields({ ...untouched, form: free }, { ...inheriting, mode: 'off', shown: false })).toEqual({ fallback: freeBody })
+  expect(fallbackFields({ ...untouched, dropped: true }, { ...inheriting, mode: 'off', shown: false })).toEqual({ fallback: null })
+  expect(fallbackFields({ ...untouched, touched: true }, inheriting)).toEqual({ fallback: null })
+})
+
 test('Off never keeps a stored fallback on the new main model\'s service', () => {
-  const onOpenRouter = { main: { ...free, model: 'a/b' }, mode: 'off', stored: 'openrouter', unusable: false } as const
+  const onOpenRouter: SavedWith = { ...saved, main: { ...free, model: 'a/b' }, mode: 'off', stored: 'openrouter', shown: false }
   expect(fallbackFields({ ...untouched, dropped: true }, onOpenRouter)).toEqual({ fallback: null })
   // The fallback was changed first, so the main change dropped nothing the page showed.
   expect(fallbackFields({ form: local, touched: true, dropped: false }, onOpenRouter)).toEqual({ fallback: localBody })
-  expect(fallbackFields({ form: local, touched: false, dropped: false }, { ...onOpenRouter, main })).toEqual({})
+  expect(fallbackFields({ form: local, touched: true, dropped: false }, { ...onOpenRouter, main })).toEqual({})
 })
 
 test('an unfinished fallback the page no longer shows does not block saving', () => {
-  const hidden = { main: local, mode: 'default', stored: null, unusable: false } as const
-  expect(fallbackFields({ form: { ...free, model: '' }, touched: true, dropped: false }, hidden)).toEqual({})
-  expect(fallbackFields({ form: free, touched: true, dropped: false }, hidden)).toEqual({ fallback: freeBody })
+  const hidden = { ...saved, main: local, shown: false }
+  const draft = (form: typeof free): FallbackDraft => ({ form, touched: true, dropped: false })
+  const noAddress = { provider: 'qwen-api', model: 'qwen3.8-flash', credentialRef: '', endpoint: ' ' }
+  expect(fallbackFields(draft({ ...free, model: '' }), hidden)).toEqual({})
+  expect(fallbackFields(draft(noAddress), hidden)).toEqual({})
+  expect(fallbackFields(draft(noAddress), { ...hidden, stored: 'openrouter', inherited: free })).toEqual({ fallback: freeBody })
+  expect(fallbackFields(draft(free), hidden)).toEqual({ fallback: freeBody })
+  // On the page, the daemon's answer says what is missing.
+  expect(fallbackFields(draft(noAddress), saved)).toHaveProperty('fallback')
 })
