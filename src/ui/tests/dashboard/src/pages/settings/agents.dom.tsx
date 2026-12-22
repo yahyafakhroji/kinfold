@@ -10,6 +10,9 @@ const LINE = 'claude-cli is out of usage (rate_limited); Kinfold tries it again 
 const LIMITED = { provider: 'claude-cli', errorClass: 'rate_limited', line: 'claude-cli failed 3 times' }
 const CLEARED = 'The fallback was cleared: it used the same service as the main model.'
 const WAIT = 'Wait for the reset'
+const SECTION = 'When this model is out of usage'
+const FREE = { provider: 'openrouter', model: 'g/x:free', credentialRef: null }
+const SAME_SERVICE = 'the fallback uses the same service as the main model; pick another service, or none'
 
 const view = (settings: Partial<Choice>, change: Partial<SettingsView> = {}): SettingsView => ({
   rows: [], effective: [{ host: 'claude-code', settings: { ...MAIN, ...settings } }], safety: [], probe: [], backoff: [], fallbacks: [], ...change,
@@ -98,11 +101,32 @@ test('moving the main model to the fallback\'s service clears the fallback, says
   expect(await save()).toMatchObject({ enabled: false, fallback: null })
 })
 
-test('moving the main model to Ollama hides the section and still says the fallback was cleared', async () => {
-  const { card, pick } = await open(view({ fallback: LOCAL }))
+test('moving the main model to the Ollama service of its fallback says the fallback was cleared', async () => {
+  const { card, pick, save } = await open(view({ fallback: LOCAL }))
   pick('Model service', 'preset:local-ollama')
-  expect(card.queryByRole('group', { name: 'When this model is out of usage' })).toBeNull()
   expect(card.getByText(CLEARED)).toBeDefined()
+  expect(selected(card.getByLabelText('Fallback service'))).toBe(WAIT)
+  expect(await save()).toMatchObject({ provider: 'openai-compatible', fallback: null })
+})
+
+test('a hosted fallback stays in sight, and can be removed, when the main model moves to this machine', async () => {
+  const { card, pick, save } = await open(view({ fallback: FREE }))
+  pick('Model service', 'preset:local-ollama')
+  expect(card.getByRole('group', { name: SECTION })).toBeDefined()
+  expect(selected(card.getByLabelText('Fallback service'))).toBe('OpenRouter free model')
+  pick('Fallback service', 'wait')
+  expect(card.getByRole('group', { name: SECTION })).toBeDefined()
+  expect(await save()).toMatchObject({ provider: 'openai-compatible', fallback: null })
+})
+
+test('a main model on this machine names its saved fallback, and shows no section without one', async () => {
+  const saved = await open(view({ ...LOCAL, fallback: FREE }))
+  expect(saved.card.getByText(/falls back to OpenRouter free model · g\/x:free/)).toBeDefined()
+  expect(saved.card.getByLabelText('Fallback service')).toBeDefined()
+  const { cleanup } = await import('@testing-library/react/pure')
+  cleanup()
+  const none = await open(view(LOCAL))
+  expect(none.card.queryByRole('group', { name: SECTION })).toBeNull()
 })
 
 test('an unusable saved fallback is shown and kept by another change, and Wait removes it', async () => {
@@ -159,20 +183,17 @@ test('an older hub gets the page as before: no fallback section, none in the bod
   expect(await save()).not.toHaveProperty('fallback')
 })
 
-test('a main model on this machine never needs a look over its fallback, unless that one blocks saving', async () => {
-  const stopped = { safety: [{ provider: 'codex-cli', status: 'failed', errorClass: 'safety_check_failed' }] }
-  const quiet = await open(view({ ...LOCAL, fallback: { provider: 'codex-cli', model: 'gpt-5-mini', credentialRef: null } }, stopped))
-  expect(quiet.card.queryByText('Needs a look')).toBeNull()
+test('a main model on this machine shows a stopped or unusable fallback, and lets the person remove it', async () => {
+  const stopped = await open(view({ ...LOCAL, fallback: { provider: 'codex-cli', model: 'gpt-5-mini', credentialRef: null } }, { safety: [{ provider: 'codex-cli', status: 'failed', errorClass: 'safety_check_failed' }] }))
+  expect(stopped.card.getByText('Needs a look')).toBeDefined()
+  expect(stopped.card.getByRole('button', { name: 'Check again' })).toBeDefined()
   const { cleanup } = await import('@testing-library/react/pure')
   cleanup()
-  const blocked = await open(view({ ...LOCAL, fallbackProblem: 'the fallback uses the same service as the main model; pick another service, or none' }))
+  const blocked = await open(view({ ...LOCAL, fallbackProblem: SAME_SERVICE }))
   expect(blocked.card.getByText('Needs a look')).toBeDefined()
   blocked.pick('Fallback service', 'wait')
   expect(await blocked.save()).toMatchObject({ fallback: null })
 })
-
-const FREE = { provider: 'openrouter', model: 'g/x:free', credentialRef: null }
-const SAME_SERVICE = 'the fallback uses the same service as the main model; pick another service, or none'
 
 test('a fallback added elsewhere while the page is open survives saves that did not change it', async () => {
   let answer = view({})

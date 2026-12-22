@@ -8,12 +8,15 @@ const localBody = { provider: 'openai-compatible', model: 'qwen2.5:7b', credenti
 const free = { provider: 'openrouter', model: 'g/x:free', credentialRef: 'mine', endpoint: '' }
 const freeBody = { provider: 'openrouter', model: 'g/x:free', credentialRef: 'mine' }
 
-test('the section shows unless the agent is off or runs on a server on this machine', () => {
+test('the section shows unless the agent is off, or runs on this machine with no fallback', () => {
   expect(fallbackShown(main, 'default')).toBe(true)
   expect(fallbackShown(main, 'save')).toBe(true)
   expect(fallbackShown(main, 'off')).toBe(false)
+  expect(fallbackShown(main, 'off', true)).toBe(false)
   for (const endpoint of [LOCAL, 'http://localhost:1234/v1', 'http://[::1]:8080/v1', 'http://127.9.9.9/v1']) {
     expect(fallbackShown({ ...local, endpoint }, 'default')).toBe(false)
+    // The daemon still uses a saved one: a proxy on this machine can report a usage limit.
+    expect(fallbackShown({ ...local, endpoint }, 'default', true)).toBe(true)
   }
   expect(fallbackShown({ ...local, endpoint: 'https://gpu.example.com/v1' }, 'default')).toBe(true)
   expect(fallbackShown({ ...local, endpoint: '' }, 'default')).toBe(true)

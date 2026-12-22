@@ -22,9 +22,9 @@ export interface FallbackDraft {
   dropped: boolean
 }
 
-/** Off runs no model, and a server on this machine has no usage limit. */
-export function fallbackShown(form: AgentForm, mode: Mode): boolean {
-  return mode !== 'off' && !(form.provider === 'openai-compatible' && isLoopbackEndpoint(form.endpoint))
+/** Off runs no model. A server on this machine rarely has a usage limit, but one that proxies a hosted service can, so a fallback the agent has stays in sight. */
+export function fallbackShown(form: AgentForm, mode: Mode, hasFallback = false): boolean {
+  return mode !== 'off' && (hasFallback || !(form.provider === 'openai-compatible' && isLoopbackEndpoint(form.endpoint)))
 }
 
 export function fallbackAfterMain(fallback: FallbackForm, mainProvider: string): { fallback: FallbackForm; dropped: boolean } {
