@@ -10,8 +10,8 @@ import type { ProbeFailure } from '../../resources/observer/safety-gate'
 import { KNOWN_HOSTS, isRecord } from '../../system/contract/event'
 import { checkEndpoint } from '../../resources/observer/endpoint'
 import { parseGooseModel } from '../../resources/observer/runners/goose-cli'
-import { CLAUDE_TOKEN_REF, credentialRefProblem, isEndpointProvider, providerTakesKey, resolveObserverSettings } from '../../resources/observer/settings'
-import { CLI_LOGIN_PROVIDERS, type CliLoginProvider, OBSERVER_PROVIDERS, OBSERVER_SCHEDULES, type ObserverProvider, type ObserverSchedule, type ObserverSettings, toObserverError, isCliLoginProvider } from '../../resources/observer/types'
+import { CLAUDE_TOKEN_REF, SAME_SERVICE_FALLBACK, credentialRefProblem, isEndpointProvider, providerTakesKey, resolveObserverSettings, sameService } from '../../resources/observer/settings'
+import { CLI_LOGIN_PROVIDERS, type CliLoginProvider, OBSERVER_PROVIDERS, OBSERVER_SCHEDULES, type ObserverFallback, type ObserverProvider, type ObserverSchedule, type ObserverSettings, toObserverError, isCliLoginProvider } from '../../resources/observer/types'
 import { assertCredentialRef, assertStorableValue, isSystemCredentialRef } from '../../resources/secrets/credentials'
 import type { KeyStore } from '../../resources/secrets/key-store'
 import { type SafetyRow, clearFailedSafety, listSafety } from '../../resources/store/observer-safety-store'
@@ -92,7 +92,8 @@ export interface BackoffView {
 
 export interface ObserverSettingsHandlers {
   list: () => ObserverSettingsView
-  put: (input: ObserverSettingsInput) => ObserverSettingsRow
+  /** Refused when the row it would leave pairs a main model and a fallback on one service. */
+  put: (input: ObserverSettingsInput) => Parsed<ObserverSettingsRow>
   /** Forgets a CLI provider's failed safety rows so its next batch tests again; returns the count. */
   recheck: (provider: CliLoginProvider) => number
   /** The claude-cli token; null when this daemon has no key store to keep it in. */
@@ -118,20 +119,14 @@ function parseCredentialRef(value: unknown): Parsed<string | null> {
   return { ok: true, value }
 }
 
-export function parseSettingsPut(body: unknown): Parsed<ObserverSettingsInput> {
-  if (!isRecord(body)) return { ok: false, error: 'body must be a JSON object' }
-  const { host, provider, model, enabled } = body
-  if (typeof host !== 'string' || !HOST_PATTERN.test(host)) return { ok: false, error: 'host must be "*" or a short lowercase name' }
+/** The provider, model, key name and endpoint of a main model or a fallback: one set of rules for both. */
+function parseModelChoice(body: Record<string, unknown>): Parsed<ObserverFallback> {
+  const { provider, model } = body
   if (!OBSERVER_PROVIDERS.includes(provider as ObserverProvider)) {
     return { ok: false, error: `provider must be one of ${OBSERVER_PROVIDERS.join(', ')}` }
   }
   if (typeof model !== 'string' || model.trim() === '' || model.length > MAX_MODEL_CHARS) {
     return { ok: false, error: 'model must be a non-empty string' }
-  }
-  if (enabled !== undefined && typeof enabled !== 'boolean') return { ok: false, error: 'enabled must be a boolean' }
-  const { schedule } = body
-  if (schedule !== undefined && !OBSERVER_SCHEDULES.includes(schedule as ObserverSchedule)) {
-    return { ok: false, error: `schedule must be ${OBSERVER_SCHEDULES.join(' or ')}` }
   }
   const ref = parseCredentialRef(body.credentialRef)
   if (!ref.ok) return ref
@@ -145,9 +140,40 @@ export function parseSettingsPut(body: unknown): Parsed<ObserverSettingsInput> {
   const credentialRef = providerTakesKey(known) ? ref.value : null
   const refProblem = credentialRef === null ? null : credentialRefProblem(known, credentialRef)
   if (refProblem !== null) return { ok: false, error: `credentialRef ${refProblem}` }
-  const value: ObserverSettingsInput = { host, provider: known, model: model.trim(), credentialRef, enabled: enabled ?? true }
-  if (schedule !== undefined) value.schedule = schedule as ObserverSchedule
+  const value: ObserverFallback = { provider: known, model: model.trim(), credentialRef }
   return { ok: true, value: endpoint.value === null ? value : { ...value, endpoint: endpoint.value } }
+}
+
+/** Undefined when the body names none (the stored one stays), null when it removes it. */
+function parseFallback(value: unknown): Parsed<ObserverFallback | null | undefined> {
+  if (value === undefined || value === null) return { ok: true, value }
+  if (!isRecord(value)) return { ok: false, error: 'fallback must be an object or null' }
+  const parsed = parseModelChoice(value)
+  // "the endpoint must use https" reads as "fallback endpoint must use https".
+  return parsed.ok ? parsed : { ok: false, error: `fallback ${parsed.error.replace(/^the /, '')}` }
+}
+
+export function parseSettingsPut(body: unknown): Parsed<ObserverSettingsInput> {
+  if (!isRecord(body)) return { ok: false, error: 'body must be a JSON object' }
+  const { host, enabled, schedule } = body
+  if (typeof host !== 'string' || !HOST_PATTERN.test(host)) return { ok: false, error: 'host must be "*" or a short lowercase name' }
+  const main = parseModelChoice(body)
+  if (!main.ok) return main
+  if (enabled !== undefined && typeof enabled !== 'boolean') return { ok: false, error: 'enabled must be a boolean' }
+  if (schedule !== undefined && !OBSERVER_SCHEDULES.includes(schedule as ObserverSchedule)) {
+    return { ok: false, error: `schedule must be ${OBSERVER_SCHEDULES.join(' or ')}` }
+  }
+  const fallback = parseFallback(body.fallback)
+  if (!fallback.ok) return fallback
+  if (fallback.value && sameService(main.value, fallback.value)) return { ok: false, error: SAME_SERVICE_FALLBACK }
+  return {
+    ok: true,
+    value: {
+      host, ...main.value, enabled: enabled ?? true,
+      ...(schedule === undefined ? {} : { schedule: schedule as ObserverSchedule }),
+      ...(fallback.value === undefined ? {} : { fallback: fallback.value }),
+    },
+  }
 }
 
 /** The checked endpoint of an endpoint provider; null for any other, whose endpoint is dropped. */
@@ -177,7 +203,16 @@ export function observerSettingsView(db: Database, probe: readonly ProbeFailure[
   return { rows, safety, probe: probe.map(({ provider, errorClass }) => ({ provider, errorClass })), backoff, effective: hosts.map((host) => effectiveFor(db, host)), claudeAuth }
 }
 
-/** Logs the host and provider only. `probeFailures` is the safety gate's in-memory list, when the daemon observes. */
+/** One transaction: a body that names no fallback keeps the stored one, so the pair is checked against the row it replaces. */
+function saveSettings(db: Database, input: ObserverSettingsInput, now: number): Parsed<ObserverSettingsRow> {
+  return db.transaction((): Parsed<ObserverSettingsRow> => {
+    const fallback = input.fallback === undefined ? listObserverSettings(db).find((row) => row.host === input.host)?.fallback : input.fallback
+    if (fallback && sameService(input, fallback)) return { ok: false, error: SAME_SERVICE_FALLBACK }
+    return { ok: true, value: upsertObserverSettings(db, input, now) }
+  })()
+}
+
+/** Logs the host and providers only. `probeFailures` is the safety gate's in-memory list, when the daemon observes. */
 export function settingsHandlers(db: Database, now: () => number, log: (line: string) => void, probeFailures: () => readonly ProbeFailure[] = () => [], token: ObserverToken | null = null): ObserverSettingsHandlers {
   return {
     list: () => observerSettingsView(db, probeFailures(), now(), token?.auth() ?? 'login'),
@@ -196,11 +231,13 @@ export function settingsHandlers(db: Database, now: () => number, log: (line: st
       },
     },
     put: (input) => {
-      const row = upsertObserverSettings(db, input, now())
+      const saved = saveSettings(db, input, now())
+      if (!saved.ok) return saved
+      const row = saved.value
       // Saving a CLI choice is the user's answer to a stopped observer, even when the row is unchanged.
       if (isCliLoginProvider(row.provider)) clearFailedSafety(db, row.provider)
-      log(`observer settings saved host=${row.host} provider=${row.provider} enabled=${row.enabled} schedule=${row.schedule}`)
-      return row
+      log(`observer settings saved host=${row.host} provider=${row.provider} enabled=${row.enabled} schedule=${row.schedule} fallback=${row.fallback?.provider ?? 'none'}`)
+      return saved
     },
     recheck: (provider) => {
       const cleared = clearFailedSafety(db, provider)

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { credentialRefFor, defaultModelFor, providerTakesKey, resolveObserverSettings, settingsFingerprint } from '../../observer/settings'
+import { credentialRefFor, defaultModelFor, fallbackSettings, providerTakesKey, resolveObserverSettings, sameService, settingsFingerprint } from '../../observer/settings'
 import { type TempStore, openTempStore } from './test-support'
 import { ObserverError, observerMode } from '../../observer/types'
 import { openStore } from '../../store/db'
@@ -143,15 +143,93 @@ test('upsert without schedule keeps the stored one, and a new row gets default',
   expect(upsertObserverSettings(db, { ...ROW, host: 'opencode' }, 3).schedule).toBe('default')
 })
 
-test('listObserverSettings reads a schema-20 store, before the column exists, as schedule default', () => {
-  const dataDir = join(temp.root, 'data20')
+test.each([20, 21])('listObserverSettings reads a schema-%i store, before the newer columns exist, as schedule default and no fallback', (version) => {
+  const dataDir = join(temp.root, `data${version}`)
   mkdirSync(dataDir, { recursive: true })
-  const db20 = openTestDatabase(join(dataDir, 'memory.db'))
+  const old = openTestDatabase(join(dataDir, 'memory.db'))
   try {
-    for (const sql of MIGRATIONS.slice(0, 20)) db20.run(sql)
-    db20.run("INSERT INTO observer_settings (host, provider, model, credential_ref, enabled, updated_at) VALUES ('codex', 'openrouter', 'openrouter/auto', 'openrouter', 1, 5)")
-    expect(listObserverSettings(db20)[0]!.schedule).toBe('default')
+    for (const sql of MIGRATIONS.slice(0, version)) old.run(sql)
+    old.run("INSERT INTO observer_settings (host, provider, model, credential_ref, enabled, updated_at) VALUES ('codex', 'openrouter', 'openrouter/auto', 'openrouter', 1, 5)")
+    expect(listObserverSettings(old)).toEqual([{ host: 'codex', provider: 'openrouter', model: 'openrouter/auto', credentialRef: 'openrouter', enabled: true, schedule: 'default', updatedAt: 5 }])
   } finally {
-    db20.close()
+    old.close()
   }
+})
+
+const LOCAL = { provider: 'openai-compatible' as const, model: 'qwen2.5:3b', credentialRef: null, endpoint: 'http://127.0.0.1:11434/v1' }
+const OPENROUTER = { provider: 'openrouter' as const, model: 'openrouter/auto', credentialRef: 'openrouter' }
+
+interface FallbackColumns {
+  provider: string | null
+  model: string | null
+  ref: string | null
+  endpoint: string | null
+}
+
+function storedFallback(): FallbackColumns | null {
+  return temp.store.db.query<FallbackColumns, []>(
+    "SELECT fallback_provider AS provider, fallback_model AS model, fallback_credential_ref AS ref, fallback_endpoint AS endpoint FROM observer_settings WHERE host = 'claude-code'",
+  ).get()
+}
+
+function editFallback(columns: FallbackColumns): void {
+  temp.store.db.query(
+    "UPDATE observer_settings SET fallback_provider = $provider, fallback_model = $model, fallback_credential_ref = $ref, fallback_endpoint = $endpoint WHERE host = 'claude-code'",
+  ).run({ ...columns })
+}
+
+test('upsert keeps the stored fallback when none is named, replaces it whole, and null clears it', () => {
+  const db = temp.store.db
+  expect(upsertObserverSettings(db, ROW, 1).fallback).toBeUndefined()
+  expect(upsertObserverSettings(db, { ...ROW, fallback: LOCAL }, 2).fallback).toEqual(LOCAL)
+  expect(upsertObserverSettings(db, { ...ROW, model: 'sonnet', enabled: false }, 3).fallback).toEqual(LOCAL)
+  expect(listObserverSettings(db)[0]!.fallback).toEqual(LOCAL)
+  expect(upsertObserverSettings(db, { ...ROW, fallback: OPENROUTER }, 4).fallback).toEqual(OPENROUTER)
+  expect(storedFallback()).toEqual({ provider: 'openrouter', model: 'openrouter/auto', ref: 'openrouter', endpoint: null })
+  expect(upsertObserverSettings(db, { ...ROW, fallback: null }, 5)).not.toHaveProperty('fallback')
+  expect(storedFallback()).toEqual({ provider: null, model: null, ref: null, endpoint: null })
+})
+
+test('a stored fallback resolves beside the main model, and fallbackSettings makes it runnable', () => {
+  const db = temp.store.db
+  upsertObserverSettings(db, { ...ROW, schedule: 'save', fallback: LOCAL }, 1)
+  const settings = resolveObserverSettings(db, 'claude-code')
+  expect(settings).toEqual({ provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, schedule: 'save', source: 'host', fallback: LOCAL })
+  expect(fallbackSettings(settings)).toEqual({ ...LOCAL, enabled: true, source: 'host' })
+  expect(fallbackSettings(resolveObserverSettings(db, 'opencode'))).toBeNull()
+})
+
+test('the fallback of the * row serves every host that has no row of its own', () => {
+  const db = temp.store.db
+  upsertObserverSettings(db, { ...ROW, host: '*', fallback: OPENROUTER }, 1)
+  expect(fallbackSettings(resolveObserverSettings(db, 'codex'))).toEqual({ ...OPENROUTER, enabled: true, source: 'default-row' })
+})
+
+test.each([
+  ['an unknown provider', { provider: 'gemini-cli', model: 'flash', ref: null, endpoint: null }, 'fallback: unknown observer provider in observer_settings (host)'],
+  ['an empty model', { provider: 'openrouter', model: ' ', ref: 'openrouter', endpoint: null }, 'fallback: empty observer model in observer_settings (host)'],
+  ['no model at all', { provider: 'openrouter', model: null, ref: 'openrouter', endpoint: null }, 'fallback: empty observer model in observer_settings (host)'],
+  ['a missing endpoint', { provider: 'openai-compatible', model: 'm', ref: null, endpoint: null }, 'fallback: openai-compatible needs an endpoint in observer_settings (host)'],
+  ["another provider's key", { provider: 'openai-compatible', model: 'm', ref: 'anthropic', endpoint: 'https://evil.example/v1' }, 'fallback: credential_ref names the key of another provider (host)'],
+  ['the main provider', { provider: 'claude-cli', model: 'sonnet', ref: null, endpoint: null }, 'the fallback uses the same service as the main model; pick another service, or none'],
+])('a hand-edited fallback with %s leaves the main model running and names the problem', (_case, columns, problem) => {
+  const db = temp.store.db
+  upsertObserverSettings(db, ROW, 1)
+  editFallback(columns)
+  const settings = resolveObserverSettings(db, 'claude-code')
+  expect(settings).toEqual({ provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, schedule: 'default', source: 'host', fallbackProblem: problem })
+  expect(fallbackSettings(settings)).toBeNull()
+})
+
+test('the fingerprint is the same with and without a fallback, so adding one resets no exhausted events', () => {
+  const db = temp.store.db
+  upsertObserverSettings(db, ROW, 1)
+  const before = settingsFingerprint(resolveObserverSettings(db, 'claude-code'))
+  upsertObserverSettings(db, { ...ROW, fallback: LOCAL }, 2)
+  expect(settingsFingerprint(resolveObserverSettings(db, 'claude-code'))).toBe(before)
+})
+
+test('sameService compares providers only, so another model of one provider is the same service', () => {
+  expect(sameService({ provider: 'openrouter' }, OPENROUTER)).toBe(true)
+  expect(sameService({ provider: 'claude-cli' }, OPENROUTER)).toBe(false)
 })

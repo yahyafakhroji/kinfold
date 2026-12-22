@@ -3,10 +3,11 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openStore } from '../../../resources/store/db'
-import { CLAUDE_TOKEN_REF, resolveObserverSettings } from '../../../resources/observer/settings'
+import { CLAUDE_TOKEN_REF, SAME_SERVICE_FALLBACK, resolveObserverSettings } from '../../../resources/observer/settings'
 import { recordingKeyStore } from '../install/test-support'
 import { type RunningDaemon, startDaemon } from '../../daemon/daemon'
 import { observerSettingsView, parseSettingsPut } from '../../daemon/settings-route'
+import { OBSERVER_PROVIDERS } from '../../../resources/observer/types'
 import { T0, openTempStore, seedSession } from '../../../resources/tests/observer/test-support'
 import { finishRun, startRun } from '../../../resources/store/observer-store'
 
@@ -105,7 +106,7 @@ test('PUT upserts one row per host, which the observer then resolves', async () 
   expect(resolveObserverSettings(store.db, 'opencode')).toMatchObject({ provider: 'claude-cli', model: 'haiku', source: 'host' })
   store.db.close()
   daemon = startDaemon({ dataDir, port: 0, fallbackDrainMs: 60_000, log: (line) => logs.push(line) })
-  expect(logs).toContain('observer settings saved host=opencode provider=claude-cli enabled=true schedule=default')
+  expect(logs).toContain('observer settings saved host=opencode provider=claude-cli enabled=true schedule=default fallback=none')
 })
 
 test('PUT with schedule save stores it and GET returns it', async () => {
@@ -274,4 +275,59 @@ test('without a key store the token route says so instead of keeping the token a
   const response = await tokenRoute(daemon.port, 'PUT', { token: TOKEN })
   expect(response.status).toBe(503)
   expect(await response.text()).not.toContain(TOKEN)
+})
+
+const MAIN = { host: 'claude-code', provider: 'claude-cli', model: 'haiku' }
+const LOCAL = { provider: 'openai-compatible', model: 'qwen2.5:3b', endpoint: 'http://127.0.0.1:11434/v1' }
+const storedRows = async () => ((await (await get()).json()) as { rows: Record<string, unknown>[] }).rows
+
+test('PUT stores a fallback, keeps it when the body names none, and null removes it', async () => {
+  const saved = await put({ ...MAIN, fallback: { ...LOCAL, model: ` ${LOCAL.model} `, endpoint: `${LOCAL.endpoint}/` } })
+  expect(saved.status).toBe(200)
+  expect(((await saved.json()) as { saved: Record<string, unknown> }).saved.fallback).toEqual({ ...LOCAL, credentialRef: null })
+  expect(logs).toContain('observer settings saved host=claude-code provider=claude-cli enabled=true schedule=default fallback=openai-compatible')
+  expect(logs.join('\n')).not.toContain('11434')
+
+  expect((await put({ ...MAIN, enabled: false })).status).toBe(200)
+  expect((await storedRows())[0]).toMatchObject({ enabled: false, fallback: { ...LOCAL, credentialRef: null } })
+
+  expect((await put({ ...MAIN, fallback: null })).status).toBe(200)
+  expect((await storedRows())[0]).not.toHaveProperty('fallback')
+})
+
+test('the fallback goes through the rules of the main model, with errors that say fallback', () => {
+  const parse = (fallback: unknown) => parseSettingsPut({ ...MAIN, fallback })
+  const refused = (error: string) => ({ ok: false, error }) as const
+  expect(parse('openrouter')).toEqual(refused('fallback must be an object or null'))
+  expect(parse({ provider: 'bogus', model: 'm' })).toEqual(refused(`fallback provider must be one of ${OBSERVER_PROVIDERS.join(', ')}`))
+  expect(parse({ provider: 'openrouter', model: '  ' })).toEqual(refused('fallback model must be a non-empty string'))
+  expect(parse({ provider: 'openai-compatible', model: 'm' })).toEqual(refused('fallback endpoint is needed for openai-compatible'))
+  expect(parse({ ...LOCAL, endpoint: 'http://10.1.2.3/v1' })).toEqual(refused('fallback endpoint must use https unless it is on this machine (127.0.0.1, ::1 or localhost)'))
+  expect(parse({ provider: 'goose-cli', model: 'claude-code/sonnet' })).toMatchObject({ ok: false, error: expect.stringMatching(/^fallback goose-cli models are /) })
+  expect(parse({ provider: 'openrouter', model: 'm', credentialRef: 'db-key' })).toEqual(refused('fallback credentialRef names a key Kinfold keeps for itself'))
+  expect(parse({ ...LOCAL, credentialRef: 'anthropic' })).toEqual(refused('fallback credentialRef names the key of another provider'))
+  expect(parse({ provider: 'codex-cli', model: 'gpt-x', credentialRef: 'openrouter', endpoint: 'https://x.example.com' })).toMatchObject({ ok: true, value: { fallback: { provider: 'codex-cli', model: 'gpt-x', credentialRef: null } } })
+})
+
+test('parseSettingsPut tells an absent fallback from a removed one', () => {
+  const absent = parseSettingsPut(MAIN)
+  expect(absent.ok && 'fallback' in absent.value).toBe(false)
+  expect(parseSettingsPut({ ...MAIN, fallback: null })).toMatchObject({ ok: true, value: { fallback: null } })
+})
+
+test('a main model and a fallback on one service are a 400, in one body or against the stored fallback', async () => {
+  const together = await put({ ...MAIN, fallback: { provider: 'claude-cli', model: 'sonnet' } })
+  expect(together.status).toBe(400)
+  expect(await together.json()).toEqual({ error: SAME_SERVICE_FALLBACK })
+  expect(await storedRows()).toEqual([])
+
+  expect((await put({ ...MAIN, fallback: LOCAL })).status).toBe(200)
+  const before = await storedRows()
+  const main = { host: 'claude-code', provider: 'openai-compatible', model: 'llama3.2', endpoint: LOCAL.endpoint }
+  const against = await put(main)
+  expect(against.status).toBe(400)
+  expect(await against.json()).toEqual({ error: SAME_SERVICE_FALLBACK })
+  expect(await storedRows()).toEqual(before)
+  expect((await put({ ...main, host: 'codex' })).status).toBe(200)
+  expect((await put({ ...main, fallback: null })).status).toBe(200)
 })
