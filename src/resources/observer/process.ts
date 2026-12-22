@@ -30,10 +30,11 @@ import { parseObserverOutput } from './parse'
 import { DEFAULT_PROMPT_LIMITS, type PromptLimits, buildObserverPrompt } from './prompt'
 import type { RunnerFactory } from './runners'
 import { providerBackoff, returnsToPending } from './backoff'
+import { FALLBACK_CLASS } from './fallback'
 import type { SafetyGate } from './safety-gate'
 import { fallbackSettings, resolveObserverSettings, settingsFingerprint } from './settings'
 import { toSourceEvent } from './sources'
-import { ObserverError, type ObserverErrorClass, type ObserverEvent, type ObserverSettings, type RunnerUsage, toObserverError } from './types'
+import { ObserverError, type ObserverEvent, type ObserverSettings, type RunnerUsage, toObserverError } from './types'
 import { type WriteCounts, writeBatchResult } from './write'
 
 export const MAX_BATCH_EVENTS = 50
@@ -113,9 +114,6 @@ function describe({ session, choice, fallbackFor }: Route, outcome: BatchOutcome
   }
   return `${head} status=${outcome.status}`
 }
-
-/** The one failure of a main model that sends a batch to its fallback. */
-const FALLBACK_CLASS: ObserverErrorClass = 'rate_limited'
 
 interface PendingBatch {
   session: ObserverSession

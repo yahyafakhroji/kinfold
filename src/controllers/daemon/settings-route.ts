@@ -6,6 +6,7 @@
 
 import type { Parsed } from '../../resources/context/types'
 import { backoffLine, clearBackoff, providerBackoffs } from '../../resources/observer/backoff'
+import { type FallbackInUse, fallbackInUse } from '../../resources/observer/fallback'
 import type { ProbeFailure } from '../../resources/observer/safety-gate'
 import { KNOWN_HOSTS, isRecord } from '../../system/contract/event'
 import { checkEndpoint } from '../../resources/observer/endpoint'
@@ -38,6 +39,8 @@ export interface ObserverSettingsView {
   probe: ProbeFailure[]
   /** Providers that keep failing and wait between tries (observer/backoff.ts). */
   backoff: BackoffView[]
+  /** Agents whose summaries are going to their fallback model (observer/fallback.ts). */
+  fallbacks: FallbackInUse[]
   effective: EffectiveSettings[]
   /** What the claude-cli observer signs in with: a stored long-lived token, the CLI's own login, or unknown when the key store cannot be asked. */
   claudeAuth: ClaudeAuth
@@ -200,7 +203,9 @@ export function observerSettingsView(db: Database, probe: readonly ProbeFailure[
   const backoff = providerBackoffs(db).map((entry) => ({
     provider: entry.provider, errorClass: entry.errorClass, failures: entry.failures, since: entry.since, retryAt: entry.retryAt, line: backoffLine(entry, now, { claudeToken: claudeAuth === 'token' }),
   }))
-  return { rows, safety, probe: probe.map(({ provider, errorClass }) => ({ provider, errorClass })), backoff, effective: hosts.map((host) => effectiveFor(db, host)), claudeAuth }
+  const effective = hosts.map((host) => effectiveFor(db, host))
+  const fallbacks = effective.flatMap((entry) => ('settings' in entry ? fallbackInUse(db, entry.host, entry.settings, now) ?? [] : []))
+  return { rows, safety, probe: probe.map(({ provider, errorClass }) => ({ provider, errorClass })), backoff, fallbacks, effective, claudeAuth }
 }
 
 /** One transaction: a body that names no fallback keeps the stored one, so the pair is checked against the row it replaces. */

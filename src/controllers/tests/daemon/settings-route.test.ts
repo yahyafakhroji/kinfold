@@ -10,6 +10,7 @@ import { observerSettingsView, parseSettingsPut, settingsHandlers } from '../../
 import { OBSERVER_PROVIDERS } from '../../../resources/observer/types'
 import { T0, openTempStore, seedSession } from '../../../resources/tests/observer/test-support'
 import { finishRun, startRun } from '../../../resources/store/observer-store'
+import { upsertObserverSettings } from '../../../resources/store/observer-settings-store'
 import { listSafety, recordSafety } from '../../../resources/store/observer-safety-store'
 
 let root: string
@@ -46,6 +47,7 @@ test('GET reports the built-in defaults for every known host before any row exis
     safety: [],
     probe: [],
     backoff: [],
+    fallbacks: [],
     claudeAuth: 'login',
     effective: [
       { host: 'claude-code', settings: { provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, source: 'built-in' } },
@@ -86,6 +88,23 @@ test('the view lists each provider that is backing off, with the line status and
     expect(view.backoff).toEqual([{
       provider: 'claude-cli', errorClass: 'exit_nonzero', failures: 2, since: T0, retryAt: T0 + 11_000 + 120_000,
       line: expect.stringMatching(/^claude-cli has failed 2 times since .+: exit_nonzero; retrying at .+; check `claude` works in a terminal$/),
+    }])
+  } finally {
+    temp.cleanup()
+  }
+})
+
+test('the view lists an agent whose fallback is writing its summaries, once', () => {
+  const temp = openTempStore('kinfold-view-fallback-')
+  try {
+    upsertObserverSettings(temp.store.db, { host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, fallback: { provider: 'codex-cli', model: 'gpt-5-mini', credentialRef: null } }, T0)
+    expect(observerSettingsView(temp.store.db, [], T0 + 20_000).fallbacks).toEqual([])
+    const session = seedSession(temp.store, 'claude-code', 's1')
+    const id = startRun(temp.store.db, { sessionId: session, host: 'claude-code', provider: 'claude-cli', model: 'haiku', eventCount: 1, startedAt: T0 + 1_000 })
+    finishRun(temp.store.db, id, 'failed', 'rate_limited: claude exited 1', T0 + 2_000)
+    expect(observerSettingsView(temp.store.db, [], T0 + 20_000).fallbacks).toEqual([{
+      host: 'claude-code', main: 'claude-cli', fallback: 'codex-cli/gpt-5-mini', retryAt: T0 + 62_000,
+      line: expect.stringMatching(/^claude-cli is out of usage \(rate_limited\); Kinfold tries it again at .+\. Until it answers, summaries go to codex-cli\/gpt-5-mini$/),
     }])
   } finally {
     temp.cleanup()

@@ -127,7 +127,7 @@ export function providerBackoffs(db: Database): ProviderBackoff[] {
 /** The command a CLI login provider runs, so the line can say what to try by hand. */
 const CLI_COMMANDS: Readonly<Record<string, string>> = { 'claude-cli': 'claude', 'codex-cli': 'codex', 'opencode-cli': 'opencode', 'goose-cli': 'goose' }
 
-function when(ms: number): string {
+export function when(ms: number): string {
   const date = new Date(ms)
   const pad = (value: number): string => String(value).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
