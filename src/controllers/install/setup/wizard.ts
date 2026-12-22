@@ -1,14 +1,16 @@
-// The setup wizard's questions: folder, agents, an observer per agent,
-// encryption, port, update check, the impact test, then a summary. It only asks; the answer set
-// goes to the plan, so a Ctrl-C or a closed stdin anywhere leaves nothing
-// written. Without a terminal, or under --yes, nothing is asked and each step
-// takes its flag, then the saved value, then the default.
+// The setup wizard's questions: folder, agents, an observer and its fallback
+// per agent, encryption, port, update check, the impact test, then a summary.
+// It only asks; the answer set goes to the plan, so a Ctrl-C or a closed
+// stdin anywhere leaves nothing written. Without a terminal, or under --yes,
+// nothing is asked and each step takes its flag, then the saved value, then
+// the default.
 
 import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { LOCAL_ENDPOINT, PRESET_LABELS, listOllamaModels, listOpenRouterFreeModels } from '../../../resources/observer/free-models'
 import { FREE_HINT, type FreeListing, type FreeLists, type FreePick, type OllamaListing, askFreeModel, askLocalModel, heading, localChoice } from './free-choices'
-import { PROVIDER_HINTS, askEndpoint, askModel } from './provider-questions'
+import { fallbackAsker } from './fallback-question'
+import { askEndpoint, askModel, providerChoice } from './provider-questions'
 import { isEndpointProvider } from '../../../resources/observer/settings'
 import { OBSERVER_PROVIDERS, type ObserverMode, type ObserverProvider, UNPROVEN_CLI_PROVIDERS, observerMode } from '../../../resources/observer/types'
 import { readDisplayFile } from '../../../resources/context/display-file'
@@ -49,6 +51,7 @@ import {
   withMode,
 } from '../observer-choice'
 import { type MissingClis, missingClis } from '../observer-clis'
+import { fallbackText, requireTokenUser, withFallback } from '../observer-fallback'
 import { type PathAnswer, type PathFlag, pathQuestionNeeded, planPathSetup } from '../path-setup'
 import { PromptCancelled } from '../prompt/prompts'
 import type { Choice, Prompts } from '../../../resources/install-plan/ports'
@@ -304,12 +307,7 @@ interface CandidateContext {
  */
 function observerChoices(current: Candidate, missing: MissingClis, offerOff: boolean, ollama: OllamaListing): { choices: Choice<ProviderPick>[]; initial: ProviderPick } {
   const stale = missing.get(current.input.provider)
-  const providers = OBSERVER_PROVIDERS.map((provider): Choice<ProviderPick> => {
-    const reason = missing.get(provider)
-    const hint = PROVIDER_HINTS[provider]
-    if (reason !== undefined) return { value: provider, label: provider, disabled: reason }
-    return hint === undefined ? { value: provider, label: provider } : { value: provider, label: provider, hint }
-  })
+  const providers = OBSERVER_PROVIDERS.map((provider): Choice<ProviderPick> => providerChoice(provider, missing.get(provider)))
   // Listed so the reason is seen, never pickable: each would run an agent no live check has proven safe.
   const unproven = Object.entries(UNPROVEN_CLI_PROVIDERS).map(([provider, reason]): Choice<ProviderPick> => ({ value: 'unproven', label: provider, disabled: reason }))
   const first: Choice<ProviderPick> = {
@@ -378,7 +376,10 @@ async function observerFor(env: InstallEnv, ask: Prompts, profile: AgentProfile,
   for (let attempt = 0; attempt < MAX_CHOICE_ATTEMPTS; attempt += 1) {
     const candidate = await pick(attempt)
     const result = await chooseObserverWith(env, host, candidate, choice, session)
-    if (!('failed' in result)) return result
+    if ('failed' in result) continue
+    // An agent --observer answered is asked nothing more, unless its own fallback flag fails the check.
+    const asks = attempt > 0 || flag === undefined || choice.fallbacks?.some((entry) => entry.host === host) === true
+    return withFallback(env, result, choice, session, asks ? fallbackAsker(ask, { env, name: profile.name, clis, lists, saved, embeddingUrl: choice.embeddingUrl }) : null)
   }
   throw new ChoiceError(`no working observer for ${host} after ${MAX_CHOICE_ATTEMPTS} tries`)
 }
@@ -414,9 +415,7 @@ async function observersStep(env: InstallEnv, ask: Prompts | null, state: SetupS
   const session = newCredentialSession()
   const choices: ObserverChoice[] = []
   for (const host of hosts) choices.push(await observerFor(env, ask, profiles[host], flags, options, saved, clis, lists, session))
-  if (options.observerTokenStdin === true && !choices.some((choice) => choice.input.enabled && choice.input.provider === 'claude-cli')) {
-    throw new ChoiceError('--observer-token-stdin is for the claude-cli observer, and no agent here uses it')
-  }
+  if (options.observerTokenStdin === true) requireTokenUser(choices)
   return choices
 }
 
@@ -528,7 +527,7 @@ async function summaryStep(env: InstallEnv, ask: Prompts, answers: SetupAnswers,
   const rows = [
     `Memory folder   ${tildeHome(env, answers.dataDir)}`,
     `Agents          ${answers.hosts.length === 0 ? 'none' : answers.hosts.join(', ')}`,
-    ...answers.observers.map((observer) => `Observer        ${observer.input.host}: ${describeInput(observer.input)} (${observer.check})`),
+    ...answers.observers.map((observer) => `Observer        ${observer.input.host}: ${describeInput(observer.input)} (${observer.check})${fallbackText(observer.input)}`),
     `Encryption      ${ENCRYPTION_TEXT[answers.encryption.kind]}`,
     `Port            ${answers.port}`,
     `Updates         ${LEVEL_TEXT[updateLevel(answers)]}`,

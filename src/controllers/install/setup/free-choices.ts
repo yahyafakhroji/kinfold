@@ -27,16 +27,22 @@ export interface FreeLists {
 /** The name asked for at another model…: not empty, and within the model rules. */
 const localNameProblem = (value: string): string | null => (value.trim() === '' ? 'a model name is needed' : modelProblem('openai-compatible', value.trim()))
 
+const savedLocalModel = (current: Candidate): string | undefined => (presetOf(current.input) === 'local-ollama' ? current.input.model : undefined)
+
+/** Where the Local model question starts: the current model if Ollama still has it, else the suggested one. */
+export function localSuggestion(models: readonly LocalModel[], current: Candidate): string {
+  return suggestedLocalModel(models.slice(0, MAX_LISTED_MODELS), savedLocalModel(current)) ?? ''
+}
+
 /** One of Ollama's chat models, or another typed; the select starts on the current one if Ollama still has it, else on the suggested one. */
 export async function askLocalModel(ask: Prompts, name: string, models: readonly LocalModel[], current: Candidate): Promise<string> {
   const shown = models.slice(0, MAX_LISTED_MODELS)
-  const saved = presetOf(current.input) === 'local-ollama' ? current.input.model : undefined
-  const suggested = suggestedLocalModel(shown, saved) ?? ''
+  const suggested = localSuggestion(models, current)
   const question = `Local model for ${name}:`
   const listed = shown.map((model): Choice<string> => (model.sizeBytes === null ? { value: model.name, label: model.name } : { value: model.name, label: model.name, hint: formatSize(model.sizeBytes) }))
   const picked = await ask.select(question, [...listed, { value: ANOTHER_MODEL, label: ANOTHER_MODEL_LABEL }], suggested)
   if (picked !== ANOTHER_MODEL) return picked
-  const initial = saved ?? suggested
+  const initial = savedLocalModel(current) ?? suggested
   return (await ask.text(question, initial, localNameProblem)).trim()
 }
 
