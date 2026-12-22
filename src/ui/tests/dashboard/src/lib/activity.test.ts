@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { PROBLEMS, activitySentence } from '../../../../dashboard/src/lib/activity'
+import { PROBLEMS, activitySentence, problemText } from '../../../../dashboard/src/lib/activity'
 import { OBSERVER_ERROR_CLASSES } from '../../../../../resources/observer/types'
 import type { ActivityRow } from '../../../../dashboard/src/lib/types'
 
@@ -17,4 +17,8 @@ test('each kind reads as a sentence', () => {
 
 test('every error class the daemon knows has words', () => {
   expect([...OBSERVER_ERROR_CLASSES, 'other'].filter((name) => PROBLEMS[name] === undefined)).toEqual([])
+})
+
+test('a usage limit reads as one', () => {
+  expect(problemText('rate_limited')).toBe('the service says its usage limit is reached')
 })

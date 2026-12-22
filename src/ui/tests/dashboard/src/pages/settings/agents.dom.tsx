@@ -1,0 +1,158 @@
+import { expect, test } from 'bun:test'
+import type { Choice, SettingsView } from '../../../../../dashboard/src/pages/settings/warnings'
+import { fakeDaemon, useDom } from '../../test/dom'
+
+useDom()
+
+const LOCAL = { provider: 'openai-compatible', model: 'qwen2.5:7b', credentialRef: null, endpoint: 'http://127.0.0.1:11434/v1' }
+const MAIN = { provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, schedule: 'default' as const, source: 'host' as const }
+const LINE = 'claude-cli is out of usage (rate_limited); Kinfold tries it again at 15:00. Until it answers, summaries go to Local model (Ollama) · qwen2.5:7b'
+const LIMITED = { provider: 'claude-cli', errorClass: 'rate_limited', line: 'claude-cli failed 3 times' }
+const CLEARED = 'The fallback was cleared: it used the same service as the main model.'
+const WAIT = 'Wait for the reset'
+
+const view = (settings: Partial<Choice>, change: Partial<SettingsView> = {}): SettingsView => ({
+  rows: [], effective: [{ host: 'claude-code', settings: { ...MAIN, ...settings } }], safety: [], probe: [], backoff: [], fallbacks: [], ...change,
+})
+
+async function open(answer: SettingsView) {
+  const { fireEvent, render, within } = await import('@testing-library/react/pure')
+  const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
+  const { AgentsSection } = await import('../../../../../dashboard/src/pages/settings/agents')
+  const daemon = fakeDaemon({
+    '/observer/settings': (init) => (init?.method === 'PUT' ? { body: { saved: {} } } : { body: answer }),
+    '/observer/test': { body: { ok: true } },
+    '/observer/recheck': { body: { cleared: 1 } },
+    '/observer/models': { body: { ok: true, models: ['qwen2.5:7b'] } },
+    '/central/status': { body: { role: 'local' } },
+  })
+  globalThis.fetch = daemon.fetch as typeof fetch
+  const screen = render(<QueryClientProvider client={new QueryClient()}><AgentsSection /></QueryClientProvider>)
+  const card = within((await screen.findByText('Claude Code')).closest('details')!)
+  const pick = (label: string, value: string) => fireEvent.change(card.getByLabelText(label), { target: { value } })
+  const sent = async (method: string, path: string): Promise<Record<string, unknown>> => {
+    const { waitFor } = await import('@testing-library/react/pure')
+    return waitFor(() => {
+      const call = daemon.calls.find((entry) => entry.method === method && entry.path === path)
+      if (call === undefined) throw new Error(`no ${method} ${path} yet`)
+      return call.body as Record<string, unknown>
+    })
+  }
+  const save = () => {
+    fireEvent.click(card.getByRole('button', { name: 'Save' }))
+    return sent('PUT', '/observer/settings')
+  }
+  return { card, pick, save, sent, click: (role: string, name: string) => fireEvent.click(card.getByRole(role, { name })) }
+}
+
+const selected = (element: HTMLElement): string => {
+  const select = element as HTMLSelectElement
+  return select.options[select.selectedIndex]?.textContent ?? ''
+}
+
+test('an agent without a fallback waits, and its main service cannot be the fallback', async () => {
+  const { card, save } = await open(view({ provider: 'openrouter', model: 'a/b' }))
+  expect(card.getByRole('group', { name: 'When this model is out of usage' })).toBeDefined()
+  const service = card.getByLabelText('Fallback service') as HTMLSelectElement
+  expect(selected(service)).toBe(WAIT)
+  expect([...service.options].filter((option) => option.disabled).map((option) => option.value)).toEqual(['preset:openrouter-free', 'openrouter'])
+  expect(card.queryByLabelText('Fallback model')).toBeNull()
+  expect(await save()).toMatchObject({ host: 'claude-code', provider: 'openrouter', fallback: null })
+})
+
+test('a picked fallback gets its own fields, is tested as a main model and is saved', async () => {
+  const { card, pick, save, sent, click } = await open(view({}))
+  pick('Fallback service', 'openai-api')
+  pick('Fallback model', 'gpt-6-luna')
+  expect(card.getByLabelText('Fallback key name in the keychain')).toBeDefined()
+  click('button', 'Test the fallback')
+  const tested = await sent('POST', '/observer/test')
+  expect(tested).toEqual({ host: 'claude-code', provider: 'openai-api', model: 'gpt-6-luna', credentialRef: null, enabled: true, schedule: 'default' })
+  expect(await card.findByText('The model answered')).toBeDefined()
+  expect(await save()).toMatchObject({ provider: 'claude-cli', fallback: { provider: 'openai-api', model: 'gpt-6-luna', credentialRef: null } })
+})
+
+test('moving the main model to the fallback\'s service clears the fallback, says so, and saves that even for Off', async () => {
+  const { card, pick, save, click } = await open(view({ fallback: { provider: 'openrouter', model: 'g/x:free', credentialRef: null } }))
+  expect(selected(card.getByLabelText('Fallback service'))).toBe('OpenRouter free model')
+  pick('Model service', 'openrouter')
+  expect(card.getByText(CLEARED)).toBeDefined()
+  expect(selected(card.getByLabelText('Fallback service'))).toBe(WAIT)
+  click('radio', 'Off')
+  expect(card.queryByRole('group', { name: 'When this model is out of usage' })).toBeNull()
+  expect(card.getByText(CLEARED)).toBeDefined()
+  expect(await save()).toMatchObject({ enabled: false, fallback: null })
+})
+
+test('moving the main model to Ollama hides the section and still says the fallback was cleared', async () => {
+  const { card, pick } = await open(view({ fallback: LOCAL }))
+  pick('Model service', 'preset:local-ollama')
+  expect(card.queryByRole('group', { name: 'When this model is out of usage' })).toBeNull()
+  expect(card.getByText(CLEARED)).toBeDefined()
+})
+
+test('an unusable saved fallback is shown and kept by another change, and Wait removes it', async () => {
+  const problem = 'fallback: unknown observer provider in observer_settings (host)'
+  const kept = await open(view({ fallbackProblem: problem }))
+  expect(kept.card.getByRole('alert').textContent).toContain(problem)
+  kept.pick('Model', 'sonnet')
+  const body = await kept.save()
+  expect(body).toMatchObject({ model: 'sonnet' })
+  expect(body).not.toHaveProperty('fallback')
+  const { cleanup } = await import('@testing-library/react/pure')
+  cleanup()
+  const removed = await open(view({ fallbackProblem: problem }))
+  removed.pick('Fallback service', 'wait')
+  expect(await removed.save()).toMatchObject({ fallback: null })
+})
+
+test('moving the main model to the service of an unusable saved fallback clears it', async () => {
+  const row = { host: 'claude-code', ...MAIN, fallback: { provider: 'openrouter', model: '', credentialRef: null } }
+  const { card, pick, save } = await open(view({ fallbackProblem: 'fallback: empty observer model in observer_settings (host)' }, { rows: [row] }))
+  pick('Model service', 'openrouter')
+  expect(card.getByText(CLEARED)).toBeDefined()
+  expect(await save()).toMatchObject({ provider: 'openrouter', fallback: null })
+})
+
+test('an agent on its fallback shows a neutral notice in place of the failure', async () => {
+  const { card } = await open(view({ fallback: LOCAL }, { backoff: [LIMITED], fallbacks: [{ host: 'claude-code', main: 'claude-cli', fallback: 'x', retryAt: 1, line: LINE }] }))
+  expect(card.getByText('Using fallback')).toBeDefined()
+  expect(card.getByText(LINE).getAttribute('role')).toBe('status')
+  expect(card.queryByRole('alert')).toBeNull()
+  expect(card.queryByText('Needs a look')).toBeNull()
+})
+
+test('an expired login still warns for an agent listed as on its fallback', async () => {
+  const { card } = await open(view({ fallback: LOCAL }, { backoff: [{ ...LIMITED, errorClass: 'auth_expired' }], fallbacks: [{ host: 'claude-code', main: 'claude-cli', fallback: 'x', retryAt: 1, line: LINE }] }))
+  expect(card.getByRole('alert').textContent).toContain('Summaries keep failing')
+  expect(card.getByText('Needs a look')).toBeDefined()
+})
+
+test('a fallback CLI stopped by the safety check can be checked again from its section', async () => {
+  const { card, click, sent } = await open(view({ fallback: { provider: 'codex-cli', model: 'gpt-5-mini', credentialRef: null } }, { safety: [{ provider: 'codex-cli', status: 'failed', errorClass: 'safety_check_failed' }] }))
+  expect(card.getByText('Needs a look')).toBeDefined()
+  const { within } = await import('@testing-library/react/pure')
+  const section = within(card.getByRole('group', { name: 'When this model is out of usage' }))
+  expect(section.getByRole('alert').textContent).toContain('failed Kinfold\'s safety check')
+  click('button', 'Check again')
+  expect(await sent('POST', '/observer/recheck')).toEqual({ provider: 'codex-cli' })
+})
+
+test('an older hub gets the page as before: no fallback section, none in the body', async () => {
+  const { card, save } = await open(view({}, { fallbacks: undefined, backoff: [LIMITED] }))
+  expect(card.queryByLabelText('Fallback service')).toBeNull()
+  expect(card.getByRole('alert').textContent).toContain('Summaries keep failing')
+  expect(await save()).not.toHaveProperty('fallback')
+})
+
+test('a main model on this machine never needs a look over its fallback, unless that one blocks saving', async () => {
+  const stopped = { safety: [{ provider: 'codex-cli', status: 'failed', errorClass: 'safety_check_failed' }] }
+  const quiet = await open(view({ ...LOCAL, fallback: { provider: 'codex-cli', model: 'gpt-5-mini', credentialRef: null } }, stopped))
+  expect(quiet.card.queryByText('Needs a look')).toBeNull()
+  const { cleanup } = await import('@testing-library/react/pure')
+  cleanup()
+  const blocked = await open(view({ ...LOCAL, fallbackProblem: 'the fallback uses the same service as the main model; pick another service, or none' }))
+  expect(blocked.card.getByText('Needs a look')).toBeDefined()
+  blocked.pick('Fallback service', 'wait')
+  expect(await blocked.save()).toMatchObject({ fallback: null })
+})

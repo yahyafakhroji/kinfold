@@ -13,14 +13,14 @@ import { Field } from './section'
 export type ClaudeAuth = 'token' | 'login' | 'unknown'
 
 export interface TokenView {
-  effective: ({ host: string; settings: { provider: string; enabled: boolean } } | { host: string; error: string })[]
+  effective: ({ host: string; settings: { provider: string; enabled: boolean; fallback?: { provider: string } } } | { host: string; error: string })[]
   claudeAuth?: ClaudeAuth
 }
 
-/** An agent summarises through claude-cli, and the daemon is new enough to keep a token. */
+/** An agent summarises through claude-cli, as its main model or its fallback, and the daemon is new enough to keep a token. */
 export function showsClaudeToken(view: TokenView): boolean {
   if (view.claudeAuth === undefined) return false
-  return view.effective.some((entry) => 'settings' in entry && entry.settings.enabled && entry.settings.provider === 'claude-cli')
+  return view.effective.some((entry) => 'settings' in entry && entry.settings.enabled && [entry.settings.provider, entry.settings.fallback?.provider].includes('claude-cli'))
 }
 
 export function claudeAuthText(auth: ClaudeAuth): string {

@@ -34,6 +34,8 @@ export function useDom(): void {
     cleanup()
   })
   afterAll(async () => {
+    // React may still have a commit queued after the last cleanup, and it reads `window`.
+    await new Promise((resolve) => setTimeout(resolve, 0))
     await GlobalRegistrator.unregister()
   })
 }

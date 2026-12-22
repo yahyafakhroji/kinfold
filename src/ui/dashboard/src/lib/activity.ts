@@ -21,7 +21,7 @@ export const PROBLEMS: Readonly<Record<string, string>> = {
   safety_check_failed: 'the model failed Kinfold\'s safety check',
   auth_expired: 'its sign-in expired',
   not_logged_in: 'its command-line tool is not signed in',
-  rate_limited: 'the service asked Kinfold to slow down',
+  rate_limited: 'the service says its usage limit is reached',
   other: 'something unexpected went wrong',
 }
 
