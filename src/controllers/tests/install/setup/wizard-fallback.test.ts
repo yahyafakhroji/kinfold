@@ -299,11 +299,32 @@ test('moving the main model to the saved fallback\'s service drops the fallback,
   expect(result.answers.observers[0]?.input).toMatchObject({ provider: 'openrouter', fallback: null })
 })
 
-test('Enter on Waits leaves a saved fallback that could not be read as it is stored', async () => {
-  const result = await run({ saved: MAIN, state: { unreadFallbacks: [HOST] } })
-  expect(times(result, FALLBACK)).toBe(1)
+const UNREAD = { saved: MAIN, state: { unreadFallbacks: [HOST] } } satisfies RunOptions
+
+test('a saved fallback that could not be read has a first row of its own, and Enter leaves it as it is stored', async () => {
+  const result = await run(UNREAD)
+  expect(rowsOf(result, FALLBACK).slice(0, 2)).toEqual([{ label: 'Keeps the saved fallback', hint: 'could not be read' }, WAITS_ROW])
+  expect(startOf(result, FALLBACK)).toBe('Keeps the saved fallback')
   expect(result.answers.observers[0]?.input).not.toHaveProperty('fallback')
   expect(result.w.out).toContain('fallback for claude-code: the saved one could not be read; if there is one, it is kept')
+  expect(result.summary).toContain('Observer        claude-code: claude-cli/haiku (unchanged); saved fallback kept, could not be read')
+})
+
+test('Waits removes a saved fallback that could not be read, at once or after a pick that failed', async () => {
+  const picked = await run({ ...UNREAD, answers: { [FALLBACK]: [WAITS] } })
+  expect(fallbackOf(picked)).toBeNull()
+  expect(picked.summary).toContain('Observer        claude-code: claude-cli/haiku (unchanged)')
+  await picked.w.cleanup()
+  const failed = await run({ ...UNREAD, answers: { [FALLBACK]: [FREE_ROW, WAITS] }, world: { runner: failingOnce('openrouter') } })
+  expect(times(failed, FALLBACK)).toBe(2)
+  expect(fallbackOf(failed)).toBeNull()
+})
+
+test('a saved fallback whose CLI is gone says so on its row', async () => {
+  const fallback: ObserverFallback = { provider: 'opencode-cli', model: 'a/b', credentialRef: null }
+  const result = await run({ saved: { ...MAIN, fallback } })
+  expect(rowsOf(result, FALLBACK)[0]).toEqual({ label: 'Keeps opencode-cli/a/b', hint: 'saved', warn: 'opencode not installed; pick another' })
+  expect(fallbackOf(result)).toEqual(fallback)
 })
 
 const CLAUDE_FALLBACK: ObserverFallback = { provider: 'claude-cli', model: 'haiku', credentialRef: null }

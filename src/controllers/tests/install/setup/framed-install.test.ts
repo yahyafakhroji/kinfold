@@ -237,7 +237,7 @@ test('a failure is said once on a terminal, in a dry run too', async () => {
 
 test('a note the person has to act on shows above the bar: Codex asks for its hooks to be trusted', async () => {
   const made = program({ codexVersion: 'codex-cli 0.50.0' })
-  // folder, agents, summaries and observer x2, port, updates, impact test, embeddings, PATH, summary
+  // folder, agents, summaries, observer and fallback x2, port, updates, impact test, embeddings, PATH, summary
   const term = onTerminal(made, Array(14).fill(ENTER))
   expect(await install(made.w.env, { ...made.options, yes: false })).toBe(EXIT_OK)
   expect(screenLines(term.output())).toContain(`! ${CODEX_TRUST_NOTE}`)

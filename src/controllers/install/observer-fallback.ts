@@ -128,7 +128,8 @@ export function plainFallbackAsker(env: InstallEnv, options: ChoiceOptions): Ask
     const host = choice.input.host as InstallHost
     // The model and address questions suggest what the agent's saved row holds, which here is its fallback.
     const aware: ChoiceOptions = saved === null ? options : { ...options, saved: new Map([...(options.saved ?? []), [host, { host, enabled: true, ...saved }]]) }
-    const question = `When ${choice.input.provider}/${choice.input.model} is out of usage, ${options.agentName?.(host) ?? host}: wait, local, openrouter-free or provider:model (Enter for ${saved === null ? 'wait' : observerLabel(saved)}) > `
+    const enter = saved !== null ? `Enter for ${observerLabel(saved)}` : options.fallbackUnread?.(host) === true ? 'Enter to keep the saved one' : 'Enter for wait'
+    const question = `When ${choice.input.provider}/${choice.input.model} is out of usage, ${options.agentName?.(host) ?? host}: wait, local, openrouter-free or provider:model (${enter}) > `
     for (let attempt = 0; attempt < MAX_CHOICE_ATTEMPTS; attempt += 1) {
       const answer = (await env.io.ask(question)).trim()
       if (answer === '') return { fallback: saved, origin: 'saved' }

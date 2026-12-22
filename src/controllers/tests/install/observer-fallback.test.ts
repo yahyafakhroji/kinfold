@@ -313,3 +313,12 @@ test('fallbackText names the fallback, and is empty without one or while the age
   expect(fallbackText(MAIN)).toBe('')
   expect(fallbackText({ ...MAIN, enabled: false, fallback: LOCAL })).toBe('')
 })
+
+test('the plain question offers Enter to keep a saved fallback that could not be read, and wait removes it', async () => {
+  const w = make({ interactive: true, answers: ['', '', '', '', '', 'wait'] })
+  const asked = recordingAsk(w)
+  const unread: ChoiceOptions = { ...options, saved: savedAs(MAIN), fallbackUnread: () => true }
+  expect((await choose(w, unread)).input).not.toHaveProperty('fallback')
+  expect(fallbackQuestions(asked)).toEqual(['When claude-cli/haiku is out of usage, Claude Code: wait, local, openrouter-free or provider:model (Enter to keep the saved one) > '])
+  expect((await choose(w, unread)).input.fallback).toBeNull()
+})

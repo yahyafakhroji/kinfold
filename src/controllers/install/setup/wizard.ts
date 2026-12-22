@@ -379,7 +379,7 @@ async function observerFor(env: InstallEnv, ask: Prompts, profile: AgentProfile,
     if ('failed' in result) continue
     // An agent --observer answered is asked nothing more, unless its own fallback flag fails the check.
     const asks = attempt > 0 || flag === undefined || choice.fallbacks?.some((entry) => entry.host === host) === true
-    return withFallback(env, result, choice, session, asks ? fallbackAsker(ask, { env, name: profile.name, clis, lists, saved, embeddingUrl: choice.embeddingUrl }) : null)
+    return withFallback(env, result, choice, session, asks ? fallbackAsker(ask, { env, name: profile.name, clis, lists, saved, embeddingUrl: choice.embeddingUrl, unread: choice.fallbackUnread?.(host) === true }) : null)
   }
   throw new ChoiceError(`no working observer for ${host} after ${MAX_CHOICE_ATTEMPTS} tries`)
 }
@@ -522,12 +522,15 @@ function commandRow(env: InstallEnv, answers: SetupAnswers, flags: SetupFlags): 
   return summary === null ? null : summary.startsWith(COMMAND_PREFIX) ? summary.slice(COMMAND_PREFIX.length) : summary
 }
 
+/** withFallback names no fallback only where a saved one could not be read, and that one is kept. */
+const reviewFallback = (input: ObserverChoice['input']): string => (input.enabled && input.fallback === undefined ? '; saved fallback kept, could not be read' : fallbackText(input))
+
 async function summaryStep(env: InstallEnv, ask: Prompts, answers: SetupAnswers, flags: SetupFlags, profiles: ProfileTable, embeddings: EmbeddingSettings | null = null): Promise<void> {
   const command = commandRow(env, answers, flags)
   const rows = [
     `Memory folder   ${tildeHome(env, answers.dataDir)}`,
     `Agents          ${answers.hosts.length === 0 ? 'none' : answers.hosts.join(', ')}`,
-    ...answers.observers.map((observer) => `Observer        ${observer.input.host}: ${describeInput(observer.input)} (${observer.check})${fallbackText(observer.input)}`),
+    ...answers.observers.map((observer) => `Observer        ${observer.input.host}: ${describeInput(observer.input)} (${observer.check})${reviewFallback(observer.input)}`),
     `Encryption      ${ENCRYPTION_TEXT[answers.encryption.kind]}`,
     `Port            ${answers.port}`,
     `Updates         ${LEVEL_TEXT[updateLevel(answers)]}`,
