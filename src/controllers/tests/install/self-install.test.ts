@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
+import { readInstallRecord } from '../../../resources/install-plan/setup/record'
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -455,6 +456,18 @@ test('a kept newer program leaves the rest of the install to run, pointed at it'
   // The world is macOS wherever the tests run. On a Windows runner its temp path has backslashes, which a POSIX shell needs quoted.
   const typed = /[\\~]/.test(binPath) ? `'${binPath}'` : binPath
   expect(w.out).toContain(`installed. Check it with: ${typed} status`)
+})
+
+test('an install that replaces the program records its hash, even with every setting unchanged', async () => {
+  const { w, source } = programWorld()
+  expect(await install(w.env, installOptions(source))).toBe(EXIT_OK)
+  expect(readInstallRecord(w.dataDir)?.programSha256).toBe(sha('kinfold program v1\n'))
+  writeFileSync(source, 'kinfold program v2\n')
+  expect(await install(w.env, installOptions(source))).toBe(EXIT_OK)
+  expect(readInstallRecord(w.dataDir)?.programSha256).toBe(sha('kinfold program v2\n'))
+  w.out.length = 0
+  expect(await install(w.env, { ...installOptions(source), dryRun: true })).toBe(EXIT_OK)
+  expect(w.out.join('\n')).not.toContain('record the install channel')
 })
 
 test('replacing the program plans a service stop before the copy', async () => {

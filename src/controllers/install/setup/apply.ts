@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { DATA_DIR_NAME } from '../../../system/names'
 import { osOf } from '../../../system/platform/platform'
 import { DB_KEY_REF } from '../../../resources/secrets/credentials'
+import { RESTART_SESSIONS } from '../../update/keychain-text'
 import { fileState } from '../../../resources/sqlite/open'
 import { DB_FILE } from '../../../resources/store/data-dir'
 import { storedDbKey } from '../db-encryption'
@@ -165,9 +166,10 @@ export async function applySetup(env: InstallEnv, state: SetupState, answers: Se
       }
     }
     for (const line of doneLines(env, answers, state, plan.path)) env.out(line)
+    if (plan.movesKeychain) env.out(RESTART_SESSIONS)
     if (view !== undefined) {
       const summary = doneSummary(env, answers, state, plan.path)
-      view.finish('Installed', summary.rows, summary.next)
+      view.finish('Installed', [...summary.rows, ...(plan.movesKeychain ? [{ mark: 'warn', text: RESTART_SESSIONS } as const] : [])], summary.next)
     }
     return EXIT_OK
   } catch (error: unknown) {

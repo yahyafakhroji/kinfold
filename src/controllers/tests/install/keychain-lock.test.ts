@@ -5,6 +5,8 @@ import { type FakeKeychain, fakeKeychainApi, itemKey } from '../../../resources/
 import { EXIT_OK, install } from '../../install/install'
 import { keychainAccounts, keychainLockStatusLines } from '../../install/keychain-lock'
 import { status } from '../../install/status'
+import { RESTART_SESSIONS } from '../../update/keychain-text'
+import { readInstallRecord } from '../../../resources/install-plan/setup/record'
 import { type FakeWorld, YES, createWorld, snapshotTree } from './test-support'
 import { posixOnly } from '../../../../test/platform-guards'
 
@@ -68,6 +70,27 @@ posixOnly('POSIX paths')('install locks each item, keeping its value, and status
   w.out.length = 0
   expect(await install(w.env, { ...YES, dryRun: true })).toBe(EXIT_OK)
   expect(w.out.join('\n')).not.toContain('lock keychain item')
+})
+
+posixOnly('POSIX paths')('an install that moves items says to restart open agent sessions, records it for the notice, and says it once', async () => {
+  const { w } = lockingWorld()
+  expect(await install(w.env, YES)).toBe(EXIT_OK)
+  expect(w.out).toContain(RESTART_SESSIONS)
+  const movedAt = readInstallRecord(w.dataDir)?.keychainMovedAt
+  expect(movedAt).toBeNumber()
+  w.out.length = 0
+  expect(await install(w.env, YES)).toBe(EXIT_OK)
+  expect(w.out).not.toContain(RESTART_SESSIONS)
+  expect(readInstallRecord(w.dataDir)?.keychainMovedAt).toBe(movedAt)
+})
+
+posixOnly('POSIX paths')('a first install has nothing to move, so it says nothing about sessions', async () => {
+  const w = createWorld({ claudeVersion: '2.1.310 (Claude Code)' })
+  world = w
+  w.env = { ...w.env, keychain: fakeKeychainApi().api }
+  expect(await install(w.env, YES)).toBe(EXIT_OK)
+  expect(w.out).not.toContain(RESTART_SESSIONS)
+  expect(readInstallRecord(w.dataDir)?.keychainMovedAt).toBeUndefined()
 })
 
 posixOnly('POSIX paths')('a lock that fails keeps the item and the install goes on', async () => {

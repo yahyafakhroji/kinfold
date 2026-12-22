@@ -2,6 +2,7 @@
 // the OpenCode plugin load it, and neither may pull in the installer.
 
 import type { UpdateNotice } from '../../resources/context/types'
+import { RESTART_SESSIONS } from './keychain-text'
 import type { InstallChannel } from '../../resources/install-plan/setup/record'
 
 /** What the user types: the launcher's own command for npx and bunx, from npm's next tag for a beta; `kinfold update` for every other channel. */
@@ -43,6 +44,7 @@ function updatedText(notice: UpdateNotice): string {
 export function userMessage(notice: UpdateNotice): string {
   if (notice.kind === 'updated') return `${updatedText(notice)}.${notice.addCommand === undefined ? '' : ` Run ${notice.addCommand} install to add the kinfold command.`}`
   if (notice.kind === 'offer') return offerMessage(notice)
+  if (notice.kind === 'restart-sessions') return RESTART_SESSIONS
   if (notice.kind === 'auto-on') return `Kinfold now installs patch releases on its own. To turn that off, run \`${installCommand(notice.channel)} --no-auto-update\` or use the dashboard.`
   return availableMessage(notice)
 }

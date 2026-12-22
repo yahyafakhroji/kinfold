@@ -60,9 +60,10 @@ export const NOTICE_CHANNELS = ['npx', 'bunx', 'curl', 'powershell'] as const
 /**
  * What the notice says: a newer release to install by hand (the default, so an
  * absent kind reads as it always did), an update Kinfold installed itself, or
- * that automatic patch updates are now on for an install that predates them.
+ * that automatic patch updates are now on for an install that predates them, or
+ * that agent sessions opened before the keychain items moved need a restart.
  */
-export const NOTICE_KINDS = ['available', 'updated', 'auto-on', 'offer'] as const
+export const NOTICE_KINDS = ['available', 'updated', 'auto-on', 'offer', 'restart-sessions'] as const
 export interface UpdateNotice {
   kind?: (typeof NOTICE_KINDS)[number]
   /** The release on offer, the one just installed, or the running one for `auto-on`. */
@@ -243,7 +244,7 @@ function parseSelfNotice(value: unknown): UpdateNotice | null {
   const { kind, version, previous, channel } = value
   const known = NOTICE_CHANNELS.find((name) => name === channel)
   if (!isPrintableVersion(version) || known === undefined) return null
-  if (kind === 'auto-on') return { kind, version, channel: known }
+  if (kind === 'auto-on' || kind === 'restart-sessions') return { kind, version, channel: known }
   if (kind === 'offer') return { kind, version, channel: known, ...releaseFields(value) }
   if (kind === 'updated' && isPrintableVersion(previous)) return { kind, version, previous, channel: known, ...(isPlainPath(value.addCommand) ? { addCommand: value.addCommand } : {}) }
   return null
