@@ -9,7 +9,7 @@
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DEFAULT_PORT } from '../../daemon/port'
-import { OBSERVER_PROVIDERS, OBSERVER_SCHEDULES } from '../../../resources/observer/types'
+import { OBSERVER_PROVIDERS, OBSERVER_SCHEDULES, type ObserverFallback } from '../../../resources/observer/types'
 import { dbKeyStoreOf } from '../../../resources/sqlite/keys'
 import { fileState, openStoreFile } from '../../../resources/sqlite/open'
 import { DB_FILE } from '../../../resources/store/data-dir'
@@ -80,6 +80,7 @@ interface RowLike {
   enabled: boolean
   schedule?: string
   endpoint?: string
+  fallback?: ObserverFallback
 }
 
 function toMap(rows: readonly RowLike[]): Map<InstallHost, ObserverSettingsInput> {
@@ -93,6 +94,8 @@ function toMap(rows: readonly RowLike[]): Map<InstallHost, ObserverSettingsInput
       host: row.host, provider, model: row.model, credentialRef: row.credentialRef, enabled: row.enabled,
       ...(schedule === undefined ? {} : { schedule }),
       ...(row.endpoint === undefined ? {} : { endpoint: row.endpoint }),
+      // A hand-edited fallback may name a provider this build does not know, like the main one above.
+      ...(row.fallback === undefined || !OBSERVER_PROVIDERS.includes(row.fallback.provider) ? {} : { fallback: row.fallback }),
     })
   }
   return map

@@ -11,6 +11,7 @@ import { MCP_SERVER_NAME, claudeMcpEntry } from '../../../resources/install-plan
 import { mcpPaths, mcpTarget } from '../../../resources/install-plan/mcp-wiring'
 import { pluginFileContent } from '../../install/opencode-shim'
 import { type FakeWorld, UID, YES, createWorld, snapshotTree } from './test-support'
+import { putObserverSettings } from '../../install/daemon-client'
 import { uninstall } from '../../install/uninstall'
 import { leftBehindLine } from '../../install/program-files'
 
@@ -98,6 +99,14 @@ test('--remove-credentials deletes our keychain entries through delete-generic-p
   expect(await uninstall(w.env, { dryRun: false, removeCredentials: true })).toBe(EXIT_OK)
   expect(w.keychain.has('openrouter')).toBe(false)
   expect(w.securityCalls.map((call) => call.args[0])).toContain('delete-generic-password')
+})
+
+test('--remove-credentials also deletes a key name only a fallback uses', async () => {
+  const w = await installed()
+  await putObserverSettings(w.env, { host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, fallback: { provider: 'openrouter', model: 'a/b', credentialRef: 'spare-key' } })
+  w.keychain.add('spare-key')
+  expect(await uninstall(w.env, { dryRun: false, removeCredentials: true })).toBe(EXIT_OK)
+  expect(w.keychain.has('spare-key')).toBe(false)
 })
 
 test('uninstall --dry-run prints the plan and changes nothing', async () => {

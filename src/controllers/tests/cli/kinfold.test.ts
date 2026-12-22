@@ -29,7 +29,7 @@ test('--yes, --hosts and repeated --observer parse into one value', () => {
     value: {
       command: 'install', dryRun: false, yes: true, skipCheck: true, replaceCredential: false, credentialStdin: false, observerTokenStdin: false, takeover: false, removeCredentials: false, removeHmacKeys: false, noEncrypt: false, noUpdateCheck: false, noAutoUpdate: false, autoUpdate: false, auto: false, updates: null, beta: false, noBeta: false, staged: null, port: null, path: null, addPath: false, noPath: false, verbose: false, showRecall: false, noShowRecall: false, holdout: false, noHoldout: false, embeddings: null, central: null, centralCode: null,
       hosts: ['claude-code', 'opencode'],
-      observerEndpoint: null,
+      observerEndpoint: null, observerFallbacks: [], observerFallbackEndpoint: null,
       observerModes: [],
       observers: [
         { host: 'claude-code', provider: 'claude-cli', model: 'sonnet' },

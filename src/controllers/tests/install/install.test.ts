@@ -242,6 +242,74 @@ test('a re-run with the daemon down gives a saved observer without a failed safe
   expect(w.out.join('\n')).not.toContain('PUT /observer/settings host=opencode')
 })
 
+const FREE_FALLBACK = { provider: 'openrouter', model: 'a/b:free', credentialRef: 'openrouter' } as const
+const settingsPuts = (w: FakeWorld): string[] => w.out.filter((line) => line.includes('PUT /observer/settings host='))
+
+test('adding a fallback by flag while the saved main model is out of usage plans one PUT and never calls the main model', async () => {
+  const w = both({ opencodeVersion: null })
+  expect(await install(w.env, YES)).toBe(EXIT_OK)
+  w.out.length = 0
+  w.checks.length = 0
+  expect(await install(w.env, { ...YES, fallbacks: [{ host: 'claude-code', fallback: FREE_FALLBACK }] })).toBe(EXIT_OK)
+  expect(w.checks.map((settings) => settings.provider)).toEqual(['openrouter'])
+  expect(settingsPuts(w)).toHaveLength(1)
+  expect(settingsPuts(w)[0]).toContain('provider=claude-cli model=haiku credentialRef=none mode=default fallback=openrouter:a/b:free')
+  expect(w.out.some((line) => line.startsWith('observer claude-code: claude-cli/haiku; falls back to OpenRouter free model · a/b:free (saved); '))).toBe(true)
+  const read = await getObserverSettings(w.env)
+  expect(read.ok && read.view.rows[0]?.fallback).toEqual(FREE_FALLBACK)
+  // The same install again changes nothing.
+  w.out.length = 0
+  expect(await install(w.env, YES)).toBe(EXIT_OK)
+  expect(settingsPuts(w)).toEqual([])
+})
+
+test('an install with no --yes and no terminal keeps the saved fallback of an agent --observer answers', async () => {
+  const w = both({ opencodeVersion: null })
+  expect(await install(w.env, { ...YES, fallbacks: [{ host: 'claude-code', fallback: FREE_FALLBACK }] })).toBe(EXIT_OK)
+  expect(await install(w.env, { ...YES, yes: false, flags: [{ host: 'claude-code', provider: 'claude-cli', model: 'sonnet' }] })).toBe(EXIT_OK)
+  const read = await getObserverSettings(w.env)
+  expect(read.ok && read.view.rows[0]).toMatchObject({ model: 'sonnet', fallback: FREE_FALLBACK })
+})
+
+test('with the daemon down, a saved observer whose fallback changed is still sent, and one unchanged is not', async () => {
+  const w = both({ opencodeVersion: null })
+  const store = openStore(w.dataDir, { keys: NO_DB_KEYS })
+  upsertObserverSettings(store.db, { host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, fallback: FREE_FALLBACK }, 1)
+  store.db.close()
+  expect(await install(w.env, { ...YES, dryRun: true })).toBe(EXIT_OK)
+  expect(settingsPuts(w)).toEqual([])
+  expect(await install(w.env, { ...YES, dryRun: true, fallbacks: [{ host: 'claude-code', fallback: null }] })).toBe(EXIT_OK)
+  expect(settingsPuts(w)).toHaveLength(1)
+  expect(settingsPuts(w)[0]).toEndWith(' fallback=none')
+})
+
+test('a failed safety check of the fallback\'s CLI gets its PUT too, with the daemon down or up', async () => {
+  const w = both({ opencodeVersion: null })
+  const store = openStore(w.dataDir, { keys: NO_DB_KEYS })
+  upsertObserverSettings(store.db, { host: 'claude-code', provider: 'openrouter', model: 'openrouter/auto', credentialRef: 'openrouter', enabled: true, fallback: { provider: 'codex-cli', model: 'gpt-5', credentialRef: null } }, 1)
+  recordSafety(store.db, { provider: 'codex-cli', cliVersion: '1.0.0', binaryPath: '/opt/fake/bin/codex' }, 'failed', 'tool_attempt', 1)
+  store.db.close()
+  expect(await install(w.env, { ...YES, dryRun: true })).toBe(EXIT_OK)
+  expect(settingsPuts(w)).toHaveLength(1)
+  w.out.length = 0
+  const daemon = startWorldDaemon(w, w.dataDir)
+  try {
+    expect(await install(w.env, { ...YES, dryRun: true, takeover: true })).toBe(EXIT_OK)
+    expect(settingsPuts(w)).toHaveLength(1)
+  } finally {
+    await daemon.stop()
+  }
+})
+
+test('the keys of a main model and of its fallback are both stored', async () => {
+  const w = both({ opencodeVersion: null, keychainRefs: [], interactive: true, secrets: ['main-key', 'fallback-key'] })
+  const flags = [{ host: 'claude-code', provider: 'openrouter', model: 'x/y' }] as const
+  const fallbacks = [{ host: 'claude-code', fallback: { provider: 'anthropic-api', model: 'claude-haiku-5-5', credentialRef: 'anthropic' } }] as const
+  expect(await install(w.env, { ...YES, yes: false, hosts: ['claude-code'], flags, fallbacks })).toBe(EXIT_OK)
+  expect(w.keychainValues.get('openrouter')).toBe('main-key')
+  expect(w.keychainValues.get('anthropic')).toBe('fallback-key')
+})
+
 const DOWN: DaemonSituation = { health: { up: false, reason: 'test' }, loaded: false, legacyLoaded: false, pid: null, port: DEFAULT_PORT, foreign: false }
 
 test('the install plan starts and stops through the service', async () => {
@@ -601,5 +669,22 @@ describe('sameSettings', () => {
 
   test('a row without a schedule differs from an input on schedule save', () => {
     expect(sameSettings(row as unknown as ObserverSettingsRow, { ...input, schedule: 'save' })).toBe(false)
+  })
+
+  test('a fallback that differs, or only its endpoint, is a change; an input naming none is not', () => {
+    const fallback = { provider: 'openai-compatible', model: 'm', credentialRef: null, endpoint: 'http://127.0.0.1:11434/v1' } as const
+    const saved = { ...row, schedule: 'default', fallback } as ObserverSettingsRow
+    expect(sameSettings(saved, { ...input, fallback })).toBe(true)
+    expect(sameSettings(saved, input)).toBe(true)
+    expect(sameSettings(saved, { ...input, fallback: null })).toBe(false)
+    expect(sameSettings(saved, { ...input, fallback: { ...fallback, endpoint: 'http://127.0.0.1:1234/v1' } })).toBe(false)
+    expect(sameSettings(row as unknown as ObserverSettingsRow, { ...input, fallback: null })).toBe(true)
+  })
+
+  test('a main endpoint that differs is a change', () => {
+    const saved = { ...row, provider: 'openai-compatible', schedule: 'default', endpoint: 'http://127.0.0.1:11434/v1' } as ObserverSettingsRow
+    const local = { ...input, provider: 'openai-compatible', endpoint: 'http://127.0.0.1:11434/v1' } as const
+    expect(sameSettings(saved, local)).toBe(true)
+    expect(sameSettings(saved, { ...local, endpoint: 'http://127.0.0.1:1234/v1' })).toBe(false)
   })
 })

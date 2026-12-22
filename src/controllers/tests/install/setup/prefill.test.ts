@@ -109,6 +109,16 @@ test('a saved row keeps its schedule in the prefilled choice', async () => {
   expect(state.observers.get('opencode')).toEqual({ ...HAIKU, schedule: 'save' })
 })
 
+test('a saved row keeps its fallback in the prefilled choice, and one on an unknown provider is left out', async () => {
+  const w = make()
+  await markInstalled(w)
+  const fallback = { provider: 'openai-compatible', model: 'm', credentialRef: null, endpoint: 'http://127.0.0.1:11434/v1' } as const
+  seedPlainStore(w, { ...HAIKU, fallback })
+  expect((await readSetupState(w.env)).observers.get('opencode')).toEqual({ ...HAIKU_READ, fallback })
+  seedPlainStore(w, { ...HAIKU, fallback: { ...fallback, provider: 'nope' as 'openrouter' } })
+  expect((await readSetupState(w.env)).observers.get('opencode')).toEqual(HAIKU_READ)
+})
+
 test('observers come from the store when the daemon is down', async () => {
   const w = make()
   await markInstalled(w)
@@ -143,7 +153,7 @@ test('saved rows with no install.json and no plist still reach --yes', async () 
   expect(state.installed).toBe(false)
   expect(state.observers.get('opencode')).toEqual(HAIKU_READ)
   const [choice] = await chooseObservers(env, ['opencode'], { ...YES, saved: savedObserversForYes(state, ['opencode'], []) })
-  expect(choice?.input).toEqual(HAIKU_READ)
+  expect(choice?.input).toEqual({ ...HAIKU_READ, fallback: null })
   expect(choice?.origin).toBe('saved')
 })
 
@@ -173,7 +183,7 @@ test('--yes on a re-run keeps the saved observer', async () => {
   const state = await readSetupState(w.env)
   const saved = savedObserversForYes(state, ['opencode'], [])
   const [choice] = await chooseObservers(w.env, ['opencode'], { ...YES, saved })
-  expect(choice?.input).toEqual(HAIKU_READ)
+  expect(choice?.input).toEqual({ ...HAIKU_READ, fallback: null })
   expect(choice?.check).toBe('unchanged')
   expect(choice?.origin).toBe('saved')
   expect(w.checks).toEqual([])

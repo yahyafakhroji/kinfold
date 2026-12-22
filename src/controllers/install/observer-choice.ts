@@ -33,6 +33,7 @@ import type { InstallHost } from './detect'
 import type { InstallEnv } from '../../resources/install-plan/env'
 import type { MissingClis } from './observer-clis'
 import { keyStoreOf } from './key-store-choice'
+import { type FallbackFlag, plainFallbackAsker, providersOf, withFallback } from './observer-fallback'
 import { isCliLoginProvider } from '../../resources/observer/types'
 
 export const MAX_CHOICE_ATTEMPTS = 5
@@ -82,6 +83,8 @@ export interface ChoiceOptions {
   flags: readonly ObserverFlag[]
   /** --observer-mode: each named agent's mode, put on whatever provider it ends up with. */
   modes?: readonly ObserverModeFlag[]
+  /** --observer-fallback: each named agent's fallback, or none. */
+  fallbacks?: readonly FallbackFlag[]
   /** What each host has now (setup/prefill.ts); under --yes a host with no flag keeps its row instead of taking the built-in default. */
   saved?: ReadonlyMap<InstallHost, ObserverSettingsInput>
   /** The local LLM address the embeddings use, offered for an OpenAI-compatible observer; read only when that question is asked. */
@@ -108,6 +111,8 @@ export interface ObserverChoice {
   origin: 'default' | 'flag' | 'prompt' | 'saved'
   /** A key entered this run, stored in the key store only once the plan runs. */
   credential: PendingCredential | null
+  /** The same for the fallback's key or token; absent until withFallback has run. */
+  fallbackCredential?: PendingCredential | null
   credentialNote: string
   check: 'ok' | 'skipped' | 'unchanged' | 'not run (dry run)' | 'not run (observer off)'
 }
@@ -137,7 +142,7 @@ export function defaultInput(host: InstallHost): ObserverSettingsInput {
   return settingsInputFor(host, builtIn.provider, builtIn.model)
 }
 
-const FREE_ALIAS = 'openrouter-free:'
+export const FREE_ALIAS = 'openrouter-free:'
 const FREE_SUFFIX = ':free'
 
 /** "provider:model"; the model may itself contain ':' or '/'. `local:<model>` and `openrouter-free:<id>` name the two free presets. */
@@ -202,23 +207,26 @@ export function modelProblem(provider: ObserverProvider, model: string): string 
   return parsed.ok ? null : parsed.error
 }
 
+const OBSERVER_FLAGS = { model: '--observer', endpoint: '--observer-endpoint' }
+
 /**
  * Puts --observer-endpoint on each --observer naming an endpoint provider.
  * Qwen without one takes the Singapore DashScope URL; the OpenAI-compatible
- * provider has no default, since only the user knows their server.
+ * provider has no default, since only the user knows their server. `names` are
+ * the two flags as errors call them; the fallback's pair follows the same rules.
  */
-export function withObserverEndpoint(flags: readonly ObserverFlag[], endpoint: string | null): Parsed<ObserverFlag[]> {
+export function withObserverEndpoint(flags: readonly ObserverFlag[], endpoint: string | null, names: { model: string; endpoint: string } = OBSERVER_FLAGS): Parsed<ObserverFlag[]> {
   const out: ObserverFlag[] = []
   let used = false
   let sawLocal = false
   for (const flag of flags) {
     const problem = flag.off === true ? null : modelProblem(flag.provider, flag.model)
-    if (problem !== null) return { ok: false, error: `--observer ${flag.host}=${flag.provider}:...: ${problem}` }
+    if (problem !== null) return { ok: false, error: `${names.model} ${flag.host}=${flag.provider}:...: ${problem}` }
     if (flag.off === true || !isEndpointProvider(flag.provider)) {
       out.push(flag)
       continue
     }
-    // `local:<model>` came with its own address, which --observer-endpoint does not replace.
+    // `local:<model>` came with its own address, which the endpoint flag does not replace.
     if (flag.endpoint !== undefined) {
       sawLocal = true
       out.push(flag)
@@ -226,13 +234,13 @@ export function withObserverEndpoint(flags: readonly ObserverFlag[], endpoint: s
     }
     used = true
     const raw = endpoint ?? (flag.provider === 'qwen-api' ? DASHSCOPE_DEFAULT_ENDPOINT : null)
-    if (raw === null) return { ok: false, error: `--observer ${flag.host}=${flag.provider}:... needs --observer-endpoint <url>` }
+    if (raw === null) return { ok: false, error: `${names.model} ${flag.host}=${flag.provider}:... needs ${names.endpoint} <url>` }
     const checked = checkEndpoint(flag.provider, raw)
-    if (!checked.ok) return { ok: false, error: `--observer-endpoint: ${checked.error}` }
+    if (!checked.ok) return { ok: false, error: `${names.endpoint}: ${checked.error}` }
     out.push({ ...flag, endpoint: checked.value })
   }
-  if (endpoint !== null && !used && sawLocal) return { ok: false, error: '--observer-endpoint does not apply to local:<model>' }
-  if (endpoint !== null && !used) return { ok: false, error: `--observer-endpoint is only for an --observer naming ${ENDPOINT_PROVIDERS.join(' or ')}` }
+  if (endpoint !== null && !used && sawLocal) return { ok: false, error: `${names.endpoint} does not apply to local:<model>` }
+  if (endpoint !== null && !used) return { ok: false, error: `${names.endpoint} is only for an ${names.model} naming ${ENDPOINT_PROVIDERS.join(' or ')}` }
   return { ok: true, value: out }
 }
 
@@ -347,7 +355,7 @@ function savedModelOf(options: ChoiceOptions, host: InstallHost, preset: 'local-
 }
 
 /** A bare `local`: show what Ollama has, then ask which; null when Ollama has nothing to offer (said, and the provider question comes again). */
-async function askLocalModel(env: InstallEnv, host: InstallHost, options: ChoiceOptions): Promise<string | null> {
+export async function askLocalModel(env: InstallEnv, host: InstallHost, options: ChoiceOptions): Promise<string | null> {
   const listed = await listOllamaModels(env.fetch, LOCAL_ENDPOINT)
   if (!listed.ok) {
     env.out(OLLAMA_NOT_FOUND)
@@ -373,7 +381,7 @@ async function askLocalModel(env: InstallEnv, host: InstallHost, options: Choice
 }
 
 /** A bare `openrouter-free`: show the current free ids where they can be read, then ask for one ending :free. */
-async function askFreeModel(env: InstallEnv, host: InstallHost, options: ChoiceOptions): Promise<string> {
+export async function askFreeModel(env: InstallEnv, host: InstallHost, options: ChoiceOptions): Promise<string> {
   const listed = await listOpenRouterFreeModels(env.fetch)
   let suggested = OPENROUTER_FREE_DEFAULT_MODEL
   if (listed.ok && listed.models.length > 0) {
@@ -396,7 +404,7 @@ async function askFreeModel(env: InstallEnv, host: InstallHost, options: ChoiceO
 }
 
 /** The address for an endpoint provider, asked until it passes the rules. */
-async function askEndpoint(env: InstallEnv, host: InstallHost, provider: EndpointProvider, options: ChoiceOptions): Promise<string> {
+export async function askEndpoint(env: InstallEnv, host: InstallHost, provider: EndpointProvider, options: ChoiceOptions): Promise<string> {
   const fallback = defaultEndpoint(provider, host, options.saved)
   for (let attempt = 0; attempt < MAX_CHOICE_ATTEMPTS; attempt += 1) {
     const answer = (await env.io.ask(`${endpointQuestion(provider, host, fallback)} > `)).trim()
@@ -695,7 +703,11 @@ async function chooseOne(env: InstallEnv, host: InstallHost, options: ChoiceOpti
   for (let attempt = 0; attempt < MAX_CHOICE_ATTEMPTS; attempt += 1) {
     const candidate = await pickCandidate(env, host, options, attempt > 0, answered)
     const result = await chooseObserverWith(env, host, candidate, options, session)
-    if (!('failed' in result)) return result
+    if (!('failed' in result)) {
+      // An agent --observer answered is asked nothing more, unless its own fallback flag fails the check.
+      const asks = env.io.interactive && !options.yes && (result.origin !== 'flag' || options.fallbacks?.some((flag) => flag.host === host) === true)
+      return withFallback(env, result, options, session, asks ? plainFallbackAsker(env, options) : null)
+    }
     if (options.yes || !env.io.interactive) throw new ChoiceError(`observer check for ${host} failed: ${result.failed}`)
     // Only an --observer flag skips the mode question; any other pick carries the mode that was answered.
     if (candidate.origin !== 'flag') answered = observerMode(candidate.input)
@@ -707,7 +719,7 @@ export async function chooseObservers(env: InstallEnv, hosts: readonly InstallHo
   const session = newCredentialSession()
   const choices: ObserverChoice[] = []
   for (const host of hosts) choices.push(await chooseOne(env, host, options, session))
-  if (options.observerTokenStdin === true && !choices.some((choice) => choice.input.enabled && choice.input.provider === 'claude-cli')) {
+  if (options.observerTokenStdin === true && !choices.some((choice) => choice.input.enabled && providersOf(choice.input).includes('claude-cli'))) {
     throw new ChoiceError('--observer-token-stdin is for the claude-cli observer, and no agent here uses it')
   }
   return choices

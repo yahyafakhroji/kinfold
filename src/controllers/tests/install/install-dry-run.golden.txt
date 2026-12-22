@@ -32,8 +32,8 @@ plan (dry run, nothing is changed): 25 actions
   20. write <root>/home/Library/LaunchAgents/dev.kinfold.daemon.plist: create (22 lines)
   21. /bin/launchctl bootstrap gui/501 <root>/home/Library/LaunchAgents/dev.kinfold.daemon.plist
   22. wait up to 180 s for GET /health (a large store takes a while to open)
-  23. PUT /observer/settings host=claude-code provider=claude-cli model=haiku credentialRef=none mode=default
-  24. PUT /observer/settings host=opencode provider=openrouter model=openrouter/auto credentialRef=openrouter mode=default
+  23. PUT /observer/settings host=claude-code provider=claude-cli model=haiku credentialRef=none mode=default fallback=none
+  24. PUT /observer/settings host=opencode provider=openrouter model=openrouter/auto credentialRef=openrouter mode=default fallback=none
   25. write <root>/home/.kinfold/install.json: record the install channel (checkout), updates (notify) and the beta channel (off)
 == re-run, dry run
 daemon: answers on port <port>; LaunchAgent loaded

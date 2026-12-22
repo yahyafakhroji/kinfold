@@ -427,7 +427,8 @@ type SavedEmbeddings = () => Promise<EmbeddingSettings | null>
 
 async function observersStep(env: InstallEnv, ask: Prompts | null, state: SetupState, flags: SetupFlags, choice: ChoiceOptions, agents: AgentsAnswer, profiles: ProfileTable, savedEmbeddings: SavedEmbeddings): Promise<ObserverChoice[]> {
   const { hosts } = agents
-  const saved = ask !== null || flags.yes ? savedObserversForYes(state, hosts, flags.observers) : undefined
+  // Read on every run: the plain prompt offers the saved mode and fallback, and an agent answered by --observer keeps its fallback.
+  const saved = savedObserversForYes(state, hosts, flags.observers)
   // Worked out at the first question and kept: a run that asks nothing (--yes, a flag for every agent) looks for no CLI.
   let found: Promise<MissingClis> | null = null
   const clis = (): Promise<MissingClis> => (found ??= missingClis(env, agents.detections, profiles))
@@ -444,7 +445,7 @@ async function observersStep(env: InstallEnv, ask: Prompts | null, state: SetupS
     return settings?.provider === 'local-llm' ? settings.llmUrl : null
   }
   const options: ChoiceOptions = {
-    ...choice, yes: choice.yes || flags.yes, flags: flags.observers, ...(saved === undefined ? {} : { saved }), missingClis: clis, observerNote, agentName: (host) => profiles[host].name, embeddingUrl,
+    ...choice, yes: choice.yes || flags.yes, flags: flags.observers, saved, missingClis: clis, observerNote, agentName: (host) => profiles[host].name, embeddingUrl,
     offerClaudeToken: choice.offerClaudeToken === true || state.claudeLoginFailing === true,
   }
   if (ask === null) return chooseObservers(env, hosts, options)
