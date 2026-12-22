@@ -234,8 +234,10 @@ export function settingsHandlers(db: Database, now: () => number, log: (line: st
       const saved = saveSettings(db, input, now())
       if (!saved.ok) return saved
       const row = saved.value
-      // Saving a CLI choice is the user's answer to a stopped observer, even when the row is unchanged.
-      if (isCliLoginProvider(row.provider)) clearFailedSafety(db, row.provider)
+      // Saving a CLI choice, main or fallback, is the user's answer to a stopped observer, even when the row is unchanged.
+      for (const provider of [row.provider, row.fallback?.provider]) {
+        if (isCliLoginProvider(provider)) clearFailedSafety(db, provider)
+      }
       log(`observer settings saved host=${row.host} provider=${row.provider} enabled=${row.enabled} schedule=${row.schedule} fallback=${row.fallback?.provider ?? 'none'}`)
       return saved
     },

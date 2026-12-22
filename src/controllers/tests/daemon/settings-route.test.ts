@@ -6,10 +6,11 @@ import { openStore } from '../../../resources/store/db'
 import { CLAUDE_TOKEN_REF, SAME_SERVICE_FALLBACK, resolveObserverSettings } from '../../../resources/observer/settings'
 import { recordingKeyStore } from '../install/test-support'
 import { type RunningDaemon, startDaemon } from '../../daemon/daemon'
-import { observerSettingsView, parseSettingsPut } from '../../daemon/settings-route'
+import { observerSettingsView, parseSettingsPut, settingsHandlers } from '../../daemon/settings-route'
 import { OBSERVER_PROVIDERS } from '../../../resources/observer/types'
 import { T0, openTempStore, seedSession } from '../../../resources/tests/observer/test-support'
 import { finishRun, startRun } from '../../../resources/store/observer-store'
+import { listSafety, recordSafety } from '../../../resources/store/observer-safety-store'
 
 let root: string
 let dataDir: string
@@ -330,4 +331,25 @@ test('a main model and a fallback on one service are a 400, in one body or again
   expect(await storedRows()).toEqual(before)
   expect((await put({ ...main, host: 'codex' })).status).toBe(200)
   expect((await put({ ...main, fallback: null })).status).toBe(200)
+})
+
+test('a save clears the failed safety check of a fallback CLI, named in the body or kept from before', () => {
+  const temp = openTempStore('kinfold-fallback-safety-')
+  try {
+    const db = temp.store.db
+    const handlers = settingsHandlers(db, () => T0, () => {})
+    const main = { host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true } as const
+    const fail = () => recordSafety(db, { provider: 'codex-cli', cliVersion: '1.0', binaryPath: '/bin/codex' }, 'failed', 'not_logged_in', T0)
+    recordSafety(db, { provider: 'opencode-cli', cliVersion: '1.0', binaryPath: '/bin/opencode' }, 'failed', 'tool_attempt', T0)
+
+    fail()
+    expect(handlers.put({ ...main, fallback: { provider: 'codex-cli', model: 'gpt-x', credentialRef: null } }).ok).toBe(true)
+    expect(listSafety(db).map((row) => row.provider)).toEqual(['opencode-cli'])
+
+    fail()
+    expect(handlers.put(main).ok).toBe(true)
+    expect(listSafety(db).map((row) => row.provider)).toEqual(['opencode-cli'])
+  } finally {
+    temp.cleanup()
+  }
 })

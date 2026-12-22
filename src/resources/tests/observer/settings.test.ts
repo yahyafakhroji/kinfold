@@ -143,14 +143,19 @@ test('upsert without schedule keeps the stored one, and a new row gets default',
   expect(upsertObserverSettings(db, { ...ROW, host: 'opencode' }, 3).schedule).toBe('default')
 })
 
-test.each([20, 21])('listObserverSettings reads a schema-%i store, before the newer columns exist, as schedule default and no fallback', (version) => {
+test.each([20, 21])('listObserverSettings reads a schema-%i store, before the newer columns exist, with its schedules and no fallback', (version) => {
   const dataDir = join(temp.root, `data${version}`)
   mkdirSync(dataDir, { recursive: true })
   const old = openTestDatabase(join(dataDir, 'memory.db'))
+  const row = { provider: 'openrouter', model: 'openrouter/auto', credentialRef: 'openrouter', enabled: true, updatedAt: 5 }
   try {
     for (const sql of MIGRATIONS.slice(0, version)) old.run(sql)
     old.run("INSERT INTO observer_settings (host, provider, model, credential_ref, enabled, updated_at) VALUES ('codex', 'openrouter', 'openrouter/auto', 'openrouter', 1, 5)")
-    expect(listObserverSettings(old)).toEqual([{ host: 'codex', provider: 'openrouter', model: 'openrouter/auto', credentialRef: 'openrouter', enabled: true, schedule: 'default', updatedAt: 5 }])
+    if (version >= 21) old.run("INSERT INTO observer_settings (host, provider, model, credential_ref, enabled, schedule, updated_at) VALUES ('cursor', 'openrouter', 'openrouter/auto', 'openrouter', 1, 'save', 5)")
+    expect(listObserverSettings(old)).toEqual([
+      { ...row, host: 'codex', schedule: 'default' },
+      ...(version >= 21 ? [{ ...row, host: 'cursor', schedule: 'save' as const }] : []),
+    ])
   } finally {
     old.close()
   }
