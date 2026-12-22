@@ -3,6 +3,7 @@
 // PUT on /observer/settings. The installer never opens the database; a
 // settings change goes through the daemon like the dashboard's will.
 
+import { SAME_SERVICE_FALLBACK } from '../../resources/observer/settings'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseEmbeddingSettings, type EmbeddingSettings } from '../../resources/vectors/embedding-settings'
@@ -155,8 +156,14 @@ export function putDisplaySettings(env: InstallEnv, change: DisplayChange): Prom
 }
 
 /** Throws with the HTTP status (401, 403, 400 ...) and the daemon's field message, never the body we sent. */
-export function putObserverSettings(env: InstallEnv, input: ObserverSettingsInput): Promise<void> {
-  return daemonPut(env, '/observer/settings', input, `/observer/settings for ${input.host}`)
+export async function putObserverSettings(env: InstallEnv, input: ObserverSettingsInput): Promise<void> {
+  try {
+    await daemonPut(env, '/observer/settings', input, `/observer/settings for ${input.host}`)
+  } catch (error: unknown) {
+    // A stored fallback install could not read may share the new main model's service; only the daemon sees the pair.
+    if (!(error instanceof Error) || !error.message.endsWith(SAME_SERVICE_FALLBACK)) throw error
+    throw new Error(`${error.message}; pass --observer-fallback ${input.host}=none, or name a fallback on another service`)
+  }
 }
 
 /** The saved embedding settings, or null when no daemon answers or it is an older one without the route. */

@@ -445,7 +445,7 @@ async function observersStep(env: InstallEnv, ask: Prompts | null, state: SetupS
     return settings?.provider === 'local-llm' ? settings.llmUrl : null
   }
   const options: ChoiceOptions = {
-    ...choice, yes: choice.yes || flags.yes, flags: flags.observers, saved, missingClis: clis, observerNote, agentName: (host) => profiles[host].name, embeddingUrl,
+    ...choice, yes: choice.yes || flags.yes, flags: flags.observers, saved, fallbackUnread: (host) => state.observersError !== null || state.unreadFallbacks?.includes(host) === true, missingClis: clis, observerNote, agentName: (host) => profiles[host].name, embeddingUrl,
     offerClaudeToken: choice.offerClaudeToken === true || state.claudeLoginFailing === true,
   }
   if (ask === null) return chooseObservers(env, hosts, options)

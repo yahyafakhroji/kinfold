@@ -255,6 +255,7 @@ test('adding a fallback by flag while the saved main model is out of usage plans
   expect(settingsPuts(w)).toHaveLength(1)
   expect(settingsPuts(w)[0]).toContain('provider=claude-cli model=haiku credentialRef=none mode=default fallback=openrouter:a/b:free')
   expect(w.out.some((line) => line.startsWith('observer claude-code: claude-cli/haiku; falls back to OpenRouter free model · a/b:free (saved); '))).toBe(true)
+  expect(w.out.some((line) => line.startsWith('observer claude-code: ') && line.endsWith('; check unchanged; fallback check ok'))).toBe(true)
   const read = await getObserverSettings(w.env)
   expect(read.ok && read.view.rows[0]?.fallback).toEqual(FREE_FALLBACK)
   // The same install again changes nothing.
@@ -299,6 +300,49 @@ test('a failed safety check of the fallback\'s CLI gets its PUT too, with the da
   } finally {
     await daemon.stop()
   }
+})
+
+/** A store with a saved fallback that install cannot read (a -wal without its -shm) and the daemon can. */
+function unreadableStore(w: FakeWorld): void {
+  const store = openStore(w.dataDir, { keys: NO_DB_KEYS })
+  upsertObserverSettings(store.db, { host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, fallback: FREE_FALLBACK }, 1)
+  store.db.close()
+  writeFileSync(join(w.dataDir, 'memory.db-wal'), Buffer.alloc(4096, 1))
+}
+
+test('--observer over settings that cannot be read keeps the saved fallback', async () => {
+  const w = both({ opencodeVersion: null })
+  unreadableStore(w)
+  expect(await install(w.env, { ...YES, flags: [{ host: 'claude-code', provider: 'claude-cli', model: 'sonnet' }] })).toBe(EXIT_OK)
+  const read = await getObserverSettings(w.env)
+  expect(read.ok && read.view.rows[0]).toMatchObject({ model: 'sonnet', fallback: FREE_FALLBACK })
+  expect(w.out).toContain('fallback for claude-code: the saved one could not be read; if there is one, it is kept')
+})
+
+test('an unread fallback on the new main model\'s service fails with the flag that settles it', async () => {
+  const w = both({ opencodeVersion: null })
+  unreadableStore(w)
+  expect(await install(w.env, { ...YES, flags: [{ host: 'claude-code', provider: 'openrouter', model: 'x/y' }] })).toBe(1)
+  expect(w.out.at(-1)).toContain('pick another service, or none; pass --observer-fallback claude-code=none, or name a fallback on another service')
+})
+
+test('a reinstall keeps a saved fallback on a provider this build does not know', async () => {
+  const w = both({ opencodeVersion: null })
+  const store = openStore(w.dataDir, { keys: NO_DB_KEYS })
+  upsertObserverSettings(store.db, { host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, fallback: { ...FREE_FALLBACK, provider: 'nope' as 'openrouter' } }, 1)
+  store.db.close()
+  expect(await install(w.env, { ...YES, modes: [{ host: 'claude-code', mode: 'save' }] })).toBe(EXIT_OK)
+  const read = await getObserverSettings(w.env)
+  expect(read.ok && read.view.rows[0]).toMatchObject({ schedule: 'save', fallback: { provider: 'nope' } })
+})
+
+test('--yes finishes with a saved fallback whose key is missing', async () => {
+  const w = both({ opencodeVersion: null })
+  const store = openStore(w.dataDir, { keys: NO_DB_KEYS })
+  upsertObserverSettings(store.db, { host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, fallback: { provider: 'anthropic-api', model: 'm', credentialRef: 'anthropic' } }, 1)
+  store.db.close()
+  expect(await install(w.env, YES)).toBe(EXIT_OK)
+  expect(w.out).toContain('fallback for claude-code: anthropic key missing; it cannot run until you add one')
 })
 
 test('the keys of a main model and of its fallback are both stored', async () => {

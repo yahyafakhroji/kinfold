@@ -44,6 +44,8 @@ export interface SetupState {
    * daemon answered (install asks it again) or nothing could be read. A saved choice for one still gets its PUT.
    */
   failedProviders: readonly string[]
+  /** Agents whose saved fallback names a provider this build does not know, so `observers` leaves it out. */
+  unreadFallbacks?: readonly InstallHost[]
   /** The running daemon backs off on a claude-cli login that expired or is missing, so setup offers a long-lived token. */
   claudeLoginFailing?: boolean
   encryption: 'on' | 'off' | 'new'
@@ -83,6 +85,13 @@ interface RowLike {
   fallback?: ObserverFallback
 }
 
+/** A fallback a newer build or a hand edit saved, on a provider this build does not know. */
+function isUnknownFallback(row: RowLike): boolean {
+  return row.fallback !== undefined && !OBSERVER_PROVIDERS.includes(row.fallback.provider)
+}
+
+const unreadFallbacks = (rows: readonly RowLike[]): InstallHost[] => rows.filter(isUnknownFallback).map((row) => row.host).filter(isInstallHost)
+
 function toMap(rows: readonly RowLike[]): Map<InstallHost, ObserverSettingsInput> {
   const map = new Map<InstallHost, ObserverSettingsInput>()
   for (const row of rows) {
@@ -94,8 +103,7 @@ function toMap(rows: readonly RowLike[]): Map<InstallHost, ObserverSettingsInput
       host: row.host, provider, model: row.model, credentialRef: row.credentialRef, enabled: row.enabled,
       ...(schedule === undefined ? {} : { schedule }),
       ...(row.endpoint === undefined ? {} : { endpoint: row.endpoint }),
-      // A hand-edited fallback may name a provider this build does not know, like the main one above.
-      ...(row.fallback === undefined || !OBSERVER_PROVIDERS.includes(row.fallback.provider) ? {} : { fallback: row.fallback }),
+      ...(row.fallback === undefined || isUnknownFallback(row) ? {} : { fallback: row.fallback }),
     })
   }
   return map
@@ -170,6 +178,7 @@ interface SavedObservers {
   map: Map<InstallHost, ObserverSettingsInput>
   error: string | null
   failedProviders: string[]
+  unreadFallbacks?: InstallHost[]
   claudeLoginFailing?: boolean
 }
 
@@ -181,12 +190,12 @@ async function savedObservers(env: InstallEnv, dataDir: string): Promise<SavedOb
     // An older daemon sends no backoff list.
     const backoff = Array.isArray(read.view.backoff) ? read.view.backoff : []
     const claudeLoginFailing = backoff.some((entry) => entry.provider === 'claude-cli' && LOGIN_FAILURES.has(entry.errorClass))
-    return { map: toMap(read.view.rows), error: null, failedProviders: [], claudeLoginFailing }
+    return { map: toMap(read.view.rows), error: null, failedProviders: [], unreadFallbacks: unreadFallbacks(read.view.rows), claudeLoginFailing }
   }
   try {
     if (fileState(join(dataDir, DB_FILE)) === 'new') return { map: new Map(), error: null, failedProviders: [] }
     const state = readStoreState(env, dataDir)
-    return { map: toMap(state.rows), error: null, failedProviders: state.failedProviders }
+    return { map: toMap(state.rows), error: null, failedProviders: state.failedProviders, unreadFallbacks: unreadFallbacks(state.rows) }
   } catch {
     return { map: new Map(), error: UNREADABLE_OBSERVERS, failedProviders: [] }
   }
@@ -233,6 +242,7 @@ export async function readSetupState(env: InstallEnv, options: SetupStateOptions
     observers: observers.map,
     observersError: observers.error,
     failedProviders: observers.failedProviders,
+    unreadFallbacks: observers.unreadFallbacks ?? [],
     claudeLoginFailing: observers.claudeLoginFailing === true,
     encryption: ({ plain: 'off', encrypted: 'on', new: 'new' } as const)[fileState(join(dataDir, DB_FILE))],
     // A configured service without the port key runs the daemon on its default port.

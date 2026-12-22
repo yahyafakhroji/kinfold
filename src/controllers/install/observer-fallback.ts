@@ -6,11 +6,12 @@
 import type { Parsed } from '../../resources/context/types'
 import { isLoopbackEndpoint } from '../../resources/observer/endpoint'
 import { LOCAL_ENDPOINT, observerLabel } from '../../resources/observer/free-models'
-import { SAME_SERVICE_FALLBACK, isEndpointProvider, sameService } from '../../resources/observer/settings'
+import { SAME_SERVICE_FALLBACK, credentialRefFor, isEndpointProvider, sameService } from '../../resources/observer/settings'
 import { OBSERVER_PROVIDERS, type ObserverFallback, type ObserverProvider } from '../../resources/observer/types'
 import type { ObserverSettingsInput } from '../../resources/store/observer-settings-store'
 import { type InstallEnv, noticeOf } from '../../resources/install-plan/env'
 import type { InstallHost } from './detect'
+import { keyStoreOf } from './key-store-choice'
 import {
   ChoiceError,
   type ChoiceOptions,
@@ -18,6 +19,7 @@ import {
   FREE_ALIAS,
   MAX_CHOICE_ATTEMPTS,
   type ObserverChoice,
+  asSettings,
   askEndpoint,
   askFreeModel,
   askLocalModel,
@@ -51,6 +53,16 @@ export function fallbackText(input: ObserverSettingsInput): string {
 /** The providers a row can run on: its main model's and its fallback's. */
 export function providersOf(input: ObserverSettingsInput): ObserverProvider[] {
   return input.fallback ? [input.provider, input.fallback.provider] : [input.provider]
+}
+
+/** Refuses --observer-token-stdin when nothing read the token: a kept fallback never reads stdin, so it does not count. */
+export function requireTokenUser(choices: readonly ObserverChoice[]): void {
+  const enabled = choices.filter((choice) => choice.input.enabled)
+  if (enabled.some((choice) => choice.input.provider === 'claude-cli' || (choice.input.fallback?.provider === 'claude-cli' && choice.fallbackCredential))) return
+  const kept = enabled.some((choice) => choice.input.fallback?.provider === 'claude-cli')
+  throw new ChoiceError(kept
+    ? '--observer-token-stdin is for a claude-cli observer chosen in this run; name a saved claude-cli fallback with --observer-fallback to give it one'
+    : '--observer-token-stdin is for the claude-cli observer, and no agent here uses it')
 }
 
 /** Whether saving `input` leaves `saved` as it is; an input naming no fallback keeps the saved one. */
@@ -136,11 +148,25 @@ function savedFallback(env: InstallEnv, choice: ObserverChoice, options: ChoiceO
   return null
 }
 
+/** A kept fallback is optional, so a missing key is said and stops nothing; a store that cannot be asked says nothing. */
+function noteMissingKey(env: InstallEnv, host: InstallHost, fallback: ObserverFallback, session: CredentialSession): void {
+  const ref = credentialRefFor(asSettings({ host, enabled: true, ...fallback }))
+  if (ref === null || session.entered.has(ref)) return
+  try {
+    if (keyStoreOf(env)?.exists(ref) === true) return
+  } catch {
+    return
+  }
+  noticeOf(env)(`fallback for ${host}: ${ref} key missing; it cannot run until you add one`)
+}
+
 /**
  * The choice with its fallback settled: the flag's, else the one `ask` gives,
  * else the saved one. A new fallback that fails its check is asked for again,
- * never the main model; with no one to ask, it ends the install. Off runs no
- * model, so its fallback is saved untested.
+ * never the main model; with no one to ask, it ends the install. A kept one is
+ * neither tested nor asked for a key. Off runs no model, so its fallback is
+ * saved untested. A saved one that could not be read stays out of the input,
+ * which leaves the stored one alone.
  */
 export async function withFallback(env: InstallEnv, choice: ObserverChoice, options: ChoiceOptions, session: CredentialSession, ask: AskFallback | null): Promise<ObserverChoice> {
   const host = choice.input.host as InstallHost
@@ -152,6 +178,10 @@ export async function withFallback(env: InstallEnv, choice: ObserverChoice, opti
     const picked = attempt === 0 && flag !== undefined ? { fallback: flag.fallback, origin: 'flag' as const }
       : asker !== null ? await asker(choice, saved)
       : { fallback: saved, origin: 'saved' as const }
+    if (picked.fallback === null && picked.origin === 'saved' && saved === null && options.fallbackUnread?.(host) === true) {
+      noticeOf(env)(`fallback for ${host}: the saved one could not be read; if there is one, it is kept`)
+      return { ...choice, fallbackCredential: null }
+    }
     if (picked.fallback === null) return settled(null)
     if (sameService(choice.input, picked.fallback)) {
       if (asker === null) throw new ChoiceError(SAME_SERVICE_FALLBACK)
@@ -159,8 +189,12 @@ export async function withFallback(env: InstallEnv, choice: ObserverChoice, opti
       continue
     }
     if (!choice.input.enabled) return settled(picked.fallback)
+    if (picked.origin === 'saved') {
+      noteMissingKey(env, host, picked.fallback, session)
+      return settled(picked.fallback)
+    }
     const result = await chooseObserverWith(env, host, { input: { host, enabled: true, ...picked.fallback }, origin: picked.origin }, options, session)
-    if (!('failed' in result)) return { ...settled(picked.fallback), fallbackCredential: result.credential, credentialNote: `${choice.credentialNote}; fallback: ${result.credentialNote}` }
+    if (!('failed' in result)) return { ...settled(picked.fallback), fallbackCredential: result.credential, fallbackCheck: result.check, credentialNote: `${choice.credentialNote}; fallback: ${result.credentialNote}` }
     if (asker === null) throw new ChoiceError(`fallback check for ${host} failed: ${result.failed}`)
   }
   throw new ChoiceError(`no working fallback for ${host} after ${MAX_CHOICE_ATTEMPTS} tries`)

@@ -129,7 +129,7 @@ export async function applySetup(env: InstallEnv, state: SetupState, answers: Se
     const detections = answers.detections ?? (await detectHosts(env, options.hosts))
     reportDetections(env, detections, answers.hosts)
     for (const choice of answers.observers) {
-      env.out(`observer ${choice.input.host}: ${describeInput(choice.input)}${fallbackText(choice.input)} (${choice.origin}); ${choice.credentialNote}; check ${choice.check}`)
+      env.out(`observer ${choice.input.host}: ${describeInput(choice.input)}${fallbackText(choice.input)} (${choice.origin}); ${choice.credentialNote}; check ${choice.check}${choice.fallbackCheck === undefined ? '' : `; fallback check ${choice.fallbackCheck}`}`)
     }
     // The daemon merges these when it starts on the upgraded store: said here first.
     for (const line of mergePlanLines(env, answers.dataDir)) env.out(line)

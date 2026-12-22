@@ -33,7 +33,7 @@ import type { InstallHost } from './detect'
 import type { InstallEnv } from '../../resources/install-plan/env'
 import type { MissingClis } from './observer-clis'
 import { keyStoreOf } from './key-store-choice'
-import { type FallbackFlag, plainFallbackAsker, providersOf, withFallback } from './observer-fallback'
+import { type FallbackFlag, plainFallbackAsker, requireTokenUser, withFallback } from './observer-fallback'
 import { isCliLoginProvider } from '../../resources/observer/types'
 
 export const MAX_CHOICE_ATTEMPTS = 5
@@ -87,6 +87,8 @@ export interface ChoiceOptions {
   fallbacks?: readonly FallbackFlag[]
   /** What each host has now (setup/prefill.ts); under --yes a host with no flag keeps its row instead of taking the built-in default. */
   saved?: ReadonlyMap<InstallHost, ObserverSettingsInput>
+  /** Whether this host may have a saved fallback that `saved` does not show, because it could not be read; it is then left as stored. */
+  fallbackUnread?: (host: InstallHost) => boolean
   /** The local LLM address the embeddings use, offered for an OpenAI-compatible observer; read only when that question is asked. */
   embeddingUrl?: () => Promise<string | null>
   /** The providers whose CLI is not on this machine; read only when a question is asked, so a run that asks nothing looks for no CLI. Absent: every provider is offered. */
@@ -113,6 +115,8 @@ export interface ObserverChoice {
   credential: PendingCredential | null
   /** The same for the fallback's key or token; absent until withFallback has run. */
   fallbackCredential?: PendingCredential | null
+  /** How a new fallback's own check went; absent when there is none or the saved one was kept. */
+  fallbackCheck?: ObserverChoice['check']
   credentialNote: string
   check: 'ok' | 'skipped' | 'unchanged' | 'not run (dry run)' | 'not run (observer off)'
 }
@@ -719,8 +723,6 @@ export async function chooseObservers(env: InstallEnv, hosts: readonly InstallHo
   const session = newCredentialSession()
   const choices: ObserverChoice[] = []
   for (const host of hosts) choices.push(await chooseOne(env, host, options, session))
-  if (options.observerTokenStdin === true && !choices.some((choice) => choice.input.enabled && providersOf(choice.input).includes('claude-cli'))) {
-    throw new ChoiceError('--observer-token-stdin is for the claude-cli observer, and no agent here uses it')
-  }
+  if (options.observerTokenStdin === true) requireTokenUser(choices)
   return choices
 }

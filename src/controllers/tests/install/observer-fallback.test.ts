@@ -5,7 +5,7 @@ import { type ObserverFallback, ObserverError, type ObserverSettings } from '../
 import type { ObserverSettingsInput } from '../../../resources/store/observer-settings-store'
 import { type ChoiceOptions, ChoiceError, LOCAL_ENDPOINT, type ObserverChoice, chooseObservers, newCredentialSession, settingsInputFor } from '../../install/observer-choice'
 import { type AskFallback, fallbackText, wantsFallback, withFallback } from '../../install/observer-fallback'
-import { type FakeWorld, createWorld } from './test-support'
+import { type FakeWorld, createWorld, recordingKeyStore } from './test-support'
 
 let world: FakeWorld | null = null
 afterEach(async () => {
@@ -140,6 +140,68 @@ test('--observer-token-stdin is accepted when only the fallback uses claude-cli'
   const choice = await choose(w, { ...yes, observerTokenStdin: true, saved: savedAs(main), fallbacks: flagged(claude) })
   expect(choice.credential).toBeNull()
   expect(choice.fallbackCredential).toEqual({ ref: CLAUDE_TOKEN_REF, value: 'sk-ant-oat01-FAKE' })
+})
+
+const KEY_MISSING = 'fallback for claude-code: anthropic key missing; it cannot run until you add one'
+const OPENROUTER_MAIN: ObserverSettingsInput = { ...settingsInputFor(HOST, 'openrouter', 'openrouter/auto'), schedule: 'default' }
+
+test('--yes keeps a saved fallback whose key is missing, and says so once', async () => {
+  const w = make({ keychainRefs: [] })
+  const choice = await choose(w, { ...yes, saved: savedAs({ ...MAIN, fallback: ANTHROPIC }) })
+  expect(choice).toMatchObject({ input: { fallback: ANTHROPIC }, fallbackCredential: null })
+  expect(w.out).toEqual([KEY_MISSING])
+})
+
+test('--replace-credential --credential-stdin rotates the main key and leaves a saved fallback\'s key alone', async () => {
+  const w = make({ keychainRefs: ['openrouter', 'anthropic'], stdin: 'new-main-key\n' })
+  const choice = await choose(w, { ...yes, replaceCredential: true, credentialStdin: true, saved: savedAs({ ...OPENROUTER_MAIN, fallback: ANTHROPIC }) })
+  expect(choice).toMatchObject({ credential: { ref: 'openrouter', value: 'new-main-key' }, input: { fallback: ANTHROPIC }, fallbackCredential: null })
+  expect(w.out).toEqual([])
+})
+
+test('a key piped for a main model that has one is not read, with or without a saved fallback that lacks its own', async () => {
+  for (const fallback of [undefined, ANTHROPIC]) {
+    const w = make({ keychainRefs: ['openrouter'] })
+    let reads = 0
+    w.env.io.readStdin = async () => (reads += 1, 'piped-key')
+    const row = fallback === undefined ? MAIN : { ...MAIN, fallback }
+    const choice = await choose(w, { ...options, credentialStdin: true, saved: savedAs(row), flags: [{ host: HOST, provider: 'openrouter', model: 'x' }] })
+    expect(choice).toMatchObject({ credential: null, fallbackCredential: null, input: { fallback: fallback ?? null } })
+    expect(reads).toBe(0)
+    await w.cleanup()
+  }
+})
+
+test('a key store that cannot be asked does not stop a saved fallback from being kept', async () => {
+  const w = make()
+  w.env.keyStore = { ...recordingKeyStore(), exists: () => { throw new Error('locked') } }
+  expect((await choose(w, { ...yes, saved: savedAs({ ...MAIN, provider: 'codex-cli', fallback: ANTHROPIC }) })).input.fallback).toEqual(ANTHROPIC)
+})
+
+test('--observer-token-stdin with only a saved claude-cli fallback is refused rather than dropped', async () => {
+  const w = make({ stdin: 'sk-ant-oat01-FAKE' })
+  const claude: ObserverFallback = { provider: 'claude-cli', model: 'haiku', credentialRef: null }
+  await expect(choose(w, { ...yes, observerTokenStdin: true, saved: savedAs({ ...OPENROUTER_MAIN, fallback: claude }) })).rejects.toThrow('name a saved claude-cli fallback with --observer-fallback to give it one')
+})
+
+// ---- saved settings that could not be read ------------------------------------------
+
+test('a saved fallback that could not be read is left as stored, with a line saying so', async () => {
+  const w = make()
+  const flags = [{ host: HOST, provider: 'claude-cli', model: 'sonnet' }] as const
+  const unread = { fallbackUnread: () => true }
+  expect((await choose(w, { ...yes, ...unread, flags })).input).not.toHaveProperty('fallback')
+  expect(w.out).toEqual(['fallback for claude-code: the saved one could not be read; if there is one, it is kept'])
+  // A flag still decides.
+  expect((await choose(w, { ...yes, ...unread, flags, fallbacks: flagged(null) })).input.fallback).toBeNull()
+  expect((await choose(w, { ...yes, ...unread, flags, fallbacks: flagged(FREE) })).input.fallback).toEqual(FREE)
+})
+
+test('a new fallback reports its own check, a kept one none', async () => {
+  const w = make()
+  expect((await choose(w, { ...yes, saved: savedAs(MAIN), fallbacks: flagged(FREE) })).fallbackCheck).toBe('ok')
+  expect((await choose(w, { ...yes, skipCheck: true, saved: savedAs(MAIN), fallbacks: flagged(FREE) })).fallbackCheck).toBe('skipped')
+  expect((await choose(w, { ...yes, saved: savedAs({ ...MAIN, fallback: FREE }) })).fallbackCheck).toBeUndefined()
 })
 
 // ---- the plain question ---------------------------------------------------------
