@@ -5,7 +5,7 @@
 // <hidden>, and a file's content never prints at all.
 
 import { randomBytes } from 'node:crypto'
-import { chmodSync, closeSync, fsyncSync, linkSync, mkdirSync, openSync, rmSync, writeSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, rmSync, writeSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fsyncDirectory } from '../../system/fs/atomic'
 import { HMAC_LEGACY_REF } from '../../resources/secrets/hmac-keys'
@@ -23,12 +23,13 @@ import type { Action } from '../../resources/install-plan/action'
 import { describeEmbeddedSqlite3mcInstall, describeSqlite3mcInstall, installEmbeddedSqlite3mc, installSqlite3mc } from './sqlite3mc-install'
 import { describeEmbeddedVec0Install, installEmbeddedVec0, installVec0 } from './vec0-install'
 import { CLAUDE_MCP_REMOVE_ARGV, claudeAddArgv, rollbackSafe } from '../../resources/install-plan/mcp-wiring'
-import { installProgram } from './self-install'
+import { fileSha256, installProgram } from './self-install'
 import { leftBehindLine, programFilesOf } from './program-files'
 import { checkDaemonDown, copyKeychainEntry, describeCopyKeychainEntry, describeMoveDataDir, describeRemoveLegacyEntry, moveDataDir, removeLegacyEntry, stopLegacyAgent } from './rename-migration'
 import { legacyBootoutArgv } from './launch-agent'
+import { describeLockKeychainItem, lockKeychainItem } from './keychain-lock'
 import type { ServiceStep } from '../../resources/install-plan/ports'
-import { writeInstallRecord } from '../../resources/install-plan/setup/record'
+import { type InstallRecord, writeInstallRecord } from '../../resources/install-plan/setup/record'
 import { linkCommand, unlinkCommand } from './path-setup'
 import { changeWindowsUserPath } from './path-windows'
 
@@ -95,6 +96,7 @@ export function describeAction(action: Action): string {
     case 'stop-legacy-agent': return `${legacyBootoutArgv(action.uid).join(' ')} (if loaded): stop the daemon installed under the old name`
     case 'migration-daemon-down': return `check that no daemon answers /health on port ${action.port}, waiting up to ${action.waitMs / 1000} s (one still running must be stopped first; nothing is moved while it runs)`
     case 'copy-keychain-entry': return describeCopyKeychainEntry(action.ref)
+    case 'lock-keychain-item': return describeLockKeychainItem(action.account)
     case 'move-data-dir': return describeMoveDataDir(action.from, action.to, action.linkOnly === true)
     case 'remove-legacy-keychain-entry': return describeRemoveLegacyEntry(action.ref)
     case 'link-command': return `link ${action.path} -> ${action.target}`
@@ -231,7 +233,7 @@ export async function applyAction(env: InstallEnv, action: Action): Promise<Step
       refuseIfChanged(env, action)
       writeFileAtomic(action.path, action.encoding === undefined ? action.content : encodeText(action.content, action.encoding), action.mode)
       return void writtenBy(env).set(action.path, action.content)
-    case 'install-record': return writeInstallRecord(action.dataDir, action.record)
+    case 'install-record': return writeInstallRecord(action.dataDir, await withProgramHash(env, action.record))
     case 'remove': return rmSync(action.path, { force: true, recursive: action.recursive === true })
     case 'remove-program-dir': return removeProgramDir(env, action.path)
     case 'service': return runServiceStep(env, action.step)
@@ -264,6 +266,7 @@ export async function applyAction(env: InstallEnv, action: Action): Promise<Step
     case 'stop-legacy-agent': return stopLegacyAgent(env)
     case 'migration-daemon-down': return checkDaemonDown(env, action.port, action.waitMs)
     case 'copy-keychain-entry': return copyKeychainEntry(env, action.ref)
+    case 'lock-keychain-item': return lockKeychainItem(env, action.account)
     case 'move-data-dir': return moveDataDir(env, action.from, action.to)
     case 'remove-legacy-keychain-entry': return removeLegacyEntry(env, action.ref)
     case 'link-command': return linkCommand(action.path, action.target)
@@ -316,6 +319,13 @@ function createKeyStoreRecord(env: InstallEnv, path: string, record: KeyStoreRec
     throw new Error(`another install already chose ${KEY_STORE_MODULES[read.record.store].label}; run kinfold install again. Nothing else was changed and no key was made`)
   }
   return { kept: `another install recorded the ${KEY_STORE_MODULES[read.record.store].label} first; kept its record` }
+}
+
+/** The record with the hash of the program this install left in <dataDir>/bin; a checkout run records none. */
+async function withProgramHash(env: InstallEnv, record: InstallRecord): Promise<InstallRecord> {
+  const { programSha256: _given, ...rest } = record
+  if (env.mode.kind !== 'program' || !existsSync(env.mode.binPath)) return rest
+  return { ...rest, programSha256: await fileSha256(env.mode.binPath) }
 }
 
 /** What a plan run tells its listeners: the list as a whole, then each action as it starts and as it ends. */
@@ -386,6 +396,7 @@ export function shortLabel(action: Action): string {
     case 'create-db-key': return 'creating the database key'
     case 'create-plain-store': return 'creating the store'
     case 'record-key-store': return 'recording the key store'
+    case 'lock-keychain-item': return 'locking a keychain item'
     case 'stop-legacy-agent':
     case 'migration-daemon-down':
     case 'copy-keychain-entry':

@@ -30,6 +30,7 @@ import {
   packCredential,
 } from '../../../../resources/secrets/stores/credential-manager'
 import { KEY_STORE_MODULES, probeKeyStores } from '../../../../resources/secrets/stores/select'
+import { forbiddenKeychainApi } from '../../../../resources/tests/secrets/stores/fake-keychain.test-support'
 
 type ModuleTable = Readonly<Record<KeyStoreKind, KeyStoreModule>>
 
@@ -88,7 +89,7 @@ const VALUE = 'cm-value-0123456789abcdef'
 
 function depsOn(os: 'macos' | 'linux' | 'windows', dataDir = '/h/.kinfold'): KeyStoreDeps {
   const node = ({ macos: 'darwin', linux: 'linux', windows: 'win32' } as const)[os]
-  return { platform: { os, wsl: false, node }, homeDir: '/h', dataDir, envVars: {}, security: forbiddenSecurity() }
+  return { platform: { os, wsl: false, node }, homeDir: '/h', dataDir, envVars: {}, keychain: forbiddenKeychainApi(), security: forbiddenSecurity() }
 }
 
 function withFake(api: CredApi): ModuleTable {

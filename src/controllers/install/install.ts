@@ -33,6 +33,7 @@ import type { DisplayChange } from '../../resources/store/display-settings'
 import type { EmbeddingSettings } from '../../resources/vectors/embedding-settings'
 import { ChoiceError, type ChoiceOptions, type ObserverChoice } from './observer-choice'
 import { hmacMigrationActions } from './hmac-migration'
+import { keychainAccounts, keychainLockActions } from './keychain-lock'
 import { hostVersionActions } from '../../plugins/agents/host-wiring'
 import { managedServiceOf, serviceOf } from './service/control'
 import type { Prompts, ServiceControl, ServiceStep } from '../../resources/install-plan/ports'
@@ -43,7 +44,7 @@ import { PromptCancelled } from './prompt/prompts'
 import { uiFor } from './prompt/ui'
 import type { FramedView } from './setup/framed-view'
 import { openSession } from './setup/session'
-import { type ProgramCheck, checkProgram, programInstallActions } from './self-install'
+import { type ProgramCheck, checkProgram, fileSha256, programInstallActions } from './self-install'
 import { migrationFailureNote, renameMigrationActions } from './rename-migration'
 import { applySetup } from './setup/apply'
 import { type SetupState, readSetupState } from './setup/prefill'
@@ -411,14 +412,30 @@ export interface InstallPlan {
   /** The plan stops the loaded service to replace the running program. */
   stopsService: boolean
   /** What the PATH step planned and will say when it is done. */
+  /** Keychain items move to the locked form, so agent sessions open now need a restart. */
+  movesKeychain: boolean
   path: PathPlan
 }
 
 /** install.json, written only when what it holds would change; the first install's time is kept. */
-function recordActions(env: InstallEnv, state: SetupState, answers: SetupAnswers, saved: InstallRecord | null, path: PathPlan): Action[] {
+interface RecordFacts {
+  /** The hash the program in <dataDir>/bin will have; null when this run is not the program there. */
+  programSha256: string | null
+  movesKeychain: boolean
+}
+
+/** What <dataDir>/bin will hold once the plan ran, when that is the running program: copied by this plan, or in place already. */
+async function plannedProgramHash(env: InstallEnv, actions: readonly Action[], check: ProgramCheck | null): Promise<string | null> {
+  if (env.mode.kind !== 'program' || check === null) return null
+  if (actions.some((action) => action.kind === 'install-program')) return check.sourceHash
+  return existsSync(env.mode.binPath) && (await fileSha256(env.mode.binPath)) === check.sourceHash ? check.sourceHash : null
+}
+
+function recordActions(env: InstallEnv, state: SetupState, answers: SetupAnswers, saved: InstallRecord | null, path: PathPlan, facts: RecordFacts): Action[] {
   // A choice made in this run is stamped now; one only carried over keeps its old stamp, so a dashboard switch
   // flipped while this install ran is the newer one and survives the write.
   const chosenAt = answers.autoUpdate !== state.autoUpdate || answers.updateCheck !== state.updateCheck || answers.beta !== state.beta ? env.now() : saved?.autoUpdateAt
+  const movedAt = facts.movesKeychain ? env.now() : saved?.keychainMovedAt
   const record: InstallRecord = {
     channel: state.channel,
     updateCheck: answers.updateCheck,
@@ -429,10 +446,12 @@ function recordActions(env: InstallEnv, state: SetupState, answers: SetupAnswers
     ...(chosenAt !== undefined ? { autoUpdateAt: chosenAt } : {}),
     firstInstalledAt: state.firstInstalledAt ?? env.now(),
     ...path.record,
+    ...(movedAt !== undefined ? { keychainMovedAt: movedAt } : {}),
   }
   const pathOf = (from: InstallRecord): string => JSON.stringify([from.pathSetup ?? null, from.pathLink ?? null, from.pathFiles ?? []])
   const same = saved !== null && saved.channel === record.channel && saved.updateCheck === record.updateCheck && saved.autoUpdate === record.autoUpdate
     && (saved.beta === true) === (record.beta === true) && saved.firstInstalledAt === record.firstInstalledAt && JSON.stringify(saved.agentHomes) === JSON.stringify(record.agentHomes) && pathOf(saved) === pathOf(record)
+    && saved.keychainMovedAt === record.keychainMovedAt && (facts.programSha256 === null || saved.programSha256 === facts.programSha256)
   return same ? [] : [installRecordAction(env.dataDir, record)]
 }
 
@@ -452,6 +471,7 @@ export async function buildPlan(
   const { hosts, detections, situation } = prepared
   const choices = answers.observers
   const dropped = state.wiredHosts.filter((host) => !hosts.includes(host))
+  const locks = keychainLockActions(env, keychainAccounts([...state.observers.values(), ...choices.map((choice) => choice.input)].map((input) => input.credentialRef)))
   const hmac = hmacMigrationActions(env)
   const sqlite3mc = sqlite3mcInstallActions(env)
   const vec0 = vec0InstallActions(env, situation.health)
@@ -476,6 +496,8 @@ export async function buildPlan(
     [null, dataDirActions(env)],
     // Before any key is written, so every later process opens the store that holds them.
     [null, prepared.keyStore === undefined ? [] : keyStoreRecordActions(env, prepared.keyStore, options.keyStoreModules)],
+    // Before any other key step, so an item a cut-short run left half-moved is finished first.
+    [null, locks],
     [null, hmac.actions],
     [null, sqlite3mc.actions],
     [null, setupDbKeyActions(env, answers.encryption)],
@@ -493,12 +515,13 @@ export async function buildPlan(
     [null, displayActions(env, displayChange(env, options, answers), manual && !situation.health.up)],
     [null, embeddingActions(env, answers, manual && !situation.health.up)],
     [null, hmac.cleanup],
-    [null, recordActions(env, state, answers, saved, path)],
+    [null, recordActions(env, state, answers, saved, path, { programSha256: await plannedProgramHash(env, program.actions, check), movesKeychain: locks.length > 0 })],
   ]
   return {
     actions: parts.flatMap(([, actions]) => actions),
     labels: parts.flatMap(([label, actions]) => actions.map((action) => label ?? shortLabel(action))),
     stopsService: stopped,
+    movesKeychain: locks.length > 0,
     path,
   }
 }

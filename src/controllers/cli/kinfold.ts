@@ -129,6 +129,14 @@ export async function runKinfold(argv: readonly string[], env?: InstallEnv, runn
     write(USAGE)
     return 0
   }
+  if (name === '__keychain-approve') {
+    const [{ runKeychainApprove }, { createSecurityRunner, defaultKeychainApi }] = await Promise.all([import('../update/keychain-approve'), import('../../resources/secrets/stores/keychain')])
+    return runKeychainApprove(args.slice(1), defaultKeychainApi(createSecurityRunner(homedir())), write)
+  }
+  if (name === '__owner-check' && args.length === 2) {
+    const { runOwnerCheckChild } = await import('../../resources/secrets/owner-check')
+    return runOwnerCheckChild(args[1] ?? '')
+  }
   if (name === 'embed-check' && args.length === 1) {
     return (runners.embedCheck ?? (await import('../../resources/vectors/embed-check')).runEmbedCheck)()
   }
@@ -365,13 +373,14 @@ export function dataDirForCommand(command: string | undefined, configured: strin
 }
 
 async function systemEnv(args: readonly string[], configuredDataDir: string | null): Promise<InstallEnv> {
-  const [{ createCliRunner, createRunner }, { NO_CREDENTIALS }, { createSecurityRunner }, { createCommandRunner, createPromptIO }, { installedProgramPath, isCompiledProgram }, { nodeTerminal }] = await Promise.all([
+  const [{ createCliRunner, createRunner }, { NO_CREDENTIALS }, { createSecurityRunner, defaultKeychainApi }, { createCommandRunner, createPromptIO }, { installedProgramPath, isCompiledProgram }, { nodeTerminal }, { macOwnerCheck }] = await Promise.all([
     import('../../resources/observer/runners'),
     import('../../resources/secrets/credentials'),
     import('../../resources/secrets/stores/keychain'),
     import('../install/system'),
     import('../../resources/install-plan/entry'),
     import('../install/prompt/terminal'),
+    import('../../resources/secrets/owner-check'),
   ])
   const homeDir = homedir()
   const platform = currentPlatform()
@@ -379,6 +388,7 @@ async function systemEnv(args: readonly string[], configuredDataDir: string | nu
   const dataDir = dataDirForCommand(args[0], configuredDataDir, process.env, homeDir, program)
   const unflaggedDataDir = dataDirForCommand(args[0], null, process.env, homeDir, program)
   const pathEnv = process.env.PATH ?? '/usr/bin:/bin'
+  const security = createSecurityRunner(homeDir)
   const projectRoot = resolve(import.meta.dir, '..', '..', '..')
   // A compiled program wires hosts to the program installed in the data
   // folder, not to where this copy happens to run; a checkout run keeps
@@ -406,7 +416,10 @@ async function systemEnv(args: readonly string[], configuredDataDir: string | nu
     uid: process.getuid?.() ?? -1,
     pathEnv,
     run: createCommandRunner({ PATH: pathEnv, HOME: homeDir }),
-    security: createSecurityRunner(homeDir),
+    security,
+    keychain: defaultKeychainApi(security),
+    // The check runs in a child of this same program; a checkout run passes its script to bun.
+    ownerCheck: macOwnerCheck(isCompiledProgram() ? [process.execPath] : [process.execPath, Bun.main]),
     now: Date.now,
     sleep: (ms) => Bun.sleep(ms),
     fetch: (url, init) => fetch(url, init),
@@ -419,9 +432,35 @@ async function systemEnv(args: readonly string[], configuredDataDir: string | nu
   }
 }
 
+/**
+ * The commands that may show a keychain dialog: the ones a person runs in a
+ * terminal to install, update or work on the key. Everything else (the
+ * daemon, hooks, MCP, the observer, automatic and dashboard updates, status)
+ * runs with dialogs off, so a read macOS wants approved fails at once and is
+ * reported, never left waiting on a dialog nobody expects.
+ */
+export function allowsKeychainDialogs(argv: readonly string[]): boolean {
+  const global = parseGlobalArgs(argv)
+  if (!global.ok) return false
+  const [name, ...rest] = global.value.argv
+  if (name === undefined || name === 'install' || name === '__keychain-approve') return true
+  if (name === 'update') return !rest.includes('--auto') && !rest.some((arg) => arg === '--staged' || arg.startsWith('--staged='))
+  return ['key', 'encrypt', 'decrypt', 'rekey', 'uninstall'].includes(name)
+}
+
+/** Only a compiled program on macOS reads the Keychain through Security.framework; elsewhere there is nothing to turn off. */
+async function keychainDialogsFor(argv: readonly string[]): Promise<void> {
+  if (currentPlatform().os !== 'macos' || allowsKeychainDialogs(argv)) return
+  const { isCompiledProgram } = await import('../../system/runtime/program')
+  if (!isCompiledProgram()) return
+  const { securityFrameworkApi } = await import('../../resources/secrets/stores/security-framework')
+  securityFrameworkApi().setInteraction(false)
+}
+
 async function main(): Promise<void> {
   try {
     const argv = process.argv.slice(2)
+    await keychainDialogsFor(argv)
     process.exit(await runKinfold(argv))
   } catch (error: unknown) {
     process.stderr.write(`kinfold: ${error instanceof Error ? error.message : String(error)}\n`)

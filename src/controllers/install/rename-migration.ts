@@ -27,7 +27,7 @@ import { DATA_DIR_NAME, LEGACY_KEYCHAIN_SERVICE, LEGACY_LAUNCH_AGENT_LABEL } fro
 import { DB_KEY_NEXT_REF, DB_KEY_REF, KEYCHAIN_SERVICE } from '../../resources/secrets/credentials'
 import { HMAC_LEGACY_REF, HMAC_MASTER_REF } from '../../resources/secrets/hmac-keys'
 import type { KeyStore } from '../../resources/secrets/key-store'
-import { type LegacyKeychain, describeLegacyDelete, legacyKeychainOf, readKeychainValue } from '../../resources/secrets/stores/keychain'
+import { type LegacyKeychain, describeLegacyDelete, legacyKeychainOf, readKeychainItem } from '../../resources/secrets/stores/keychain'
 import { checkHealth, readDaemonInfo } from './daemon-client'
 import { type InstallEnv, errorMessage, installPaths, platformOf } from '../../resources/install-plan/env'
 import { keyStoreOf } from './key-store-choice'
@@ -153,7 +153,7 @@ function keychainOf(env: InstallEnv): MigrationKeychain {
 
 /** The value under kinfold only, with no fallback to the old service. */
 function currentValue(env: InstallEnv, ref: string): string | null {
-  return readKeychainValue((args) => env.security({ args }), ref, KEYCHAIN_SERVICE)
+  return readKeychainItem(env.keychain, ref)
 }
 
 export async function stopLegacyAgent(env: InstallEnv): Promise<void> {

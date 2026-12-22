@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DB_KEY_NEXT_REF, DB_KEY_REF, KEYCHAIN_SERVICE } from '../../resources/secrets/credentials'
 import type { KeyStore } from '../../resources/secrets/key-store'
-import { createKeychainStore } from '../../resources/secrets/stores/keychain'
+import { createKeychainStore, securityCliApi } from '../../resources/secrets/stores/keychain'
 import { NO_DB_KEYS, newDbKey } from '../../resources/sqlite/keys'
 import { foundBackupPath } from '../../resources/sqlite/convert'
 import { fileState, maintenancePath } from '../../resources/sqlite/open'
@@ -62,9 +62,10 @@ export function staleDbKey(store: StoreWords): string {
 }
 
 // Describing never runs `security`, so this store only lends its wording.
-const KEYCHAIN_WORDS: StoreWords = createKeychainStore(() => {
+function noCommand(): never {
   throw new Error('the Keychain wording runs no command')
-})
+}
+const KEYCHAIN_WORDS: StoreWords = createKeychainStore(securityCliApi(noCommand), noCommand)
 
 /** The Keychain's wording of each message, which macOS prints. */
 export const DB_KEY_MISMATCH = dbKeyMismatch(KEYCHAIN_WORDS)

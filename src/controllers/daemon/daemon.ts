@@ -154,7 +154,7 @@ export interface DaemonOptions {
    * then applied by starting that program's `update --auto` detached. Absent
    * (a checkout, a copy run from elsewhere, the tests) nothing is ever started.
    */
-  autoUpdate?: { program: string; os: OsName; tickMs?: number; platform?: NodeJS.Platform; arch?: string } & Pick<AutoUpdateDeps, 'spawn' | 'exists'>
+  autoUpdate?: { program: string; os: OsName; tickMs?: number; platform?: NodeJS.Platform; arch?: string } & Pick<AutoUpdateDeps, 'spawn' | 'exists' | 'needsTerminal'>
   /** Where a restored store's key is written; null: none. Default: the store key-store.json names, read when a restore needs it. */
   keyStore?: KeyStore | null
   /** Test seams for the backup and restore routes. */
@@ -1058,6 +1058,7 @@ export function startDaemon(options: DaemonOptions): RunningDaemon {
         program: options.autoUpdate === undefined ? null : { path: options.autoUpdate.program, os: options.autoUpdate.os },
         ...(options.autoUpdate?.spawn !== undefined ? { spawn: options.autoUpdate.spawn } : {}),
         ...(options.autoUpdate?.exists !== undefined ? { exists: options.autoUpdate.exists } : {}),
+        ...(options.autoUpdate?.needsTerminal !== undefined ? { needsTerminal: options.autoUpdate.needsTerminal } : {}),
       }),
     },
     observerModels: observerModelsRoute(options.observer?.cliRunnerFor ?? null, log, Date.now),
@@ -1127,6 +1128,7 @@ export function startDaemon(options: DaemonOptions): RunningDaemon {
     lastEventAt: quietSince,
     ...(options.autoUpdate.spawn !== undefined ? { spawn: options.autoUpdate.spawn } : {}),
     ...(options.autoUpdate.exists !== undefined ? { exists: options.autoUpdate.exists } : {}),
+    ...(options.autoUpdate.needsTerminal !== undefined ? { needsTerminal: options.autoUpdate.needsTerminal } : {}),
   }, options.autoUpdate.tickMs)
   // Releases that wait for a yes are downloaded where an installed program could take them.
   const staging = options.autoUpdate === undefined ? null : startStaging({
