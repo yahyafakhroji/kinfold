@@ -72,7 +72,7 @@ function failedBefore(provider: string, failures: number, errorClass = 'rate_lim
 }
 
 /** A runner that answers only once released, so its batch stays in flight. */
-function heldRunner(reply: string | Error): { runner: ObserverRunner; release: () => void } {
+function heldRunner(reply: string | Error | ((prompt: ObserverPrompt) => string)): { runner: ObserverRunner; release: () => void } {
   const gate = Promise.withResolvers<void>()
   const inner = fakeRunner([reply])
   return { runner: { run: async (prompt) => { await gate.promise; return inner.run(prompt) } }, release: gate.resolve }
@@ -276,6 +276,41 @@ test('of two batches ready when the main wait ends, one tries the main model and
   main.release()
   expect(await probing).toMatchObject({ status: 'failed', errorClass: 'rate_limited' })
   expect(providerBackoff(temp.store.db, 'claude-cli')).toMatchObject({ failures: 2 })
+})
+
+test('a healthy main model takes both of two batches in flight, with a fallback saved', async () => {
+  save()
+  const first = newSession('s1')
+  const second = newSession('s2')
+  const main = [heldRunner(summarise), heldRunner(summarise)]
+  let next = 0
+  const runners = (settings: ObserverSettings): ObserverRunner => {
+    asked.push(settings.provider)
+    return main[next++]!.runner
+  }
+  const running = [batch(first, undefined, runners), batch(second, undefined, runners)]
+  await Bun.sleep(1)
+  expect(asked).toEqual(['claude-cli', 'claude-cli'])
+  for (const held of main) held.release()
+  expect((await Promise.all(running)).map((outcome) => outcome.status)).toEqual(['succeeded', 'succeeded'])
+})
+
+test('while the main model is tried again after a timeout, another batch waits and the fallback is not asked', async () => {
+  save()
+  failedBefore('claude-cli', 1, 'timeout')
+  clock += MINUTE
+  const first = newSession('s1')
+  const second = newSession('s2')
+  const main = heldRunner(new ObserverError('timeout', 'slow'))
+  const runners = (settings: ObserverSettings): ObserverRunner => {
+    asked.push(settings.provider)
+    return main.runner
+  }
+  const probing = batch(first, undefined, runners)
+  expect(await batch(second, undefined, runners)).toMatchObject({ status: 'backoff', provider: 'claude-cli', errorClass: 'timeout' })
+  main.release()
+  expect(await probing).toMatchObject({ status: 'failed', errorClass: 'timeout' })
+  expect(asked).toEqual(['claude-cli'])
 })
 
 test('once the fallback wait ends, one batch tries it while the others keep waiting', async () => {

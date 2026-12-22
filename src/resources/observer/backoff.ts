@@ -3,10 +3,10 @@
 // made about 1,300 failed runs a day on one machine. The state is read from
 // observer_runs, so it survives a restart and needs no schema change: the
 // failed runs of one error class since the provider's last success, its last
-// settings change (as a main model or a fallback) or its last clear (a passed observer test, a new
-// credential) set the wait, doubling from a minute up to an hour. A login
-// that expired or is missing waits the full hour at once, since nothing but
-// the user can fix it. Clears live in data_settings, one key per provider, so
+// settings change (as a main model or a fallback) or its last clear (a passed
+// observer test, a new credential) set the wait, doubling from a minute up to
+// an hour. A login that expired or is missing waits the full hour at once,
+// since nothing but the user can fix it. Clears live in data_settings, one key per provider, so
 // an older build that opens the same store sees nothing it does not know.
 
 import type { Database } from '../sqlite/types'
