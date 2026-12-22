@@ -122,7 +122,9 @@ test('usage and the served model are read from each answer shape', async () => {
 describe('failures are named and never carry the key or the body', () => {
   const failures: [string, HttpApiProvider, () => Response, string][] = [
     ['an HTTP error', 'anthropic-api', () => new Response('{"error":"bad key"}', { status: 401 }), 'http_error: anthropic answered 401'],
-    ['an HTTP error', 'gemini-api', () => new Response('nope', { status: 429 }), 'http_error: gemini answered 429'],
+    ['a usage limit', 'gemini-api', () => new Response('nope', { status: 429 }), 'rate_limited: gemini answered 429'],
+    ['out of credit', 'openai-api', () => new Response('nope', { status: 402 }), 'rate_limited: openai answered 402'],
+    ['a server error', 'gemini-api', () => new Response('nope', { status: 503 }), 'http_error: gemini answered 503'],
     ['an HTTP error', 'openai-compatible', () => new Response('nope', { status: 500 }), 'http_error: openai-compatible answered 500'],
     ['a body that is not JSON', 'qwen-api', () => new Response('<html>'), 'bad_response: qwen body is not JSON'],
     ['a body over the cap', 'openai-api', () => new Response('x'.repeat(MAX_RESPONSE_BYTES + 1)), `bad_response: openai body is larger than ${MAX_RESPONSE_BYTES} bytes`],
