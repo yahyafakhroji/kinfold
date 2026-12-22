@@ -62,7 +62,7 @@ function addProgram(root: string, packageName: string): void {
 
 interface Launched {
   exitCode: number
-  signalCode: string | null
+  signalCode: string | number | null
   stdout: string
   stderr: string
   argsPath: string

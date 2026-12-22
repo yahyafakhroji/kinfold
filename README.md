@@ -206,7 +206,7 @@ Pick one in the wizard, with `--embeddings local`, `--embeddings openrouter` or 
 
 Each embedder and model has its own index. When you switch, Kinfold builds the new index in the background, about 64 memories every 10 seconds with the local model, and search keeps using the old one until the new index is complete. Then search moves over and the old vectors are deleted. Leaving OpenRouter or a local LLM server is the exception: queries stop going there at once, so semantic search falls back to keywords until the new index is ready. A store that already has OpenRouter vectors stays on OpenRouter until you switch. Any other store moves to the local model, even with an OpenRouter key, since that key may be there only for the observer.
 
-The local model and its runtime make the program about 36 MB larger: the model is 23 MB and the WebAssembly build of [ONNX Runtime](https://onnxruntime.ai) that runs it is 12 MB. Both are inside the program, checked against pinned SHA-256 hashes, and never downloaded at run time. The model runs in a worker thread on one core, so capture and the hooks don't wait for it, and a search query goes ahead of any indexing.
+The local model and its runtime make the program about 36 MB larger: the model is 23 MB and the WebAssembly build of [ONNX Runtime](https://onnxruntime.ai) that runs it is 13 MB. Both are inside the program, checked against pinned SHA-256 hashes, and never downloaded at run time. The model runs in a worker thread on one core, so capture and the hooks don't wait for it, and a search query goes ahead of any indexing.
 
 ## Performance
 

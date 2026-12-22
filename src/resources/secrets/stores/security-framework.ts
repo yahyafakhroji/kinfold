@@ -8,6 +8,7 @@
 // OSStatus only, and every buffer that held a value is zeroed after use.
 
 import { FFIType, type Pointer, dlopen, ptr, read, toArrayBuffer } from 'bun:ffi'
+import { type NativePointer, isNull } from '../native-pointer'
 
 export type KeychainFind = { status: 'ok'; value: string } | { status: 'missing' | 'needs-approval' | 'error'; code: number }
 
@@ -107,15 +108,11 @@ function cstring(text: string): Buffer {
   return Buffer.from(`${text}\0`, 'utf8')
 }
 
-function isNull(pointer: Pointer | number | null): pointer is null {
-  return pointer === null || pointer === 0
-}
-
 function openFrameworks() {
   const sec = dlopen(SECURITY, SECURITY_SYMBOLS).symbols
   const cf = dlopen(CORE_FOUNDATION, CF_SYMBOLS).symbols
   const sys = dlopen(LIBSYSTEM, LIBSYSTEM_SYMBOLS).symbols
-  const constant = (name: string): Pointer => {
+  const constant = (name: string): NativePointer => {
     const address = sys.dlsym(RTLD_DEFAULT, cstring(name))
     if (isNull(address)) throw new Error(`Security.framework has no ${name}`)
     return address
@@ -154,7 +151,7 @@ const REQUIREMENT_TEXT_MAX = 4096
  * wherever its file sits, and a rebuilt program gets a different one. Null
  * when it cannot be read.
  */
-function requirementOf(fw: Frameworks, app: Pointer): string | null {
+function requirementOf(fw: Frameworks, app: NativePointer): string | null {
   const requirementCell = new BigUint64Array(1)
   if (fw.sec.SecTrustedApplicationCopyRequirement(app, ptr(requirementCell)) !== 0) return null
   const requirement = readPointer(requirementCell)
@@ -179,7 +176,7 @@ function requirementOf(fw: Frameworks, app: Pointer): string | null {
 const SECURITY_TOOL = '/usr/bin/security'
 
 /** The path macOS recorded for a trusted program, or null. */
-function trustedPath(fw: Frameworks, app: Pointer): string | null {
+function trustedPath(fw: Frameworks, app: NativePointer): string | null {
   const cell = new BigUint64Array(1)
   if (fw.sec.SecTrustedApplicationCopyData(app, ptr(cell)) !== 0) return null
   const data = readPointer(cell)
@@ -246,7 +243,7 @@ function releaseIfSet(fw: Frameworks, ref: Pointer | null): void {
 }
 
 function create(fw: Frameworks, service: string, account: string, value: string): KeychainCreate {
-  const owned: Pointer[] = []
+  const owned: NativePointer[] = []
   try {
     const app = selfApplication(fw)
     owned.push(app)
@@ -308,7 +305,7 @@ interface ItemAccess {
 function accessOf(fw: Frameworks, service: string, account: string): ItemAccess | null {
   const found = findItem(fw, service, account, false)
   if (found.code !== 0 || found.item === null) return null
-  const owned: Pointer[] = [found.item]
+  const owned: NativePointer[] = [found.item]
   try {
     const accessCell = new BigUint64Array(1)
     if (fw.sec.SecKeychainItemCopyAccess(found.item, ptr(accessCell)) !== 0) return null

@@ -7,6 +7,7 @@
 import { CString, FFIType, type Pointer, dlopen, ptr, read } from 'bun:ffi'
 import { assertCredentialRef, assertStorableValue } from '../credentials'
 import type { KeyStore, KeyStoreDeps, KeyStoreModule, KeyStoreProbe } from '../key-store'
+import { type NativePointer, isNull } from '../native-pointer'
 
 export const LIBSECRET_SCHEMA = 'dev.kinfold.Secret'
 
@@ -279,10 +280,6 @@ function cstring(text: string): Buffer {
   return Buffer.from(`${text}\0`, 'utf8')
 }
 
-function isNull(pointer: number | null): pointer is null {
-  return pointer === null || pointer === 0
-}
-
 function openLibraries() {
   const secret = dlopen(LIBSECRET_SO, SECRET_SYMBOLS).symbols
   const glib = dlopen(GLIB_SO, GLIB_SYMBOLS).symbols
@@ -328,8 +325,8 @@ export function ffiSecretService(): SecretServiceBinding {
   const defaultAlias = cstring('default')
   const textPlain = cstring('text/plain')
   // Both live as long as the binding: one session, one schema.
-  let service: Pointer | null = null
-  let schema: Pointer | null = null
+  let service: NativePointer | null = null
+  let schema: NativePointer | null = null
 
   /** Runs a call that ends in GError**; a set error is read for its code only, freed, and thrown. */
   const withError = <T>(operation: SecretOperation, body: (errorOut: Buffer) => T): T => {
@@ -343,14 +340,14 @@ export function ffiSecretService(): SecretServiceBinding {
   }
 
   /** A string table over buffers the caller keeps alive until it is unref'd. */
-  const stringTable = (key: Buffer, value: Buffer | null): Pointer => {
+  const stringTable = (key: Buffer, value: Buffer | null): NativePointer => {
     const table = glib.g_hash_table_new(strHash, strEqual)
     if (isNull(table)) throw new SecretServiceError('search', 0)
     glib.g_hash_table_insert(table, key, value)
     return table
   }
 
-  const connect = (): Pointer => {
+  const connect = (): NativePointer => {
     if (service !== null) return service
     const connected = withError('connect', (errorOut) => secret.secret_service_get_sync(SERVICE_OPEN_SESSION, null, errorOut))
     if (isNull(connected)) throw new SecretServiceError('connect', 0)
@@ -358,7 +355,7 @@ export function ffiSecretService(): SecretServiceBinding {
     return connected
   }
 
-  const theSchema = (): Pointer => {
+  const theSchema = (): NativePointer => {
     if (schema !== null) return schema
     // One attribute, `account`, of type SECRET_SCHEMA_ATTRIBUTE_STRING (0, so a NULL value).
     const types = stringTable(accountName, null)
@@ -373,7 +370,7 @@ export function ffiSecretService(): SecretServiceBinding {
   }
 
   /** Runs `body` with a fresh { account } table, unref'd afterwards. */
-  const withAttributes = <T>(account: string, body: (attributes: Pointer) => T): T => {
+  const withAttributes = <T>(account: string, body: (attributes: NativePointer) => T): T => {
     const accountValue = cstring(account)
     const attributes = stringTable(accountName, accountValue)
     try {
@@ -386,12 +383,12 @@ export function ffiSecretService(): SecretServiceBinding {
   }
 
   /** The items for `account`, handed to `body`; every item and the list are released afterwards. */
-  const search = <T>(account: string, flags: number, operation: SecretOperation, body: (items: readonly Pointer[]) => T): T => {
+  const search = <T>(account: string, flags: number, operation: SecretOperation, body: (items: readonly NativePointer[]) => T): T => {
     const connected = connect()
     const searchSchema = theSchema()
     const list = withAttributes(account, (attributes) =>
       withError(operation, (errorOut) => secret.secret_service_search_sync(connected, searchSchema, attributes, flags, null, errorOut)))
-    const items: Pointer[] = []
+    const items: NativePointer[] = []
     for (let node = list; !isNull(node); node = read.ptr(node, GLIST_NEXT_OFFSET) as Pointer) {
       const item = read.ptr(node, 0) as Pointer
       if (!isNull(item)) items.push(item)
@@ -404,10 +401,10 @@ export function ffiSecretService(): SecretServiceBinding {
     }
   }
 
-  const isLocked = (item: Pointer): boolean => secret.secret_item_get_locked(item) !== 0
+  const isLocked = (item: NativePointer): boolean => secret.secret_item_get_locked(item) !== 0
 
   /** null when the secret was not loaded or is not text. */
-  const readText = (item: Pointer): string | null => {
+  const readText = (item: NativePointer): string | null => {
     const value = secret.secret_item_get_secret(item)
     if (isNull(value)) return null
     try {
@@ -419,9 +416,9 @@ export function ffiSecretService(): SecretServiceBinding {
   }
 
   /** A SecretValue from a buffer that is zero-filled once libsecret has its copy. */
-  const withValue = <T>(text: string, body: (value: Pointer) => T): T => {
+  const withValue = <T>(text: string, body: (value: NativePointer) => T): T => {
     const bytes = Buffer.from(text, 'utf8')
-    let value: Pointer | null
+    let value: NativePointer | null
     try {
       value = secret.secret_value_new(bytes, bytes.length, textPlain)
     } finally {
@@ -436,7 +433,7 @@ export function ffiSecretService(): SecretServiceBinding {
   }
 
   /** The default collection, or null when there is none; released afterwards. */
-  const withDefault = <T>(operation: SecretOperation, body: (collection: Pointer | null) => T): T => {
+  const withDefault = <T>(operation: SecretOperation, body: (collection: NativePointer | null) => T): T => {
     const connected = connect()
     const collection = withError(operation, (errorOut) =>
       secret.secret_collection_for_alias_sync(connected, defaultAlias, COLLECTION_NONE, null, errorOut))
@@ -449,7 +446,7 @@ export function ffiSecretService(): SecretServiceBinding {
   }
 
   /** The new item, still held: the caller unrefs it. */
-  const createItem = (account: string, label: string, value: Pointer): Pointer =>
+  const createItem = (account: string, label: string, value: NativePointer): NativePointer =>
     withDefault('store', (collection) => {
       // Creating a default keyring would prompt; the probe refuses a host without one.
       if (collection === null) throw new SecretServiceError('store', 'missing')
@@ -463,11 +460,11 @@ export function ffiSecretService(): SecretServiceBinding {
       return item
     })
 
-  const createReleased = (account: string, label: string, value: Pointer): void => {
+  const createReleased = (account: string, label: string, value: NativePointer): void => {
     gobject.g_object_unref(createItem(account, label, value))
   }
 
-  const setAll = (items: readonly Pointer[], value: Pointer): void => {
+  const setAll = (items: readonly NativePointer[], value: NativePointer): void => {
     for (const item of items) {
       const ok = withError('store', (errorOut) => secret.secret_item_set_secret_sync(item, value, null, errorOut))
       if (ok === 0) throw new SecretServiceError('store', 0)
@@ -496,7 +493,7 @@ export function ffiSecretService(): SecretServiceBinding {
         withValue(text, (value) => (items.length === 0 ? createReleased(account, label, value) : setAll(items, value)))
       }),
     create: (account, label, text) =>
-      createOnly<Pointer>({
+      createOnly<NativePointer>({
         count: () => search(account, SEARCH_ALL, 'store', (items) => items.length),
         create: () => withValue(text, (value) => createItem(account, label, value)),
         remove: (own) => {

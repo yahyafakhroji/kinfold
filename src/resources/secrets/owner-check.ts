@@ -11,6 +11,7 @@
 
 import { writeSync } from 'node:fs'
 import { CFunction, FFIType, JSCallback, type Pointer, dlopen, ptr } from 'bun:ffi'
+import { type NativePointer, isNull } from './native-pointer'
 
 export type OwnerVerdict = 'confirmed' | 'denied' | 'unavailable'
 
@@ -55,9 +56,9 @@ export function evaluateOwner(reason: string, options: { cancelAfterMs?: number 
     objc_getClass: { args: [FFIType.ptr], returns: FFIType.ptr },
     sel_registerName: { args: [FFIType.ptr], returns: FFIType.ptr },
   }).symbols
-  const address = (name: string): Pointer => {
+  const address = (name: string): NativePointer => {
     const found = sys.dlsym(RTLD_DEFAULT, cstring(name))
-    if (found === null || found === 0) throw new Error(`no ${name}`)
+    if (isNull(found)) throw new Error(`no ${name}`)
     return found
   }
   const msgSend = address('objc_msgSend')
@@ -68,9 +69,9 @@ export function evaluateOwner(reason: string, options: { cancelAfterMs?: number 
     evaluate: CFunction({ ptr: msgSend, args: [FFIType.ptr, FFIType.ptr, FFIType.i64, FFIType.ptr, FFIType.ptr], returns: FFIType.void }),
     void: CFunction({ ptr: msgSend, args: [FFIType.ptr, FFIType.ptr], returns: FFIType.void }),
   }
-  const cls = (name: string): Pointer => {
+  const cls = (name: string): NativePointer => {
     const found = objc.objc_getClass(cstring(name))
-    if (found === null || found === 0) throw new Error(`no class ${name}`)
+    if (isNull(found)) throw new Error(`no class ${name}`)
     return found
   }
   const sel = (name: string): Pointer => objc.sel_registerName(cstring(name)) as Pointer
