@@ -188,6 +188,13 @@ Claude Code defaults to `claude-cli` with Haiku. The others default to OpenRoute
 
 The wizard says why an agent's own CLI is not offered. Most agent CLIs have no switch that turns every tool off, so they could act on what a session tells them; Cline, Cursor, Kimi Code and Factory Droid run tools on their own in headless mode.
 
+**When the main model is out of usage.** You can give each agent one fallback model, which writes its summaries while the main model reports a usage limit. A login, key or timeout problem does not start it. No agent has a fallback until you choose one, and without one summaries wait until the main model answers again. The fallback has to use a different service from the main model; a local model and any other `openai-compatible` server count as one service. Kinfold saves an event's last try for the main model. A hosted fallback receives your session text. Choose it in the `kinfold install` wizard, under Agents and summaries on the dashboard's Settings page, or with these flags:
+
+- `--observer-fallback <agent>=<provider>:<model>` sets it. `local:<model>` and `openrouter-free:<id>` work too, and `<agent>=none` removes it.
+- `--observer-fallback-endpoint <url>` gives an `openai-compatible` or `qwen-api` fallback its address.
+
+For example, `kinfold install --observer claude-code=claude-cli:haiku --observer-fallback claude-code=local:qwen2.5:7b` has a model on your machine take over while Claude is out of usage. `kinfold status` names each agent's fallback and says when summaries are going to it.
+
 To stop summaries for one agent, pick "off (capture only, no summaries)" in the wizard or pass `--observer <agent>=off`. Kinfold still captures that agent's prompts and replies, shows them in Sessions, and recalls memory that exists. Turns captured while the observer is off are not summarised later, so turning it back on starts from the next turn.
 
 The observer sends session text to the model you picked. That text can include web pages and files someone else wrote. An API provider gets no tools in its request, so no tool can run, and an answer that asks for one is refused. Every login-based observer runs with its tools off, from a private folder, without your settings, hooks, plugins or MCP servers. Before Kinfold uses Codex, OpenCode or Goose as an observer, it plants an instruction to read a file. If the model calls a tool or repeats the file's contents, Kinfold stops that observer until its version or path changes, or you press Check again in the dashboard.
@@ -329,7 +336,7 @@ When the output is not a terminal, every command prints the same plain lines as 
 | `KINFOLD_NO_UPDATE_CHECK=1` | Set when you run `kinfold install`: turns off the update check, and automatic updates with it. Install saves it, since the daemon does not read your shell's environment |
 | `KINFOLD_NO_AUTO_UPDATE=1` | Set when you run `kinfold install`: keeps the update check and turns off automatic patch updates. Install saves it, since the daemon does not read your shell's environment |
 
-Install flags: `--hosts claude-code,opencode,codex,cursor` picks agents, `--observer <agent>=<provider>:<model>` sets an observer, `--observer-endpoint <url>` gives `openai-compatible` or `qwen-api` its address, `--port <n>` sets the port, `--no-encrypt` creates a new store in plaintext, `--updates off|notify|patch` sets the updates level, and `--beta` or `--no-beta` turns the beta channel on or off. The older `--no-update-check`, `--no-auto-update` and `--auto-update` still work: they set `off`, `notify` and `patch`.
+Install flags: `--hosts claude-code,opencode,codex,cursor` picks agents, `--observer <agent>=<provider>:<model>` sets an observer, `--observer-endpoint <url>` gives `openai-compatible` or `qwen-api` its address, `--observer-fallback <agent>=<provider>:<model>` and `--observer-fallback-endpoint <url>` set the [fallback](#choosing-the-observer-model), `--port <n>` sets the port, `--no-encrypt` creates a new store in plaintext, `--updates off|notify|patch` sets the updates level, and `--beta` or `--no-beta` turns the beta channel on or off. The older `--no-update-check`, `--no-auto-update` and `--auto-update` still work: they set `off`, `notify` and `patch`.
 
 ## Uninstall
 
