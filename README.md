@@ -17,7 +17,7 @@ npx kinfold install
 | :---: | :---: | :---: |
 | A SQLite file, with its key in your system key store | A bundled local model, free and working offline | One of your machines is the hub, over Tailscale, with no cloud memory service |
 
-Keyword recall on a prompt takes 39 ms at p95 across 30,000 encrypted memories ([how it was measured](docs/performance.md)).
+Keyword recall on a prompt takes 63 ms or less at p95 across 30,000 encrypted memories. Tested in CI on standard GitHub runners: Linux and Windows with 4 vCPUs and 16 GB, macOS on an Apple M1 with 3 cores and 7 GB ([full results](docs/performance.md)).
 
 Summaries are written by the model you choose: a login you already have, an API key, or a [local model](docs/observers.md) that keeps session text on your machine.
 
