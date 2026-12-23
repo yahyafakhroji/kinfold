@@ -18,6 +18,7 @@ import { updateLockHolder } from './lock'
 import { type UpdateState, readUpdateState } from './state'
 import { compareVersions, isPatchUpdate, parseVersion } from './version-order'
 import { errorName } from '../../system/errors'
+import { NEEDS_TERMINAL } from './keychain-text'
 
 type Env = Readonly<Record<string, string | undefined>>
 
@@ -25,7 +26,7 @@ type Env = Readonly<Record<string, string | undefined>>
 export const QUIET_MS = 600_000
 export const AUTO_TICK_MS = 60_000
 
-export type AutoUpdateHold = 'off' | 'no-patch' | 'tried' | 'busy' | 'running' | 'blocked'
+export type AutoUpdateHold = 'off' | 'no-patch' | 'tried' | 'busy' | 'running' | 'blocked' | 'needs-terminal'
 export type AutoUpdateDecision = { apply: true; version: string } | { apply: false; reason: AutoUpdateHold }
 
 export interface AutoUpdateInput {
@@ -42,6 +43,8 @@ export interface AutoUpdateInput {
   since?: number
   /** When install.json was last written; null when it cannot be told. */
   recordChangedAt?: number | null
+  /** macOS with keychain items locked to this program: the new one needs the user's yes for each, so a patch waits for kinfold update. Asked only when a patch is due. */
+  needsTerminal?: () => boolean
 }
 
 /**
@@ -63,6 +66,7 @@ export function autoUpdateDecision(input: AutoUpdateInput): AutoUpdateDecision {
   const latest = [input.state.patchVersion, input.state.latestVersion].find((version): version is string => typeof version === 'string' && isPatchUpdate(input.running, version))
   if (latest === undefined) return { apply: false, reason: 'no-patch' }
   if (input.lockHolder !== null) return { apply: false, reason: 'running' }
+  if (input.needsTerminal?.() === true) return { apply: false, reason: 'needs-terminal' }
   if (stillBlocked(input)) return { apply: false, reason: 'blocked' }
   // One attempt per check: only a later daily check, with its own time, allows the next.
   if (input.auto.attempt !== null && input.auto.attempt.checkedAt === input.state.checkedAt) return { apply: false, reason: 'tried' }
@@ -88,6 +92,8 @@ export interface AutoUpdateDeps {
   exists?: (path: string) => boolean
   /** Test seam; default install.json's modification time. */
   recordChangedAt?: () => number | null
+  /** Whether keychain items are locked to this program (macOS); default never. */
+  needsTerminal?: () => boolean
 }
 
 function recordMtime(dataDir: string): number | null {
@@ -133,8 +139,24 @@ function tickOnce(deps: AutoUpdateDeps, since: number): AutoUpdateHold | 'starte
     lockHolder: updateLockHolder(deps.dataDir),
     since,
     recordChangedAt: (deps.recordChangedAt ?? (() => recordMtime(deps.dataDir)))(),
+    ...(deps.needsTerminal !== undefined ? { needsTerminal: deps.needsTerminal } : {}),
   })
+  if (!decision.apply && decision.reason === 'needs-terminal') holdForTerminal(deps, state)
   return decision.apply ? start(deps, decision.version, state.checkedAt) : decision.reason
+}
+
+/**
+ * Recorded once per release as a blocker, so `kinfold status`, the dashboard
+ * and the hook's notice say the patch is ready for kinfold update in a
+ * terminal instead of waiting for an install that will not come.
+ */
+function holdForTerminal(deps: AutoUpdateDeps, state: UpdateState): void {
+  const version = [state.patchVersion, state.latestVersion].find((found): found is string => typeof found === 'string' && isPatchUpdate(deps.version, found))
+  if (version === undefined) return
+  const failure = readAutoState(deps.dataDir).failure
+  if (failure?.version === version && failure.reason === NEEDS_TERMINAL) return
+  mergeAutoState(deps.dataDir, { failure: { version, at: deps.now(), reason: NEEDS_TERMINAL, blocked: true, running: deps.version } })
+  deps.log(`auto-update to ${version} waits: ${NEEDS_TERMINAL}`)
 }
 
 /** One look at the saved state; returns what it did or why it held back. Never throws. */

@@ -17,6 +17,7 @@ import { DB_FILE } from '../../../resources/store/data-dir'
 import { upsertProject } from '../../../resources/store/writes'
 import { type Journal, runKeyCommand } from '../../install/encrypt'
 import type { InstallEnv } from '../../../resources/install-plan/env'
+import { securityCliApi } from '../../../resources/secrets/stores/keychain'
 import { EXIT_FAILED, EXIT_OK } from '../../install/install'
 import { type FakeWorld, countingService, createWorld, fakeService, startWorldDaemon } from './test-support'
 import { StubService } from '../../install/service/stub-service'
@@ -120,11 +121,9 @@ test('if moving the new key into db-key fails after a good rekey, nothing is del
   const old = newDbKey()
   const { w, env, path } = world(old)
   let writes = 0
-  const failing: InstallEnv = {
-    ...env,
-    // The first write (db-key-next) works; the second (db-key, after the conversion) fails.
-    security: (invocation) => (invocation.args[0] === '-i' && ++writes === 2 ? { exitCode: 1, stdout: '' } : env.security(invocation)),
-  }
+  // The first write (db-key-next) works; the second (db-key, after the conversion) fails.
+  const security: InstallEnv['security'] = (invocation) => (invocation.args[0] === '-i' && ++writes === 2 ? { exitCode: 1, stdout: '' } : env.security(invocation))
+  const failing: InstallEnv = { ...env, security, keychain: securityCliApi(security) }
   expect(await runKeyCommand(failing, 'rekey')).toBe(EXIT_FAILED)
   expect(w.out.at(-1)).toContain(`memory.db was converted, but the new key is still under ${DB_KEY_NEXT_REF}`)
   const next = w.keychainValues.get(DB_KEY_NEXT_REF)!

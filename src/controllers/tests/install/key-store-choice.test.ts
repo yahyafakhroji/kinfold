@@ -6,7 +6,7 @@ import { DB_KEY_REF } from '../../../resources/secrets/credentials'
 import { HMAC_LEGACY_REF, HMAC_MASTER_REF } from '../../../resources/secrets/hmac-keys'
 import type { KeyStoreDeps, KeyStoreKind, KeyStoreModule } from '../../../resources/secrets/key-store'
 import { KEY_STORE_FILE, recordUnreadableMessage } from '../../../resources/secrets/key-store-record'
-import { createKeychainStore } from '../../../resources/secrets/stores/keychain'
+import { createKeychainStore, securityCliApi } from '../../../resources/secrets/stores/keychain'
 import { KEY_STORE_MODULES } from '../../../resources/secrets/stores/select'
 import { stubKeyStoreModule } from '../../../resources/secrets/stores/stub'
 import { newDbKey } from '../../../resources/sqlite/keys'
@@ -218,13 +218,13 @@ posixOnly('POSIX paths')("the encryption step prints the chosen store's notes", 
   expect(w.out.filter((line) => line === 'note two')).toHaveLength(1)
 
   // The Keychain has no notes, so its screen is the one a store without notes gives.
-  expect(createKeychainStore(forbiddenSecurity()).notes).toEqual([])
+  expect(createKeychainStore(securityCliApi(forbiddenSecurity()), forbiddenSecurity()).notes).toEqual([])
   expect(await encryptionScreen(null)).toBe(await encryptionScreen([]))
 })
 
-test('macOS dry-run lines are unchanged', () => {
-  const keychain = createKeychainStore(forbiddenSecurity())
-  expect(describeAction(secretSetAction(keychain, 'openrouter', 'sk-or-v1-abc'))).toBe('keychain: /usr/bin/security -i <<< "add-generic-password -U -s kinfold -a openrouter -w <hidden>"')
+test('macOS dry-run lines in a checkout run', () => {
+  const keychain = createKeychainStore(securityCliApi(forbiddenSecurity()), forbiddenSecurity())
+  expect(describeAction(secretSetAction(keychain, 'openrouter', 'sk-or-v1-abc'))).toBe('keychain: /usr/bin/security delete-generic-password -s kinfold -a openrouter, then /usr/bin/security -i <<< "add-generic-password -s kinfold -a openrouter -w <hidden>"')
   expect(describeAction(secretDeleteAction(keychain, 'hmac-master'))).toBe('keychain: /usr/bin/security delete-generic-password -s kinfold -a hmac-master')
   expect(describeAction(secretDeleteAction(keychain, 'hmac-master', 'the HMAC master'))).toBe('keychain: /usr/bin/security delete-generic-password -s kinfold -a hmac-master: the HMAC master')
 })

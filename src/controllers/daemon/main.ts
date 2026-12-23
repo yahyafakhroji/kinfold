@@ -5,7 +5,10 @@ import { deprecationLines, readEnv } from '../../system/env-names'
 import { type RunnerDeps, createCliRunner, runnerFactory } from '../../resources/observer/runners'
 import { createSafetyGate } from '../../resources/observer/safety-gate'
 import { OPENROUTER_CREDENTIAL_REF } from '../../resources/observer/settings'
-import type { CredentialProvider } from '../../resources/secrets/credentials'
+import { type CredentialProvider, DB_KEY_REF, KEYCHAIN_SERVICE } from '../../resources/secrets/credentials'
+import { HMAC_MASTER_REF } from '../../resources/secrets/hmac-keys'
+import { KeychainApprovalError } from '../../resources/secrets/stores/keychain'
+import { keychainAccounts, lockedAccounts } from '../../resources/secrets/stores/keychain-migrate'
 import { daemonSecrets } from '../../resources/observer/daemon-secrets'
 import { processKeyStoreDeps } from '../../resources/secrets/key-store-record'
 import { resolveDataDir } from '../../resources/store/data-dir'
@@ -112,6 +115,32 @@ function fail(sink: LogSink, message: string): never {
   process.exit(1)
 }
 
+/**
+ * The first key the daemon needs that macOS will not hand over without the
+ * user's yes (a program changed outside kinfold update), or null. Keychain
+ * dialogs are off in the daemon, so the read fails at once.
+ */
+export function keychainApprovalNeeded(credentials: CredentialProvider): string | null {
+  for (const ref of [DB_KEY_REF, HMAC_MASTER_REF]) {
+    try {
+      credentials.get(ref)
+    } catch (error: unknown) {
+      if (error instanceof KeychainApprovalError) return ref
+    }
+  }
+  return null
+}
+
+function untilSignal(): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      for (const signal of SHUTDOWN_SIGNALS) process.off(signal, done)
+      resolve()
+    }
+    for (const signal of SHUTDOWN_SIGNALS) process.on(signal, done)
+  })
+}
+
 /** Resolves on the first of SHUTDOWN_SIGNALS once the daemon has stopped, and takes its listeners back off. */
 function untilShutdown(daemon: ReturnType<typeof startDaemon>, sink: LogSink): Promise<void> {
   return new Promise<void>((resolve) => {
@@ -153,12 +182,22 @@ export async function runDaemon(argv: readonly string[]): Promise<void> {
     const dataDir = resolveDataDir()
     // Before anything spawns an observer: the scheduled task gave this process the registry PATH only.
     applyServicePath(dataDir, process.env, currentPlatform().os)
-    const { credentials, dbKeys, keyStore } = daemonSecrets(dataDir, processKeyStoreDeps(dataDir))
+    const keyStoreDeps = processKeyStoreDeps(dataDir)
+    const { credentials, dbKeys, keyStore } = daemonSecrets(dataDir, keyStoreDeps)
+    const blocked = keychainApprovalNeeded(credentials)
+    if (blocked !== null) {
+      // Exiting would have the service start it again every few seconds; it waits, said once, until install or update restarts it.
+      sink(logLine(`keychain: needs approval for ${blocked} (run kinfold update or kinfold install in a terminal); the daemon waits and serves nothing until then`))
+      await untilSignal()
+      closeLog()
+      return
+    }
     const runnerDeps: RunnerDeps = { dataDir, credentials }
     const platform = currentPlatform()
     const program = autoUpdateProgram(isCompiledProgram(), process.execPath, dataDir, platform.node)
+    const needsTerminal = (): boolean => platform.os === 'macos' && lockedAccounts(keyStoreDeps.keychain, KEYCHAIN_SERVICE, keychainAccounts()).length > 0
     daemon = startDaemon({
-      ...(program !== null ? { autoUpdate: { program, os: platform.os } } : {}),
+      ...(program !== null ? { autoUpdate: { program, os: platform.os, needsTerminal } } : {}),
       dataDir,
       port: args.port ?? parsePort(readEnv(process.env, 'PORT')),
       version: VERSION,

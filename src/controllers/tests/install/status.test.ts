@@ -57,6 +57,7 @@ test('before install: hosts detected but not wired, daemon down, nothing created
     'keychain openrouter: present',
     'hmac keys: none yet; keychain hmac-master missing, hmac-legacy missing',
     `  sub-keys in ${join(w.dataDir, 'hmac.d')}: none`,
+    'keychain: items are not locked to Kinfold when it runs from a checkout (bun would be the trusted program)',
     `data dir ${w.dataDir}: missing`,
     'update check: off',
     'auto-update: off (no install record)',
