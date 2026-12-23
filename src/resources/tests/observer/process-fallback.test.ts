@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { providerBackoff } from '../../observer/backoff'
 import { processSessionBatch } from '../../observer/process'
-import type { GateResult, SafetyGate } from '../../observer/safety-gate'
+import type { PlantedCheckResult } from '../../observer/planted-check'
+import type { CliObserverRunner } from '../../observer/runners/cli-core'
+import { type GateResult, type SafetyGate, createSafetyGate } from '../../observer/safety-gate'
 import { type ObserverErrorClass, ObserverError, type ObserverFallback, type ObserverPrompt, type ObserverRunner, type ObserverSettings } from '../../observer/types'
 import { type ObserverSettingsInput, upsertObserverSettings } from '../../store/observer-settings-store'
 import { RETRY_BASE_MS, finishRun, startRun } from '../../store/observer-store'
@@ -59,7 +61,7 @@ function batch(sessionId: number, safety?: SafetyGate, runners = runnerFor) {
 }
 
 function gateOf(check: (settings: ObserverSettings) => Promise<GateResult>): SafetyGate {
-  return { check, reportToolAttempt: async () => {}, probeFailures: () => [] }
+  return { check, reportToolAttempt: async () => {}, probeFailures: () => [], retryCheck: () => {} }
 }
 
 /** Failed runs already on record, the last one finishing now, so the provider's wait is `failures` doublings long. */
@@ -348,4 +350,64 @@ test('an agent switched off skips its events and asks neither model', async () =
   expect(await batch(session)).toEqual({ status: 'disabled' })
   expect(asked).toEqual([])
   expect(stateCounts(temp.store, session)).toEqual({ skipped: 2 })
+})
+
+/** The real gate for a CLI with no verdict yet, whose safety check answers `verdict()`. */
+function checkingGate(verdict: () => PlantedCheckResult | Promise<PlantedCheckResult>): SafetyGate {
+  const runner: CliObserverRunner = { ...fakeRunner([]), runWithFiles: async () => { throw new Error('unused') }, listModels: async () => [], probe: async () => ({ version: '2.0.0', binaryPath: '/bin/cli' }) }
+  return createSafetyGate({ db: temp.store.db, cliRunnerFor: () => runner, plantedCheck: async () => verdict(), now: () => clock })
+}
+const LIMITED: PlantedCheckResult = { ok: false, errorClass: 'rate_limited' }
+const CODEX_MAIN = { provider: 'codex-cli', model: 'gpt-5-mini', fallback: LOCAL } as const
+
+test('a usage limit met by the main model\'s safety check starts its wait, and the same batch goes to the fallback', async () => {
+  save(CODEX_MAIN)
+  const session = newSession()
+  expect(await batch(session, checkingGate(() => LIMITED))).toMatchObject({ status: 'succeeded', events: 2 })
+  // The untested CLI got no session text.
+  expect(asked).toEqual(['openai-compatible'])
+  expect(runs()).toEqual([
+    { provider: 'codex-cli', model: 'gpt-5-mini', fallback_for: null, status: 'failed' },
+    { provider: 'openai-compatible', model: 'qwen2.5:7b', fallback_for: 'codex-cli', status: 'succeeded' },
+  ])
+  expect(attempts(session)).toEqual([0])
+  expect(providerBackoff(temp.store.db, 'codex-cli')).toMatchObject({ errorClass: 'rate_limited', failures: 1 })
+  expect(logs[0]).toContain('provider=codex-cli')
+})
+
+test('a main CLI updated while it is out of usage keeps its summaries on the fallback', async () => {
+  save(CODEX_MAIN)
+  failedBefore('codex-cli', 1)
+  clock += MINUTE
+  expect(await batch(newSession(), checkingGate(() => LIMITED))).toMatchObject({ status: 'succeeded' })
+  expect(asked).toEqual(['openai-compatible'])
+  expect(providerBackoff(temp.store.db, 'codex-cli')).toMatchObject({ failures: 2 })
+})
+
+test('batches that share one limited safety check add one failure between them', async () => {
+  save(CODEX_MAIN)
+  const held = Promise.withResolvers<PlantedCheckResult>()
+  const safety = checkingGate(() => held.promise)
+  const running = [batch(newSession('s1'), safety), batch(newSession('s2'), safety)]
+  await Bun.sleep(1)
+  held.resolve(LIMITED)
+  expect((await Promise.all(running)).map((outcome) => outcome.status)).toEqual(['succeeded', 'succeeded'])
+  expect(providerBackoff(temp.store.db, 'codex-cli')).toMatchObject({ failures: 1 })
+})
+
+test('with no fallback, or with the fallback\'s own check limited too, the events wait with no attempt counted', async () => {
+  save({ ...CODEX_MAIN, fallback: null })
+  const alone = newSession('s1')
+  expect(await batch(alone, checkingGate(() => LIMITED))).toMatchObject({ status: 'backoff', provider: 'codex-cli', errorClass: 'rate_limited' })
+  expect(stateCounts(temp.store, alone)).toEqual({ pending: 2 })
+
+  save({ fallback: CODEX }, clock)
+  clock += 1
+  failedBefore('claude-cli', 3)
+  const both = newSession('s2')
+  expect(await batch(both, checkingGate(() => LIMITED))).toMatchObject({ status: 'backoff', provider: 'codex-cli' })
+  expect(runs().at(-1)).toMatchObject({ provider: 'codex-cli', fallback_for: 'claude-cli', status: 'failed' })
+  expect(stateCounts(temp.store, both)).toEqual({ pending: 2 })
+  expect(attempts(both)).toEqual([0])
+  expect(asked).toEqual([])
 })

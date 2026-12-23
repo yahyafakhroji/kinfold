@@ -7,7 +7,7 @@
 import type { Parsed } from '../../resources/context/types'
 import { backoffLine, clearBackoff, providerBackoffs } from '../../resources/observer/backoff'
 import { type FallbackInUse, fallbackInUse } from '../../resources/observer/fallback'
-import type { ProbeFailure } from '../../resources/observer/safety-gate'
+import type { ProbeFailure, SafetyGate } from '../../resources/observer/safety-gate'
 import { KNOWN_HOSTS, isRecord } from '../../system/contract/event'
 import { checkEndpoint } from '../../resources/observer/endpoint'
 import { parseGooseModel } from '../../resources/observer/runners/goose-cli'
@@ -231,10 +231,10 @@ function saveSettings(db: Database, input: ObserverSettingsInput, now: number): 
   })()
 }
 
-/** Logs the host and providers only. `probeFailures` is the safety gate's in-memory list, when the daemon observes. */
-export function settingsHandlers(db: Database, now: () => number, log: (line: string) => void, probeFailures: () => readonly ProbeFailure[] = () => [], token: ObserverToken | null = null): ObserverSettingsHandlers {
+/** Logs the host and providers only. `gate` is the daemon's safety gate, null while it does not observe. */
+export function settingsHandlers(db: Database, now: () => number, log: (line: string) => void, gate: () => Pick<SafetyGate, 'probeFailures' | 'retryCheck'> | null = () => null, token: ObserverToken | null = null): ObserverSettingsHandlers {
   return {
-    list: () => observerSettingsView(db, probeFailures(), now(), token?.auth() ?? 'login'),
+    list: () => observerSettingsView(db, gate()?.probeFailures() ?? [], now(), token?.auth() ?? 'login'),
     token: token === null ? null : {
       auth: () => token.auth(),
       save: (value) => {
@@ -255,13 +255,16 @@ export function settingsHandlers(db: Database, now: () => number, log: (line: st
       const row = saved.value
       // Saving a CLI choice, main or fallback, is the user's answer to a stopped observer, even when the row is unchanged.
       for (const provider of [row.provider, row.fallback?.provider]) {
-        if (isCliLoginProvider(provider)) clearFailedSafety(db, provider)
+        if (!isCliLoginProvider(provider)) continue
+        clearFailedSafety(db, provider)
+        gate()?.retryCheck(provider)
       }
       log(`observer settings saved host=${row.host} provider=${row.provider} enabled=${row.enabled} schedule=${row.schedule} fallback=${row.fallback?.provider ?? 'none'}`)
       return saved
     },
     recheck: (provider) => {
       const cleared = clearFailedSafety(db, provider)
+      gate()?.retryCheck(provider)
       log(`observer recheck provider=${provider} cleared=${cleared}`)
       return cleared
     },

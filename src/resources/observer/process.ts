@@ -200,20 +200,38 @@ function sameRoute(a: Route, b: Route): boolean {
 /** Gate passes per batch before giving up to the next tick, if the route keeps changing during the checks. */
 const MAX_GATE_PASSES = 3
 
+/** A usage limit met by the safety check is the provider's, so it starts the same wait a batch would. No event was sent, so none is touched. */
+function recordLimitedCheck(deps: ProcessDeps, route: Route, settings: ObserverSettings, at: number): void {
+  const { session, fallbackFor } = route
+  const runId = deps.db.transaction(() => {
+    const id = startRun(deps.db, { sessionId: session.id, host: session.host, provider: settings.provider, model: settings.model, eventCount: 0, startedAt: at, fallbackFor })
+    finishRun(deps.db, id, 'failed', `${FALLBACK_CLASS}: the safety check met a usage limit`, at)
+    recordActivity(deps.db, { kind: 'observer-failed', at, host: session.host, projectKey: session.projectKey, sessionId: session.id, detail: FALLBACK_CLASS })
+    return id
+  })()
+  deps.log?.(describe(route, { status: 'failed', runId, events: 0, errorClass: FALLBACK_CLASS }, 0, providerBackoff(deps.db, settings.provider)?.retryAt ?? null))
+}
+
 /**
  * The route, then the safety gate. The gate may run a planted check for
  * minutes, so after an ok the route is worked out again; a changed one goes
- * through the gate once more.
+ * through the gate once more. So does the route after a check that met a
+ * usage limit, which by then is the fallback or a wait.
  */
 async function gated(deps: ProcessDeps, sessionId: number, now: () => number): Promise<Route | BatchOutcome> {
   let route = routeBatch(deps.db, sessionId, now())
   for (let pass = 0; pass < MAX_GATE_PASSES; pass += 1) {
     if ('status' in route || !route.choice.ok || deps.safety === undefined) return route
     const gate = await deps.safety.check(route.choice.settings)
-    if (!gate.ok) return { status: 'blocked', errorClass: gate.errorClass }
+    const isLimited = !gate.ok && gate.errorClass === FALLBACK_CLASS
+    if (!gate.ok && !isLimited) return { status: 'blocked', errorClass: gate.errorClass }
     const again = routeBatch(deps.db, sessionId, now())
-    if ('status' in again || sameRoute(again, route)) return again
-    route = again
+    if ('status' in again) return again
+    const isSame = sameRoute(again, route)
+    if (isSame && !isLimited) return again
+    // Another batch that shared the check may have recorded it: the route then differs already.
+    if (isSame) recordLimitedCheck(deps, route, route.choice.settings, now())
+    route = isSame ? routeBatch(deps.db, sessionId, now()) : again
   }
   return { status: 'idle' }
 }

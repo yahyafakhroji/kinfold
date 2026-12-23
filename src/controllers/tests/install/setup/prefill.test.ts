@@ -128,8 +128,12 @@ test('a saved row on an unknown main provider is reported with its fallback, so 
   seedPlainStore(w, { ...HAIKU, provider: 'nope' as 'openrouter', fallback: { provider: 'openrouter', model: 'm', credentialRef: null } })
   const state = await readSetupState(w.env)
   expect(state.observers.has('opencode')).toBe(false)
-  expect(state.unknownObservers).toEqual([{ host: 'opencode', provider: 'nope' }])
-  expect(state.unreadFallbacks).toEqual(['opencode'])
+  expect(state.unknownObservers).toEqual([{ host: 'opencode', provider: 'nope', fallback: { provider: 'openrouter', model: 'm', credentialRef: null } }])
+  expect(state.unreadFallbacks).toEqual([])
+  seedPlainStore(w, { ...HAIKU, provider: 'nope' as 'openrouter', fallback: { provider: 'nah' as 'openrouter', model: 'm', credentialRef: null } })
+  const neither = await readSetupState(w.env)
+  expect(neither.unknownObservers).toEqual([{ host: 'opencode', provider: 'nope' }])
+  expect(neither.unreadFallbacks).toEqual(['opencode'])
 })
 
 test('observers come from the store when the daemon is down', async () => {

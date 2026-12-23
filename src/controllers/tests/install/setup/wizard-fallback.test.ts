@@ -344,6 +344,16 @@ test('a saved main model on a service this build does not know is named before t
   expect(result.answers.observers[0]?.input).not.toHaveProperty('fallback')
 })
 
+test('the known fallback of a main model this build does not know is offered, and dropped when the new main model uses its service', async () => {
+  const state = { unknownObservers: [{ host: HOST, provider: 'nope', fallback: FREE }] } satisfies Partial<SetupState>
+  const kept = await run({ state })
+  expect(fallbackOf(kept)).toEqual(FREE)
+  await kept.w.cleanup()
+  const moved = await run({ state, choice: { yes: true, flags: [{ host: HOST, provider: 'openrouter', model: 'openrouter/auto' }] } })
+  expect(moved.w.out).toContain('fallback for claude-code removed: it uses the same service as the new model')
+  expect(fallbackOf(moved)).toBeNull()
+})
+
 test('the review names each agent\'s fallback', async () => {
   const result = await run({ saved: { ...MAIN, fallback: FREE } })
   expect(result.summary).toContain('Observer        claude-code: claude-cli/haiku (unchanged); falls back to OpenRouter free model · a/b:free')

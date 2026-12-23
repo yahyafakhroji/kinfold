@@ -150,7 +150,7 @@ function AgentCard({ entry, view, disabled }: { entry: Entry; view: SettingsView
         <Button type="submit" variant="primary" size="sm" disabled={disabled || save.isPending}>Save</Button>
         <Button size="sm" disabled={disabled || test.isPending} onClick={() => test.mutate()}>{test.isPending ? 'Testing…' : 'Test this model'}</Button>
         <span aria-live="polite" className="text-sm">
-          {save.isSuccess && save.variables.leftOut ? <span>Saved without the fallback, which is not finished. To complete it, choose Default or Save and a main model that does not run on this machine.</span> : null}
+          {save.isSuccess && save.variables.leftOut ? <span>Saved, without your unfinished change to the fallback. To finish it, choose Default or Save.</span> : null}
           {save.isSuccess && !save.variables.leftOut ? <span className="text-good">Saved. It applies from the next session summary.</span> : null}
           <TestAnswer result={test.data} />
         </span>

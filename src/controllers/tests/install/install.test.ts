@@ -732,3 +732,14 @@ describe('sameSettings', () => {
     expect(sameSettings(saved, { ...local, endpoint: 'http://127.0.0.1:1234/v1' })).toBe(false)
   })
 })
+
+test('a claude-cli token given to an unchanged saved observer or fallback is followed by its PUT, which ends the login wait', async () => {
+  const claude = { provider: 'claude-cli', model: 'haiku', credentialRef: null } as const
+  const w = both({ opencodeVersion: null, stdin: 'sk-ant-oat01-FAKE' })
+  expect(await install(w.env, { ...YES, flags: [{ host: 'claude-code', provider: 'openrouter', model: 'openrouter/auto' }], fallbacks: [{ host: 'claude-code', fallback: claude }] })).toBe(EXIT_OK)
+  w.out.length = 0
+  expect(await install(w.env, YES)).toBe(EXIT_OK)
+  expect(settingsPuts(w)).toEqual([])
+  expect(await install(w.env, { ...YES, observerTokenStdin: true })).toBe(EXIT_OK)
+  expect(settingsPuts(w)).toHaveLength(1)
+})

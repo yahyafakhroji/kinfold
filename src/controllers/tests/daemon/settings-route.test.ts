@@ -411,3 +411,16 @@ test('the first row of an agent on the default copies the default\'s fallback wh
   expect(put('opencode', { provider: 'openrouter', model: 'x/y' })).toBeNull()
   temp.cleanup()
 })
+
+test('a save, or Check again, ends the wait of an unfinished safety check of the CLIs it names', () => {
+  const temp = openTempStore('kinfold-unfinished-check-')
+  const retried: string[] = []
+  const handlers = settingsHandlers(temp.store.db, () => T0, () => {}, () => ({ probeFailures: () => [], retryCheck: (provider) => void retried.push(provider) }))
+  const main = { host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true } as const
+  expect(handlers.put(main).ok).toBe(true)
+  expect(retried).toEqual([])
+  expect(handlers.put({ ...main, fallback: { provider: 'codex-cli', model: 'gpt-x', credentialRef: null } }).ok).toBe(true)
+  handlers.recheck('opencode-cli')
+  expect(retried).toEqual(['codex-cli', 'opencode-cli'])
+  temp.cleanup()
+})

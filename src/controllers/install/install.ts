@@ -329,6 +329,8 @@ export function sameSettings(row: ObserverSettingsRow | undefined, input: Observ
     && sameFallback(row.fallback, input.fallback)
 }
 
+const hasNewCredential = ({ credential, fallbackCredential }: ObserverChoice): boolean => Boolean(credential ?? fallbackCredential)
+
 /** A saved choice put in another mode (Default, Save or Off) or given another fallback than the row it was read from. */
 function savedChoiceChanged(input: ObserverSettingsInput, saved: ObserverSettingsInput | undefined): boolean {
   return saved !== undefined && (observerMode(input) !== observerMode(saved) || !sameFallback(saved.fallback, input.fallback))
@@ -346,7 +348,8 @@ function savedChoiceChanged(input: ObserverSettingsInput, saved: ObserverSetting
  * gets none, since its row came from memory.db itself, so the PUT could only
  * repeat it or, from a read that missed newer rows, put an older one back;
  * the exception is a saved choice whose mode or fallback was just changed (`observers`,
- * the saved rows), since that change is the person's own.
+ * the saved rows), since that change is the person's own. A key or token entered
+ * in this run gets a PUT too: the save ends its provider's wait.
  */
 export async function settingsActions(env: InstallEnv, choices: readonly ObserverChoice[], stored: Pick<SetupState, 'failedProviders'> & Partial<Pick<SetupState, 'observers'>>): Promise<Action[]> {
   const hub = centralHubName(env)
@@ -359,14 +362,14 @@ export async function settingsActions(env: InstallEnv, choices: readonly Observe
   if (!read.ok) {
     const failedInStore = new Set(stored.failedProviders)
     return choices
-      .filter((choice) => choice.origin !== 'saved' || providersOf(choice.input).some((provider) => failedInStore.has(provider)) || savedChoiceChanged(choice.input, stored.observers?.get(choice.input.host as InstallHost)))
+      .filter((choice) => choice.origin !== 'saved' || hasNewCredential(choice) || providersOf(choice.input).some((provider) => failedInStore.has(provider)) || savedChoiceChanged(choice.input, stored.observers?.get(choice.input.host as InstallHost)))
       .map((choice): Action => ({ kind: 'settings-put', input: choice.input }))
   }
   const rows = new Map(read.view.rows.map((row) => [row.host, row]))
   const failed = new Set<string>(read.view.safety.filter((row) => row.status === 'failed').map((row) => row.provider))
   for (const probe of read.view.probe) failed.add(probe.provider)
   return choices.flatMap((choice) => {
-    if (sameSettings(rows.get(choice.input.host), choice.input) && !providersOf(choice.input).some((provider) => failed.has(provider))) return []
+    if (!hasNewCredential(choice) && sameSettings(rows.get(choice.input.host), choice.input) && !providersOf(choice.input).some((provider) => failed.has(provider))) return []
     return [{ kind: 'settings-put', input: choice.input } as const]
   })
 }

@@ -44,7 +44,7 @@ export interface SetupState {
    * daemon answered (install asks it again) or nothing could be read. A saved choice for one still gets its PUT.
    */
   failedProviders: readonly string[]
-  /** Agents whose saved fallback `observers` leaves out: this build does not know its provider, or the main model's. */
+  /** Agents whose saved fallback is on a provider this build does not know. */
   unreadFallbacks?: readonly InstallHost[]
   /** Saved rows whose main provider this build does not know, so `observers` leaves them out. */
   unknownObservers?: readonly UnknownObserver[]
@@ -80,6 +80,8 @@ function isInstallHost(host: string): host is InstallHost {
 export interface UnknownObserver {
   host: InstallHost
   provider: string
+  /** Its fallback, when this build knows that one's provider. */
+  fallback?: ObserverFallback
 }
 
 interface RowLike {
@@ -103,8 +105,12 @@ const isKnownProvider = (provider: string): boolean => (OBSERVER_PROVIDERS as re
 /** What `toMap` leaves out of the rows. */
 function leftOut(rows: readonly RowLike[]): { unreadFallbacks: InstallHost[]; unknownObservers: UnknownObserver[] } {
   return {
-    unreadFallbacks: rows.flatMap((row) => (isInstallHost(row.host) && row.fallback !== undefined && (isUnknownFallback(row) || !isKnownProvider(row.provider)) ? [row.host] : [])),
-    unknownObservers: rows.flatMap(({ host, provider }) => (isInstallHost(host) && !isKnownProvider(provider) ? [{ host, provider }] : [])),
+    unreadFallbacks: rows.flatMap((row) => (isInstallHost(row.host) && isUnknownFallback(row) ? [row.host] : [])),
+    unknownObservers: rows.flatMap((row) => {
+      const { host, provider, fallback } = row
+      if (!isInstallHost(host) || isKnownProvider(provider)) return []
+      return [{ host, provider, ...(fallback === undefined || isUnknownFallback(row) ? {} : { fallback }) }]
+    }),
   }
 }
 

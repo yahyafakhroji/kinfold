@@ -152,7 +152,7 @@ export function plainFallbackAsker(env: InstallEnv, options: ChoiceOptions): Ask
 
 function savedFallback(env: InstallEnv, choice: ObserverChoice, options: ChoiceOptions, flagged: boolean): ObserverFallback | null {
   const host = choice.input.host as InstallHost
-  const saved = options.saved?.get(host)?.fallback ?? null
+  const saved = options.saved?.get(host)?.fallback ?? options.strandedFallback?.(host) ?? null
   if (saved === null || !sameService(choice.input, saved)) return saved
   if (!flagged) noticeOf(env)(`fallback for ${host} removed: it uses the same service as the new model`)
   return null

@@ -67,8 +67,8 @@ function failedSafety(view: SettingsView, provider: string): SafetyRow | null {
   return rows.find((row) => row.status === 'failed' && (row.checkedAt ?? 0) === newest) ?? null
 }
 
-/** Failures that cut the safety check short; the daemon runs it again on its own. */
-const UNFINISHED_CHECK: ReadonlySet<string> = new Set(['timeout', 'rate_limited'])
+/** Cuts the safety check short; the daemon runs it again on its own. A usage limit shows as the provider's wait. */
+const UNFINISHED_CHECK = 'timeout'
 
 /** The tool could not be started, or its safety check failed: it runs nothing until that is fixed. */
 export function isStopped(view: SettingsView, provider: string): boolean {
@@ -93,7 +93,7 @@ export function Warnings({ view, host, provider, part }: { view: SettingsView; h
   const recheck = useMutation({ mutationFn: () => api('POST', '/observer/recheck', { provider }), onSuccess: () => void client.invalidateQueries({ queryKey: ['/observer/settings'] }) })
   return (
     <>
-      {unprobed === null ? null : UNFINISHED_CHECK.has(unprobed.errorClass)
+      {unprobed === null ? null : unprobed.errorClass === UNFINISHED_CHECK
         ? <Notice tone="bad">{words.unprobed}: Kinfold's check of this tool did not finish ({problemText(unprobed.errorClass)}). Kinfold tries it again on its own, within ten minutes.</Notice>
         : <Notice tone="bad">{words.unprobed}: Kinfold could not start this tool ({problemText(unprobed.errorClass)}). Install it or sign in to it; Kinfold tries again on its own.</Notice>}
       {backoff !== null ? <Notice tone="bad">{words.failing} and Kinfold is waiting before it tries again. {backoff.line}</Notice> : null}

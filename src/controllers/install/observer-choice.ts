@@ -21,6 +21,7 @@ import {
   ENDPOINT_PROVIDERS,
   type EndpointProvider,
   OBSERVER_PROVIDERS,
+  type ObserverFallback,
   type ObserverProvider,
   type ObserverMode,
   type ObserverSettings,
@@ -89,6 +90,8 @@ export interface ChoiceOptions {
   saved?: ReadonlyMap<InstallHost, ObserverSettingsInput>
   /** Whether this host may have a saved fallback that `saved` does not show, because it could not be read; it is then left as stored. */
   fallbackUnread?: (host: InstallHost) => boolean
+  /** The saved fallback of an agent `saved` leaves out, because its main model's service is unknown. */
+  strandedFallback?: (host: InstallHost) => ObserverFallback | undefined
   /** The local LLM address the embeddings use, offered for an OpenAI-compatible observer; read only when that question is asked. */
   embeddingUrl?: () => Promise<string | null>
   /** The providers whose CLI is not on this machine; read only when a question is asked, so a run that asks nothing looks for no CLI. Absent: every provider is offered. */

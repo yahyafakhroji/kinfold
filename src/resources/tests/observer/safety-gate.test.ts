@@ -188,24 +188,71 @@ test('a passed version in use again after a newer one failed is the newest row, 
   expect(getSafety(temp.store.db, { ...KEY, cliVersion: '0.51.0' })?.status).toBe('failed')
 })
 
-for (const errorClass of ['timeout', 'rate_limited'] as const) {
-  test(`a check cut short by ${errorClass} records no verdict, waits, and is tried again`, async () => {
-    let now = 1_000
-    let verdict: PlantedCheckResult = { ok: false, errorClass }
-    const { h, gate } = harness(probeOk, () => verdict, () => now)
-    expect(await gate.check(settings('codex-cli'))).toEqual({ ok: false, errorClass })
-    expect(listSafety(temp.store.db)).toEqual([])
-    expect(gate.probeFailures()).toEqual([{ provider: 'codex-cli', errorClass }])
-    // Batches in the wait cost no model call.
-    expect(await gate.check(settings('codex-cli'))).toEqual({ ok: false, errorClass })
-    expect(h.checks).toBe(1)
-    now += 60_000
-    verdict = { ok: true }
-    expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true })
-    expect(h.checks).toBe(2)
-    expect(gate.probeFailures()).toEqual([])
-  })
-}
+test('a check cut short by a timeout records no verdict, waits, and is tried again', async () => {
+  let now = 1_000
+  let verdict: PlantedCheckResult = { ok: false, errorClass: 'timeout' }
+  const { h, gate } = harness(probeOk, () => verdict, () => now)
+  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: false, errorClass: 'timeout' })
+  expect(listSafety(temp.store.db)).toEqual([])
+  expect(gate.probeFailures()).toEqual([{ provider: 'codex-cli', errorClass: 'timeout' }])
+  // Batches in the wait cost no model call.
+  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: false, errorClass: 'timeout' })
+  expect(h.checks).toBe(1)
+  now += 60_000
+  verdict = { ok: true }
+  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true })
+  expect(h.checks).toBe(2)
+  expect(gate.probeFailures()).toEqual([])
+})
+
+test('a check that meets a usage limit records no verdict and leaves the wait to the caller', async () => {
+  const { h, gate } = harness(probeOk, () => ({ ok: false, errorClass: 'rate_limited' }))
+  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: false, errorClass: 'rate_limited' })
+  expect(listSafety(temp.store.db)).toEqual([])
+  expect(gate.probeFailures()).toEqual([])
+  await gate.check(settings('codex-cli'))
+  expect(h.checks).toBe(2)
+})
+
+test('an unfinished check of one version is forgotten once another version has a verdict', async () => {
+  let version: string = KEY.cliVersion
+  let verdict: PlantedCheckResult = { ok: false, errorClass: 'timeout' }
+  const { gate } = harness(() => ({ version, binaryPath: BINARY }), () => verdict)
+  await gate.check(settings('codex-cli'))
+  version = '0.51.0'
+  verdict = { ok: true }
+  // The old version's wait does not hold the new one back.
+  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true })
+  expect(gate.probeFailures()).toEqual([])
+})
+
+test.each(['passed', 'failed'] as const)('an unfinished check is forgotten once a version with a stored verdict (%s) is in use', async (status) => {
+  let version: string = KEY.cliVersion
+  recordSafety(temp.store.db, { ...KEY, cliVersion: '0.49.0' }, status, status === 'failed' ? 'tool_attempt' : null, 1)
+  const { gate } = harness(() => ({ version, binaryPath: BINARY }), () => ({ ok: false, errorClass: 'timeout' }))
+  await gate.check(settings('codex-cli'))
+  version = '0.49.0'
+  await gate.check(settings('codex-cli'))
+  expect(gate.probeFailures()).toEqual([])
+})
+
+test('a tool attempt is a verdict, so it ends an unfinished check', async () => {
+  const { gate } = harness(probeOk, () => ({ ok: false, errorClass: 'timeout' }))
+  await gate.check(settings('codex-cli'))
+  await gate.reportToolAttempt(settings('codex-cli'))
+  expect(gate.probeFailures()).toEqual([])
+})
+
+test('retryCheck ends the wait of one provider\'s unfinished check', async () => {
+  const { h, gate } = harness(probeOk, () => ({ ok: false, errorClass: 'timeout' }))
+  await gate.check(settings('codex-cli'))
+  gate.retryCheck('opencode-cli')
+  await gate.check(settings('codex-cli'))
+  expect(h.checks).toBe(1)
+  gate.retryCheck('codex-cli')
+  await gate.check(settings('codex-cli'))
+  expect(h.checks).toBe(2)
+})
 
 test('the wait between unfinished checks doubles up to ten minutes', async () => {
   let now = 0
