@@ -10,7 +10,7 @@ import { isAbsolute, join } from 'node:path'
 import { readEnv } from '../../system/env-names'
 import { type PlatformInfo, currentPlatform } from '../../system/platform/platform'
 import { KEY_STORE_KINDS, type KeyStore, type KeyStoreDeps, type KeyStoreKind, type KeyStoreModule } from './key-store'
-import { LOOKUP_TIMEOUT_MS, type SecuritySpawn, createSecurityRunner } from './stores/keychain'
+import { LOOKUP_TIMEOUT_MS, type SecuritySpawn, createSecurityRunner, defaultKeychainApi } from './stores/keychain'
 import { KEY_STORE_MODULES, candidateKeyStores, openKeyStore } from './stores/select'
 
 type Env = Readonly<Record<string, string | undefined>>
@@ -113,5 +113,6 @@ export function resolveKeyStore(dataDir: string, deps: KeyStoreDeps, modules: Mo
  */
 export function processKeyStoreDeps(dataDir: string, env: Env = process.env, spawn?: SecuritySpawn): KeyStoreDeps {
   const homeDir = env.HOME !== undefined && env.HOME !== '' ? env.HOME : homedir()
-  return { platform: currentPlatform(), homeDir, dataDir, envVars: env, security: createSecurityRunner(env.HOME ?? '', LOOKUP_TIMEOUT_MS, spawn) }
+  const security = createSecurityRunner(env.HOME ?? '', LOOKUP_TIMEOUT_MS, spawn)
+  return { platform: currentPlatform(), homeDir, dataDir, envVars: env, keychain: defaultKeychainApi(security), security }
 }

@@ -13,6 +13,8 @@ const MARKERS = ['/usr/bin/security', 'find-generic-password', 'add-generic-pass
  */
 const ALLOWED: Readonly<Record<string, readonly (typeof MARKERS)[number][]>> = {
   'resources/redaction/rules.ts': ['find-generic-password'],
+  // Compares an item's trusted program with this path, to tell an item written the old way.
+  'resources/secrets/stores/security-framework.ts': ['/usr/bin/security'],
 }
 
 function sourceFiles(dir: string): string[] {

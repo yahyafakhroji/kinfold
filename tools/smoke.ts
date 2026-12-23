@@ -53,6 +53,8 @@ export interface SmokeDeps {
   kinfold?: (world: SmokeWorld, args: readonly string[], stdin?: string, timeoutMs?: number) => Promise<SmokeResult>
   /** Test seam for the pty conversion; default platform.runConversion, else the expect-based one. */
   runConversion?: (world: SmokeWorld, operation: 'encrypt' | 'decrypt') => Promise<SmokeResult>
+  /** Test seam for `decrypt` in a terminal over ssh, where key commands confirm the person; default the expect-based one. */
+  runOwnerRefusal?: (world: SmokeWorld) => Promise<SmokeResult>
   /** Where HOME, PATH (to find claude) and KINFOLD_RELEASE_SUMS_URL are read; default process.env. */
   env?: NodeJS.ProcessEnv
   /** The port that must be free before install; default 37811. */
@@ -65,6 +67,7 @@ interface Run {
   platform: SmokePlatform
   kinfold: (world: SmokeWorld, args: readonly string[], stdin?: string, timeoutMs?: number) => Promise<SmokeResult>
   runConversion: (world: SmokeWorld, operation: 'encrypt' | 'decrypt') => Promise<SmokeResult>
+  runOwnerRefusal: (world: SmokeWorld) => Promise<SmokeResult>
   daemon: ForegroundDaemon
   /** What `--version` printed before install; '' until then. */
   version: string
@@ -415,6 +418,35 @@ export async function runPty(world: SmokeWorld, operation: 'encrypt' | 'decrypt'
   })
 }
 
+/** What a key command prints when it cannot ask the person at the machine (src/controllers/install/encrypt.ts AT_THE_MAC). */
+export const OWNER_REFUSAL = 'run this at the Mac itself; it asks macOS to confirm it is you'
+
+const REMOTE_DECRYPT_EXPECT = [
+  'set timeout 60',
+  'log_user 1',
+  'set program [lindex $argv 0]',
+  'spawn $program decrypt',
+  'expect {',
+  '  eof {}',
+  '  timeout { exit 2 }',
+  '}',
+  'catch wait result',
+  'exit 0',
+  '',
+].join('\n')
+
+/** decrypt in a terminal, as an ssh login: it must refuse at once, with no dialog and nothing changed. */
+export async function runRemoteDecrypt(world: SmokeWorld): Promise<SmokeResult> {
+  const scriptPath = join(world.root, 'expect-remote-decrypt.exp')
+  writeFileSync(scriptPath, REMOTE_DECRYPT_EXPECT, { mode: 0o600 })
+  if (!existsSync('/usr/bin/expect')) throw new SmokeError('setup', '/usr/bin/expect is missing; the key commands need a terminal')
+  return await run(['/usr/bin/expect', '-f', scriptPath, world.program], {
+    cwd: world.project,
+    env: { ...world.env, SSH_CONNECTION: '192.0.2.1 50000 192.0.2.2 22' },
+    timeoutMs: PROGRAM_TIMEOUT_MS,
+  })
+}
+
 const ENCRYPT_EXPECT = [
   'set timeout 180',
   'log_user 0',
@@ -620,6 +652,13 @@ async function steps(ctx: Run): Promise<void> {
   process.stdout.write('smoke: search\n')
   await expectEventStillSearchable(ctx, 'search')
 
+  if (platform.confirmsOwner === true) {
+    process.stdout.write('smoke: decrypt over ssh is refused before any dialog\n')
+    const refused = await ctx.runOwnerRefusal(world)
+    expectContains('owner check', refused.stdout, OWNER_REFUSAL)
+    return
+  }
+
   // A new install creates the store encrypted, so decrypt comes first; the
   // pair then covers both conversions and the recovery code.
   process.stdout.write('smoke: decrypt\n')
@@ -702,6 +741,7 @@ export async function smoke(programPath: string, platform: SmokePlatform, deps: 
     platform,
     kinfold: deps.kinfold ?? kinfold,
     runConversion: deps.runConversion ?? platform.runConversion?.bind(platform) ?? runPty,
+    runOwnerRefusal: deps.runOwnerRefusal ?? runRemoteDecrypt,
     daemon: foregroundDaemon(platform, world),
     version: '',
   }

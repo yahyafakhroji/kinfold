@@ -9,7 +9,8 @@
       "DOM.Iterable"
     ],
     "types": [
-      "bun"
+      "bun",
+      "vite/client"
     ],
     "jsx": "react-jsx",
     "strict": true,

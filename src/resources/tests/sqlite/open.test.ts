@@ -6,6 +6,7 @@ import { openReadOnly } from '../../context/fallback'
 import type { CredentialProvider } from '../../secrets/credentials'
 import type { KeyStoreDeps } from '../../secrets/key-store'
 import { KEY_STORE_FILE, recordUnreadableMessage } from '../../secrets/key-store-record'
+import { securityCliApi } from '../../secrets/stores/keychain'
 import { openStore } from '../../store/db'
 import { upsertProject } from '../../store/writes'
 import { DB_KEYSTORE_ENV, type DbKeyStore, NO_DB_KEYS, credentialDbKeyStore, dbKeyStoreFor, newDbKey } from '../../sqlite/keys'
@@ -113,7 +114,7 @@ posixOnly('file modes')('a file that cannot be read is an error, never a new sto
 })
 
 function depsOn(os: 'macos' | 'linux', envVars: Readonly<Record<string, string | undefined>> = {}): KeyStoreDeps {
-  return { platform: { os, wsl: false, node: os === 'macos' ? 'darwin' : 'linux' }, homeDir: dataDir, dataDir, envVars, security: () => ({ exitCode: 51, stdout: '' }) }
+  return { platform: { os, wsl: false, node: os === 'macos' ? 'darwin' : 'linux' }, homeDir: dataDir, dataDir, envVars, keychain: securityCliApi(() => ({ exitCode: 51, stdout: '' })), security: () => ({ exitCode: 51, stdout: '' }) }
 }
 
 test('the key store comes from the folder of the opened file', () => {
@@ -125,7 +126,8 @@ test('the key store comes from the folder of the opened file', () => {
   // openStoreFile reads the record beside the file it opens, before it creates anything.
   // A fake `security`, so a parse that ever accepted this record still could not reach the real Keychain.
   const lookups: string[][] = []
-  const macDeps: KeyStoreDeps = { ...depsOn('macos'), security: ({ args }) => (lookups.push([...args]), { exitCode: 51, stdout: '' }) }
+  const security: KeyStoreDeps['security'] = ({ args }) => (lookups.push([...args]), { exitCode: 51, stdout: '' })
+  const macDeps: KeyStoreDeps = { ...depsOn('macos'), keychain: securityCliApi(security), security }
   expect(() => openStoreFile(join(dataDir, 'memory.db'), { env: {}, keyStoreDeps: macDeps })).toThrow(recordUnreadableMessage(record))
   expect(lookups).toEqual([])
   expect(existsSync(join(dataDir, 'memory.db'))).toBe(false)

@@ -18,6 +18,7 @@ import { releaseKind } from './release'
 import { readStageRecord, stagedProgram } from './stage'
 import { type UpdateState, knownRelease, markNotified, readUpdateState } from './state'
 import { compareVersions, isPatchUpdate } from './version-order'
+import { NEEDS_TERMINAL } from './keychain-text'
 
 export type { UpdateNotice } from '../../resources/context/types'
 export { STALE_ATTEMPT_MS }
@@ -82,7 +83,9 @@ export function pendingNotice(state: UpdateState, record: InstallRecord | null, 
   }
   // Counts only from lines the check saw for this release: a state from before them knows the version alone.
   const counts = state.release?.version === latest ? { changes: release.changes.length, breaking: release.breaking.length } : {}
-  const base = { version: latest, channel: noticeChannel(record), ...counts, ...(release.prerelease ? { prerelease: true as const } : {}) }
+  // Held for the keychain dialogs (auto.ts): the patch is the user's to install, from a terminal.
+  const terminal = hold?.auto.failure?.version === latest && hold.auto.failure.reason === NEEDS_TERMINAL
+  const base = { version: latest, channel: noticeChannel(record), ...counts, ...(release.prerelease ? { prerelease: true as const } : {}), ...(terminal ? { terminal: true as const } : {}) }
   if (stage !== undefined && patchLevel && releaseKind(running, latest) !== 'patch') {
     if (stagedProgram(stage.dataDir, stage.platform)?.version === latest) return { kind: 'offer', ...base }
     if (stillStaging(stage, latest, state.checkedAt)) return null
@@ -133,8 +136,12 @@ function updatedNotice(dataDir: string, auto: AutoUpdateState, record: InstallRe
   return { kind: 'updated', version: running, previous: auto.updated.previous, channel: noticeChannel(record), ...(addCommand !== undefined ? { addCommand } : {}) }
 }
 
+/** By then a session opened before the move is gone, and an agent added later never had one. */
+const RESTART_NOTICE_MS = 7 * 86_400_000
+
 /**
- * What `host` is owed, first to last: for an install that predates
+ * What `host` is owed, first to last: to restart sessions opened before the
+ * keychain items moved, since their memory search fails until then; for an install that predates
  * auto-update, that it is now on; the update that happened; then the release
  * to install by hand. One is shown per session start; the next waits for the
  * next session.
@@ -143,6 +150,11 @@ function owedNotice(dataDir: string, host: string, running: string, env: Env, co
   const state = readUpdateState(dataDir)
   const record = readInstallRecord(dataDir)
   const auto = readAutoState(dataDir)
+  const movedAt = record?.keychainMovedAt
+  // Not an update offer, so it shows with update checks off too. `kinfold update` from a release before the move hides what the new install prints; this is where its user is told.
+  if (movedAt !== undefined && (context?.now ?? Date.now()) - movedAt <= RESTART_NOTICE_MS && state.notified[`restart:${host}`] !== String(movedAt)) {
+    return { notice: { kind: 'restart-sessions', version: running, channel: noticeChannel(record) }, key: `restart:${host}`, mark: String(movedAt) }
+  }
   const introOwed = record?.autoUpdateIntro === true && autoUpdateSetting(running, record, env).on
   if (introOwed && state.notified[`auto-on:${host}`] === undefined) return { notice: { kind: 'auto-on', version: running, channel: noticeChannel(record) }, key: `auto-on:${host}`, mark: '1' }
   const updated = updatedNotice(dataDir, auto, record, running, env, platform)

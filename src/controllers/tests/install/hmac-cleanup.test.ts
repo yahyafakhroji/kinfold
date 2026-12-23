@@ -72,7 +72,7 @@ posixOnly('file modes')('a failed keychain read-back keeps the backup', async ()
   const [backup] = backups(w)
   expect(readFileSync(backup!, 'utf8')).toBe(LEGACY)
   expect(statSync(backup!).mode & 0o777).toBe(0o600)
-  expect(w.out).toContain(`     kept ${backup}: the keychain read-back of hmac-legacy failed (keychain lookup failed (exit 36)). Once that is fixed, delete it with: rm ${backup}`)
+  expect(w.out).toContain(`     kept ${backup}: the keychain read-back of hmac-legacy failed (keychain lookup failed (code 36)). Once that is fixed, delete it with: rm ${backup}`)
   expect((await statusOut(w)).some((line) => line.includes(`warning: plain-text key backup ${backup}`))).toBe(true)
 })
 
