@@ -92,6 +92,21 @@ test('--observer-endpoint gives the OpenAI-compatible observer its address, in e
   expect(USAGE).toContain('--observer-endpoint <url>')
 })
 
+test('--observer-mode takes <host>=default|save|off', () => {
+  expect(parseArgs(['install', '--observer-mode', 'claude-code=save'])).toMatchObject({ ok: true, value: { observerModes: [{ host: 'claude-code', mode: 'save' }] } })
+  expect(parseArgs(['install', '--observer-mode=opencode=off', '--observer-mode', 'codex=default'])).toMatchObject({ ok: true, value: { observerModes: [{ host: 'opencode', mode: 'off' }, { host: 'codex', mode: 'default' }] } })
+  expect(parseArgs(['install', '--observer-mode', 'claude-code=weekly'])).toMatchObject({ ok: false, error: '--observer-mode takes <host>=default, save or off' })
+  expect(parseArgs(['install', '--observer-mode', 'claude-code=save', '--observer-mode', 'claude-code=off'])).toEqual({ ok: false, error: '--observer-mode given twice for claude-code' })
+  expect(parseArgs(['status', '--observer-mode', 'claude-code=save'])).toEqual({ ok: false, error: '--observer-mode does not apply to status' })
+  expect(USAGE).toContain('[--observer-mode <host>=default|save|off]')
+})
+
+test('--observer <host>=off with --observer-mode <host>=save is refused', () => {
+  expect(parseArgs(['install', '--observer', 'claude-code=off', '--observer-mode', 'claude-code=save'])).toMatchObject({ ok: false, error: '--observer claude-code=off and --observer-mode claude-code=save disagree' })
+  expect(parseArgs(['install', '--observer', 'claude-code=off', '--observer-mode', 'claude-code=off'])).toMatchObject({ ok: true })
+  expect(parseArgs(['install', '--observer', 'claude-code=off', '--observer-mode', 'opencode=save'])).toMatchObject({ ok: true })
+})
+
 test('--embeddings picks the provider; a local LLM takes its model and loopback address', () => {
   expect(parseArgs(['install'])).toMatchObject({ ok: true, value: { embeddings: null } })
   expect(parseArgs(['install', '--embeddings', 'local'])).toMatchObject({ ok: true, value: { embeddings: { provider: 'local', llmUrl: null, llmModel: null, llmDims: null } } })

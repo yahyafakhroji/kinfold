@@ -98,7 +98,7 @@ function effectiveLine(entry: EffectiveSettings): string {
   // Off runs no model: the agent is still captured, and nothing is summarised.
   if (!enabled) return `  ${entry.host}: off (capture only); source ${source}`
   const ref = credentialRefFor(entry.settings)
-  return `  ${entry.host}: ${provider}/${model}${endpoint === undefined ? '' : ` at ${endpoint}`}${ref === null ? '' : ` key ${ref}`}; source ${source}`
+  return `  ${entry.host}: ${provider}/${model}${endpoint === undefined ? '' : ` at ${endpoint}`}${ref === null ? '' : ` key ${ref}`}${entry.settings.schedule === 'save' ? '; save mode' : ''}; source ${source}`
 }
 
 /**

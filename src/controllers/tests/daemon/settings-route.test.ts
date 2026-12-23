@@ -105,7 +105,32 @@ test('PUT upserts one row per host, which the observer then resolves', async () 
   expect(resolveObserverSettings(store.db, 'opencode')).toMatchObject({ provider: 'claude-cli', model: 'haiku', source: 'host' })
   store.db.close()
   daemon = startDaemon({ dataDir, port: 0, fallbackDrainMs: 60_000, log: (line) => logs.push(line) })
-  expect(logs).toContain('observer settings saved host=opencode provider=claude-cli enabled=true')
+  expect(logs).toContain('observer settings saved host=opencode provider=claude-cli enabled=true schedule=default')
+})
+
+test('PUT with schedule save stores it and GET returns it', async () => {
+  const saved = await put({ host: 'opencode', provider: 'openrouter', model: 'openrouter/auto', credentialRef: 'openrouter', schedule: 'save' })
+  expect(saved.status).toBe(200)
+  expect(((await saved.json()) as { saved: { schedule: string } }).saved.schedule).toBe('save')
+  const body = (await (await get()).json()) as { rows: { host: string; schedule: string }[] }
+  expect(body.rows.map(({ host, schedule }) => ({ host, schedule }))).toEqual([{ host: 'opencode', schedule: 'save' }])
+})
+
+test('PUT without schedule keeps the stored schedule', async () => {
+  const row = { host: 'opencode', provider: 'openrouter', model: 'openrouter/auto', credentialRef: 'openrouter' }
+  expect((await put({ ...row, schedule: 'save' })).status).toBe(200)
+  expect((await put({ ...row, model: 'openrouter/other' })).status).toBe(200)
+  const body = (await (await get()).json()) as { rows: { model: string; schedule: string }[] }
+  expect(body.rows.map(({ model, schedule }) => ({ model, schedule }))).toEqual([{ model: 'openrouter/other', schedule: 'save' }])
+})
+
+test('PUT with an unknown schedule is a 400 naming the allowed values', async () => {
+  for (const schedule of ['weekly', 3, null]) {
+    const response = await put({ host: 'opencode', provider: 'openrouter', model: 'm', schedule })
+    expect(response.status).toBe(400)
+    expect(((await response.json()) as { error: string }).error).toBe('schedule must be default or save')
+  }
+  expect(((await (await get()).json()) as { rows: unknown[] }).rows).toEqual([])
 })
 
 test('PUT rejects an unknown provider, an empty model and a bad ref with 400, without echoing values', async () => {

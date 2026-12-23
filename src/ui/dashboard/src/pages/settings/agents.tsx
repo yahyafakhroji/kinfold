@@ -9,8 +9,8 @@ import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Input, Select } from '../../components/ui/input'
 import { Notice } from '../../components/ui/notice'
+import { Segmented } from '../../components/ui/segmented'
 import { Skeleton } from '../../components/ui/skeleton'
-import { Switch } from '../../components/ui/switch'
 import { problemText } from '../../lib/activity'
 import { api, errorText, get } from '../../lib/api'
 import { agentName } from '../../lib/format'
@@ -35,11 +35,39 @@ const CLI_MODEL_LISTS = new Set(['codex-cli', 'opencode-cli'])
 const KEY_ENTRIES: Readonly<Record<string, string>> = { openrouter: 'openrouter', 'anthropic-api': 'anthropic', 'openai-api': 'openai', 'gemini-api': 'gemini', 'qwen-api': 'dashscope', 'openai-compatible': 'none (a local server)' }
 const ENDPOINTS: Readonly<Record<string, string>> = { 'qwen-api': 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', 'openai-compatible': 'http://127.0.0.1:11434/v1' }
 
+export type Mode = 'default' | 'save' | 'off'
+
+const MODE_OPTIONS: readonly { value: Mode; label: string }[] = [
+  { value: 'default', label: 'Default' },
+  { value: 'save', label: 'Save' },
+  { value: 'off', label: 'Off' },
+]
+
+export const MODE_HELP: Readonly<Record<Mode, string>> = {
+  default: 'Memories after every turn, about one model call a minute while you work.',
+  save: 'One summary when the session ends, so the fewest calls. Memories arrive after you stop: about 30 minutes after you stop, for OpenCode.',
+  off: 'Capture only, no summaries. No model calls, and nothing new to recall.',
+}
+
+/** What the page shows: Off is `enabled: false`, otherwise the saved schedule. */
+export function modeOf(row: { enabled: boolean; schedule?: string }): Mode {
+  return !row.enabled ? 'off' : row.schedule === 'save' ? 'save' : 'default'
+}
+
+/** The line on a closed card. */
+export function cardLine(row: { enabled: boolean; schedule?: string; provider: string; model: string }): string {
+  if (!row.enabled) return 'Capture only, no summaries'
+  const service = PROVIDERS.find((provider) => provider.value === row.provider)?.label ?? row.provider
+  return `${modeOf(row) === 'save' ? 'Save' : 'Default'} · ${service} · ${row.model}`
+}
+
 interface Choice {
   provider: string
   model: string
   credentialRef: string | null
   enabled: boolean
+  /** Absent from a daemon older than the modes. */
+  schedule?: 'default' | 'save'
   endpoint?: string
   source?: 'host' | 'default-row' | 'built-in'
 }
@@ -52,6 +80,26 @@ export interface SettingsView {
   backoff?: { provider: string; line: string }[]
   /** Absent from a daemon older than 0.6.0. */
   claudeAuth?: ClaudeAuth
+}
+
+export interface AgentForm {
+  provider: string
+  model: string
+  credentialRef: string
+  endpoint: string
+}
+
+/** Off sends no schedule, so switching back restores the saved one. */
+export function settingsBodyFor(form: AgentForm, mode: Mode): Record<string, unknown> {
+  const credentialRef = form.credentialRef.trim()
+  const endpoint = form.endpoint.trim()
+  return {
+    provider: form.provider,
+    model: form.model.trim(),
+    ...(mode === 'off' ? { enabled: false } : { enabled: true, schedule: mode }),
+    credentialRef: credentialRef === '' ? null : credentialRef,
+    ...(endpoint === '' ? {} : { endpoint }),
+  }
 }
 
 interface Entry {
@@ -113,48 +161,48 @@ function AgentForm({ entry, view, disabled }: { entry: Entry; view: SettingsView
   const base = useId()
   const client = useQueryClient()
   const start = entry.choice ?? { provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true }
-  const [form, setForm] = useState({ provider: start.provider, model: start.model, credentialRef: start.credentialRef ?? '', endpoint: start.endpoint ?? '', enabled: start.enabled })
-  const body = { host: entry.host, provider: form.provider, model: form.model.trim(), enabled: form.enabled, credentialRef: form.credentialRef.trim() === '' ? null : form.credentialRef.trim(), ...(form.endpoint.trim() === '' ? {} : { endpoint: form.endpoint.trim() }) }
+  const [form, setForm] = useState({ provider: start.provider, model: start.model, credentialRef: start.credentialRef ?? '', endpoint: start.endpoint ?? '' })
+  const [mode, setMode] = useState<Mode>(modeOf(start))
+  const body = { host: entry.host, ...settingsBodyFor(form, mode) }
   const save = useMutation({ mutationFn: () => api('PUT', '/observer/settings', body), onSuccess: () => void client.invalidateQueries({ queryKey: ['/observer/settings'] }) })
   const test = useMutation({ mutationFn: () => api<{ ok: boolean; errorClass?: string }>('POST', '/observer/test', body) })
   const title = entry.host === '*' ? 'Default for every other agent' : agentName(entry.host)
-  const service = PROVIDERS.find((provider) => provider.value === start.provider)?.label ?? start.provider
   const troubled = entry.problem !== null || hasWarning(view, start.provider)
   return (
     <details open={troubled} className="group border-t border-border first:border-0">
       <summary className="flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 hover:bg-surface-2/60">
-        <span className="font-medium">{title}{troubled ? <Badge tone="bad" className="ml-2">Needs a look</Badge> : null}</span>
-        <span className="text-sm text-muted">{start.enabled ? `${service} · ${start.model}` : 'Not writing memories'}<span className="ml-2 text-xs">{entry.choice === null ? 'built-in default' : SOURCE_SHORT[entry.choice.source ?? 'host'] ?? ''}</span></span>
+        <span className="font-medium">{title}{modeOf(start) !== 'default' ? <Badge className="ml-2">{modeOf(start) === 'save' ? 'Save' : 'Off'}</Badge> : null}{troubled ? <Badge tone="bad" className="ml-2">Needs a look</Badge> : null}</span>
+        <span className="text-sm text-muted">{cardLine(start)}<span className="ml-2 text-xs">{entry.choice === null ? 'built-in default' : SOURCE_SHORT[entry.choice.source ?? 'host'] ?? ''}</span></span>
       </summary>
     <form className="space-y-4 pb-5" onSubmit={(event) => { event.preventDefault(); save.mutate() }}>
       {entry.problem !== null ? <Notice tone="bad">This agent's setting cannot be used: {entry.problem}</Notice> : null}
       <Warnings view={view} provider={form.provider} />
+      <div className="space-y-1">
+        <span id={`${base}-mode-label`} className="block text-sm font-medium">Summaries</span>
+        <Segmented aria-labelledby={`${base}-mode-label`} aria-describedby={`${base}-mode-help`} value={mode} options={MODE_OPTIONS} onChange={setMode} disabled={disabled} />
+        <p id={`${base}-mode-help`} className="text-xs leading-relaxed text-muted">{MODE_HELP[mode]}</p>
+      </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Model service" htmlFor={`${base}-provider`} help="Where Kinfold sends a finished session to be summarized.">
-          <Select id={`${base}-provider`} className="w-full" value={form.provider} disabled={disabled} onChange={(event) => setForm({ ...form, provider: event.target.value })}>
+          <Select id={`${base}-provider`} className="w-full" value={form.provider} disabled={disabled || mode === 'off'} onChange={(event) => setForm({ ...form, provider: event.target.value })}>
             {PROVIDERS.map((provider) => <option key={provider.value} value={provider.value}>{provider.label}</option>)}
           </Select>
         </Field>
         <Field label="Model" htmlFor={`${base}-model`} help="The model's name as the service knows it. Small, fast models work well.">
-          <Input id={`${base}-model`} list={`${base}-models`} className="font-mono" required maxLength={200} autoComplete="off" spellCheck={false} value={form.model} disabled={disabled} onChange={(event) => setForm({ ...form, model: event.target.value })} />
+          <Input id={`${base}-model`} list={`${base}-models`} className="font-mono" required maxLength={200} autoComplete="off" spellCheck={false} value={form.model} disabled={disabled || mode === 'off'} onChange={(event) => setForm({ ...form, model: event.target.value })} />
           <ModelNames id={`${base}-models`} provider={form.provider} />
         </Field>
         {Object.hasOwn(ENDPOINTS, form.provider) ? (
           <Field label="Address" htmlFor={`${base}-endpoint`} help="The service's address. Leave it empty for the usual one.">
-            <Input id={`${base}-endpoint`} className="font-mono" inputMode="url" maxLength={500} placeholder={ENDPOINTS[form.provider]} autoComplete="off" spellCheck={false} value={form.endpoint} disabled={disabled} onChange={(event) => setForm({ ...form, endpoint: event.target.value })} />
+            <Input id={`${base}-endpoint`} className="font-mono" inputMode="url" maxLength={500} placeholder={ENDPOINTS[form.provider]} autoComplete="off" spellCheck={false} value={form.endpoint} disabled={disabled || mode === 'off'} onChange={(event) => setForm({ ...form, endpoint: event.target.value })} />
           </Field>
         ) : null}
         {Object.hasOwn(KEY_ENTRIES, form.provider) ? (
           <Field label="Key name in the keychain" htmlFor={`${base}-key`} help="Which saved key to use. Leave it empty for the usual name. The key itself never comes to this page.">
-            <Input id={`${base}-key`} className="font-mono" maxLength={64} placeholder={KEY_ENTRIES[form.provider]} autoComplete="off" spellCheck={false} value={form.credentialRef} disabled={disabled} onChange={(event) => setForm({ ...form, credentialRef: event.target.value })} />
+            <Input id={`${base}-key`} className="font-mono" maxLength={64} placeholder={KEY_ENTRIES[form.provider]} autoComplete="off" spellCheck={false} value={form.credentialRef} disabled={disabled || mode === 'off'} onChange={(event) => setForm({ ...form, credentialRef: event.target.value })} />
           </Field>
         ) : null}
       </div>
-      <div className="flex items-center gap-3">
-        <Switch id={`${base}-enabled`} checked={form.enabled} disabled={disabled} onCheckedChange={(enabled) => setForm({ ...form, enabled })} aria-describedby={`${base}-enabled-help`} />
-        <label htmlFor={`${base}-enabled`} className="text-sm">Write memories for this agent</label>
-      </div>
-      <p id={`${base}-enabled-help`} className="-mt-3 text-xs text-muted">When off, sessions are still recorded but nothing new is learned from them.</p>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" variant="primary" size="sm" disabled={disabled || save.isPending}>Save</Button>
         <Button size="sm" disabled={disabled || test.isPending} onClick={() => test.mutate()}>{test.isPending ? 'Testing…' : 'Test this model'}</Button>
@@ -175,7 +223,7 @@ export function AgentsSection() {
   const { hubOnly, hub } = useHubOnly()
   const view = useQuery({ queryKey: ['/observer/settings'], queryFn: () => get<SettingsView>('/observer/settings') })
   return (
-    <Section id="agents" title="Agents and summaries" intro="After each session, Kinfold asks a model to write down what is worth remembering. Choose which model does that for each agent; open an agent to change it. If the model fails, the session waits and nothing is lost.">
+    <Section id="agents" title="Agents and summaries" intro="After each session, Kinfold asks a model to write down what is worth remembering. Choose how often and which model. Open an agent to change it. If the model fails, the session waits and nothing is lost.">
       {hubOnly ? <HubOnlyNote hub={hub} /> : null}
       {view.isError ? <Notice tone="bad">{errorText(view.error)}</Notice> : null}
       {view.data !== undefined && showsClaudeToken(view.data) ? <ClaudeToken auth={view.data.claudeAuth ?? 'unknown'} disabled={hubOnly} /> : null}

@@ -131,12 +131,24 @@ export function isCliLoginProvider(provider: unknown): provider is CliLoginProvi
   return (CLI_LOGIN_PROVIDERS as readonly unknown[]).includes(provider)
 }
 
+/** When an enabled observer runs: while the session is live, or only once it has ended. */
+export const OBSERVER_SCHEDULES = ['default', 'save'] as const
+export type ObserverSchedule = (typeof OBSERVER_SCHEDULES)[number]
+/** What a user picks for an agent: a schedule, or Off (enabled = 0). */
+export type ObserverMode = ObserverSchedule | 'off'
+
+export function observerMode(settings: { enabled: boolean; schedule?: ObserverSchedule }): ObserverMode {
+  return settings.enabled ? (settings.schedule ?? 'default') : 'off'
+}
+
 export interface ObserverSettings {
   provider: ObserverProvider
   model: string
   /** Keychain account name for the provider's key; null when the provider needs none. */
   credentialRef: string | null
   enabled: boolean
+  /** Absent means Default. */
+  schedule?: ObserverSchedule
   /** The base URL, for an endpoint provider only; checked by observer/endpoint.ts. */
   endpoint?: string
   /** Where the setting came from: a host row, the '*' row, or the built-in default. */

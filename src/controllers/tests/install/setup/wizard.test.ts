@@ -111,13 +111,13 @@ async function installedWithTwoHosts(w: FakeWorld): Promise<void> {
 }
 
 test('Enter on every step keeps a re-run unchanged', async () => {
-  const { w, term } = setup(Array(8).fill(ENTER), { claudeVersion: '2.0.0', codexVersion: '1.0.0' })
+  const { w, term } = setup(Array(10).fill(ENTER), { claudeVersion: '2.0.0', codexVersion: '1.0.0' })
   await installedWithTwoHosts(w)
   const state = await readSetupState(w.env)
   expect(state.wiredHosts).toEqual(['claude-code', 'codex'])
   const answers = await runWizard(w.env, ask(w), state, flagsOf(), NO_CHOICE)
   expect(answers).toMatchObject({ dataDir: state.dataDir, hosts: state.wiredHosts, encryption: { kind: 'keep' }, port: state.port, updateCheck: state.updateCheck })
-  expect(answers.observers.map((choice) => choice.input)).toEqual([CLAUDE_ROW, CODEX_ROW])
+  expect(answers.observers.map((choice) => choice.input)).toEqual([{ ...CLAUDE_ROW, schedule: 'default' }, { ...CODEX_ROW, schedule: 'default' }])
   expect(answers.observers.map((choice) => choice.check)).toEqual(['unchanged', 'unchanged'])
   expect(w.checks).toEqual([])
   expect(term.rawStates().at(-1)).toBe(false)
@@ -177,7 +177,7 @@ test('a failed observer check asks again before encryption', async () => {
     probe: async () => ({ version: '1', binaryPath: '/x' }),
     listModels: async () => [],
   }
-  const keys = [ENTER, DOWN, DOWN, DOWN, ENTER, 'gpt-x\r', ENTER, ENTER, ENTER, ENTER, ENTER, ENTER]
+  const keys = [ENTER, ENTER, DOWN, DOWN, DOWN, ENTER, 'gpt-x\r', ENTER, ENTER, ENTER, ENTER, ENTER, ENTER]
   const { w, term } = setup(keys, { claudeVersion: '2.0.0', codexVersion: '1.0.0', cliRunner: () => failingOnce })
   await installedWithTwoHosts(w)
   const state = rerun(await readSetupState(w.env), { wiredHosts: ['claude-code'] })
@@ -418,7 +418,7 @@ test('declining the summary cancels', async () => {
 })
 
 test('the wizard writes nothing to the machine', async () => {
-  const { w } = setup(Array(8).fill(ENTER), { claudeVersion: '2.0.0', codexVersion: '1.0.0' })
+  const { w } = setup(Array(10).fill(ENTER), { claudeVersion: '2.0.0', codexVersion: '1.0.0' })
   await installedWithTwoHosts(w)
   const state = await readSetupState(w.env)
   const before = snapshotTree(w.root)
@@ -447,7 +447,7 @@ test('a dry run shows no recovery code, and says a real run would show one at th
 const DOCS_NOTE = DOCS_HINT
 
 test('a detected docs-level agent is listed but starts unticked', async () => {
-  const { w, term } = setup(Array(7).fill(ENTER), { claudeVersion: '2.0.0' })
+  const { w, term } = setup(Array(8).fill(ENTER), { claudeVersion: '2.0.0' })
   const state = await readSetupState(w.env)
   const answers = await runWizard(w.env, ask(w), state, flagsOf({ noEncrypt: true }), NO_CHOICE, undefined, profilesWithDocsAgent())
   expect(answers.hosts).toEqual(['claude-code'])
@@ -456,7 +456,7 @@ test('a detected docs-level agent is listed but starts unticked', async () => {
 })
 
 test('a detected live agent starts ticked', async () => {
-  const { w, term } = setup(Array(7).fill(ENTER), { claudeVersion: '2.0.0' })
+  const { w, term } = setup(Array(8).fill(ENTER), { claudeVersion: '2.0.0' })
   const state = await readSetupState(w.env)
   const answers = await runWizard(w.env, ask(w), state, flagsOf({ noEncrypt: true }), NO_CHOICE, undefined, profilesWithDocsAgent(false))
   expect(answers.hosts).toEqual(['claude-code'])
@@ -486,7 +486,7 @@ function agentRows(output: string): string[] {
 }
 
 test('every supported agent is a row: found ones can be ticked, the rest are shown as not installed', async () => {
-  const { w, term } = setup(Array(7).fill(ENTER), { claudeVersion: '2.1.311 (Claude Code)' })
+  const { w, term } = setup(Array(8).fill(ENTER), { claudeVersion: '2.1.311 (Claude Code)' })
   const state = await readSetupState(w.env)
   const answers = await runWizard(w.env, ask(w), state, flagsOf({ noEncrypt: true }), NO_CHOICE)
   expect(answers.hosts).toEqual(['claude-code'])
@@ -502,7 +502,7 @@ test('every supported agent is a row: found ones can be ticked, the rest are sho
 
 test('Continue cannot be detected, so it starts unticked and can be picked', async () => {
   // Down moves from Claude Code over every disabled row to Continue, the only other open one.
-  const { w, term } = setup([ENTER, DOWN, ' ', ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, ENTER], { claudeVersion: '2.0.0', keychainRefs: ['openrouter'] })
+  const { w, term } = setup([ENTER, DOWN, ' ', ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, ENTER], { claudeVersion: '2.0.0', keychainRefs: ['openrouter'] })
   const state = await readSetupState(w.env)
   const answers = await runWizard(w.env, ask(w), state, flagsOf({ noEncrypt: true }), NO_CHOICE)
   expect(answers.hosts).toEqual(['claude-code', 'continue'])
@@ -510,7 +510,7 @@ test('Continue cannot be detected, so it starts unticked and can be picked', asy
 })
 
 test('an agent whose version is not supported is shown, disabled, with the reason', async () => {
-  const { w, term } = setup(Array(7).fill(ENTER), { claudeVersion: '2.0.0', opencodeVersion: '1.4.0' })
+  const { w, term } = setup(Array(8).fill(ENTER), { claudeVersion: '2.0.0', opencodeVersion: '1.4.0' })
   const state = await readSetupState(w.env)
   const answers = await runWizard(w.env, ask(w), state, flagsOf({ noEncrypt: true }), NO_CHOICE)
   expect(answers.hosts).toEqual(['claude-code'])
@@ -586,8 +586,8 @@ function programSetup(keys: readonly string[], pathEnv = '/usr/bin:/bin'): Setup
 }
 
 posixOnly('POSIX paths')('the PATH question comes after the updates, defaults to yes, and its answer is in the summary', async () => {
-  // folder, agents, observer, port, updates, impact test, PATH, summary
-  const { w, term } = programSetup(Array(8).fill(ENTER))
+  // folder, agents, summaries, observer, port, updates, impact test, PATH, summary
+  const { w, term } = programSetup(Array(9).fill(ENTER))
   const answers = await runWizard(w.env, ask(w), await readSetupState(w.env), flagsOf({ noEncrypt: true }), NO_CHOICE)
   expect(answers.path).toBe('add')
   const output = term.output()
@@ -597,24 +597,24 @@ posixOnly('POSIX paths')('the PATH question comes after the updates, defaults to
 })
 
 posixOnly('POSIX paths')('answering no is recorded as a decline, and the summary says PATH is left alone', async () => {
-  const { w, term } = programSetup([ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, 'n', ENTER])
+  const { w, term } = programSetup([ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, 'n', ENTER])
   const answers = await runWizard(w.env, ask(w), await readSetupState(w.env), flagsOf({ noEncrypt: true }), NO_CHOICE)
   expect(answers.path).toBe('decline')
   expect(term.output()).toContain('kinfold command ~/.local/bin/kinfold; PATH left alone')
 })
 
 posixOnly('POSIX paths')('the PATH question is not asked when ~/.local/bin is on PATH, a flag answered it, or the run is a checkout', async () => {
-  const onPath = programSetup(Array(7).fill(ENTER), '/usr/bin')
+  const onPath = programSetup(Array(8).fill(ENTER), '/usr/bin')
   onPath.w.env = { ...onPath.w.env, pathEnv: `/usr/bin:${join(onPath.w.home, '.local', 'bin')}` }
   expect((await runWizard(onPath.w.env, ask(onPath.w), await readSetupState(onPath.w.env), flagsOf({ noEncrypt: true }), NO_CHOICE)).path).toBeNull()
   expect(onPath.term.output()).not.toContain('Add kinfold to your PATH?')
   await world?.cleanup()
-  const flagged = programSetup(Array(7).fill(ENTER))
+  const flagged = programSetup(Array(8).fill(ENTER))
   expect((await runWizard(flagged.w.env, ask(flagged.w), await readSetupState(flagged.w.env), flagsOf({ noEncrypt: true, path: 'no-path' }), NO_CHOICE)).path).toBeNull()
   expect(flagged.term.output()).not.toContain('Add kinfold to your PATH?')
   expect(flagged.term.output()).toContain('kinfold command not set up (--no-path)')
   await world?.cleanup()
-  const checkout = setup(Array(7).fill(ENTER), { claudeVersion: '2.0.0' })
+  const checkout = setup(Array(8).fill(ENTER), { claudeVersion: '2.0.0' })
   expect((await runWizard(checkout.w.env, ask(checkout.w), await readSetupState(checkout.w.env), flagsOf({ noEncrypt: true }), NO_CHOICE)).path).toBeNull()
   expect(checkout.term.output()).not.toContain('kinfold command')
 })
@@ -627,26 +627,91 @@ test('--yes and a run with no terminal never reach the PATH question', async () 
 })
 
 posixOnly('POSIX paths')('a block already in the startup file does not stop the question on an install that was never asked', async () => {
-  const { w, term } = programSetup(Array(8).fill(ENTER))
+  const { w, term } = programSetup(Array(9).fill(ENTER))
   writeFileSync(join(w.home, '.zshrc'), withBlock('x\n', 'posix'))
   await runWizard(w.env, ask(w), await readSetupState(w.env), flagsOf({ noEncrypt: true }), NO_CHOICE)
   expect(term.output()).toContain('Add kinfold to your PATH?')
 })
 
-// ---- off: capture only --------------------------------------------------------
+// ---- the summary mode -----------------------------------------------------------
 
-test('the observer question ends with off, and picking it saves the agent as capture only with no key and no check', async () => {
-  // Agents, then down from the current row past the seven providers this machine can run (the cursor skips the others) to "off".
-  const { w, term } = setup([ENTER, ENTER, ...Array(8).fill(DOWN), ENTER, ENTER, ENTER, ENTER, ENTER], { claudeVersion: '2.0.0' })
+test('the wizard asks Summaries for <agent> first, and Off skips the observer question, any key and any check', async () => {
+  // Folder, agents, then down twice to Off, then the steps after the observer.
+  const { w, term } = setup([ENTER, ENTER, DOWN, DOWN, ENTER, ENTER, ENTER, ENTER, ENTER], { claudeVersion: '2.0.0' })
   const state = await readSetupState(w.env)
   const answers = await runWizard(w.env, ask(w), state, flagsOf({ noEncrypt: true }), NO_CHOICE)
-  const plain = term.output().replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '')
-  expect(plain).toContain('off (capture only, no summaries)')
-  expect(answers.observers.map((choice) => choice.input)).toEqual([{ host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: false }])
+  const plain = stripVTControlCharacters(term.output())
+  expect(plain).toContain('Summaries for Claude Code:')
+  expect(plain).toContain('memories after every turn · about one model call a minute while you work')
+  expect(plain).toContain('one summary when the session ends · fewest calls; memories arrive after you stop')
+  expect(plain).toContain('capture only, no summaries · no model calls, nothing new to recall')
+  expect(plain).not.toContain('Observer for ')
+  expect(answers.observers.map((choice) => choice.input)).toEqual([{ ...CLAUDE_ROW, enabled: false }])
   expect(answers.observers[0]).toMatchObject({ origin: 'prompt', check: 'not run (observer off)', credential: null })
   // No model was called to test a choice that runs none.
   expect(w.commands.filter((command) => command.argv[0] === 'claude' && command.argv[1] !== '--version')).toEqual([])
 })
+
+test('the wizard mode question starts on the saved mode, and Save rides on the provider kept', async () => {
+  const { w, term } = setup(Array(8).fill(ENTER), { claudeVersion: '2.0.0', codexVersion: '1.0.0' })
+  await installedWithTwoHosts(w)
+  const store = openStore(w.dataDir, { keys: NO_DB_KEYS })
+  try {
+    upsertObserverSettings(store.db, { ...CLAUDE_ROW, schedule: 'save' }, 2)
+  } finally {
+    store.db.close()
+  }
+  const state = rerun(await readSetupState(w.env), { wiredHosts: ['claude-code'] })
+  const answers = await runWizard(w.env, ask(w), state, flagsOf(), NO_CHOICE)
+  const plain = stripVTControlCharacters(term.output())
+  const question = plain.slice(plain.indexOf('Summaries for Claude Code:'))
+  expect(question).toMatch(/> Save/)
+  expect(plain).toContain('claude-cli/haiku, save mode  saved')
+  expect(plain).not.toContain(OFF_ROW)
+  expect(answers.observers[0]).toMatchObject({ input: { ...CLAUDE_ROW, schedule: 'save' }, origin: 'saved', check: 'unchanged' })
+})
+
+test('--observer-mode answers the mode question and the wizard still asks for the provider', async () => {
+  const { w, term } = setup(Array(8).fill(ENTER), { claudeVersion: '2.0.0', codexVersion: '1.0.0' })
+  await installedWithTwoHosts(w)
+  const state = rerun(await readSetupState(w.env), { wiredHosts: ['claude-code'] })
+  const answers = await runWizard(w.env, ask(w), state, flagsOf(), { ...NO_CHOICE, modes: [{ host: 'claude-code', mode: 'save' }] })
+  const plain = stripVTControlCharacters(term.output())
+  expect(plain).not.toContain('Summaries for ')
+  expect(plain).toContain('Observer for claude-code:')
+  expect(answers.observers[0]?.input).toEqual({ ...CLAUDE_ROW, schedule: 'save' })
+})
+
+/** A re-run of claude-code whose saved row is Off, with the given keys and choice options; returns the wizard's answers. */
+async function savedOffRun(keys: readonly string[], choice: ChoiceOptions): Promise<{ w: FakeWorld; answers: Awaited<ReturnType<typeof runWizard>>; plain: string }> {
+  const { w, term } = setup(keys, { claudeVersion: '2.0.0', codexVersion: '1.0.0' })
+  await installedWithTwoHosts(w)
+  const store = openStore(w.dataDir, { keys: NO_DB_KEYS })
+  try {
+    upsertObserverSettings(store.db, { ...CLAUDE_ROW, enabled: false }, 2)
+  } finally {
+    store.db.close()
+  }
+  const state = rerun(await readSetupState(w.env), { wiredHosts: ['claude-code'] })
+  const answers = await runWizard(w.env, ask(w), state, flagsOf(), choice)
+  return { w, answers, plain: stripVTControlCharacters(term.output()) }
+}
+
+test('a saved Off agent switched on at the mode question is a new choice, and its observer is checked', async () => {
+  // Agents; the mode question starts on Off, so up twice to Default; then keep the current row and Enter through the rest.
+  const { w, answers, plain } = await savedOffRun([ENTER, UP, UP, ENTER, ...Array(6).fill(ENTER)], NO_CHOICE)
+  expect(plain).toContain('claude-cli/haiku  saved')
+  expect(answers.observers[0]).toMatchObject({ input: { ...CLAUDE_ROW, schedule: 'default' }, origin: 'flag', check: 'ok' })
+  expect(w.checks.map((settings) => `${settings.provider}/${settings.model}`)).toEqual(['claude-cli/haiku'])
+})
+
+test('--observer-mode default on a saved Off agent in the wizard is a new choice, and its observer is checked', async () => {
+  const { w, answers } = await savedOffRun(Array(8).fill(ENTER), { ...NO_CHOICE, modes: [{ host: 'claude-code', mode: 'default' }] })
+  expect(answers.observers[0]).toMatchObject({ input: { ...CLAUDE_ROW, schedule: 'default' }, origin: 'flag', check: 'ok' })
+  expect(w.checks.map((settings) => `${settings.provider}/${settings.model}`)).toEqual(['claude-cli/haiku'])
+})
+
+const OFF_ROW = 'off (capture only, no summaries)'
 
 // ---- the observer question follows what is installed -------------------------
 
@@ -661,7 +726,7 @@ const versionProbes = (w: FakeWorld, binary: string): number => w.commands.filte
 
 test('the observer question offers a CLI provider only when its CLI is on this machine', async () => {
   // Stops at the observer question: the keys run out there.
-  const { w, term } = setup([ENTER, ENTER], { claudeVersion: '2.0.0', opencodeVersion: '2.1.0' })
+  const { w, term } = setup([ENTER, ENTER, ENTER], { claudeVersion: '2.0.0', opencodeVersion: '2.1.0' })
   const state = await readSetupState(w.env)
   await expect(runWizard(w.env, ask(w), state, flagsOf({ noEncrypt: true }), NO_CHOICE)).rejects.toBeInstanceOf(PromptCancelled)
   expect(observerRows(term.output()).slice(0, 5)).toEqual([
@@ -677,7 +742,7 @@ test('the observer question offers a CLI provider only when its CLI is on this m
 
 test('a disabled observer row is skipped by the arrows, and another agent\'s installed CLI can be picked', async () => {
   // claude-code's observer: down, down lands on openrouter; down again skips codex-cli to opencode-cli.
-  const keys = [ENTER, DOWN, DOWN, DOWN, ENTER, 'some/model\r', ENTER, ENTER, ENTER, ENTER, ENTER]
+  const keys = [ENTER, ENTER, DOWN, DOWN, DOWN, ENTER, 'some/model\r', ENTER, ENTER, ENTER, ENTER, ENTER]
   const { w } = setup(keys, { claudeVersion: '2.0.0', opencodeVersion: '2.1.0' })
   const state = await readSetupState(w.env)
   const answers = await runWizard(w.env, ask(w), state, flagsOf({ hosts: ['claude-code'], noEncrypt: true }), NO_CHOICE)
@@ -686,7 +751,7 @@ test('a disabled observer row is skipped by the arrows, and another agent\'s ins
 
 test('a first row that names a missing CLI says so, and the cursor starts on the first row that can be picked', async () => {
   // Claude Code is found by its folder alone: no claude on PATH for the built-in default to run.
-  const { w, term } = setup([ENTER, ENTER, ENTER, 'some/model\r', ENTER, ENTER, ENTER, ENTER], { keychainRefs: ['openrouter'] })
+  const { w, term } = setup([ENTER, ENTER, ENTER, ENTER, 'some/model\r', ENTER, ENTER, ENTER, ENTER], { keychainRefs: ['openrouter'] })
   mkdirSync(installPaths(w.env).claudeDir, { recursive: true })
   const state = await readSetupState(w.env)
   const answers = await runWizard(w.env, ask(w), state, flagsOf({ noEncrypt: true }), { ...NO_CHOICE, skipCheck: true })
@@ -699,7 +764,7 @@ test('a first row that names a missing CLI says so, and the cursor starts on the
 })
 
 test('an agent left out by --hosts still lends its CLI, looked for once and only when a question is asked', async () => {
-  const { w, term } = setup([ENTER], { claudeVersion: '2.0.0', codexVersion: '0.9.0' })
+  const { w, term } = setup([ENTER, ENTER], { claudeVersion: '2.0.0', codexVersion: '0.9.0' })
   const state = await readSetupState(w.env)
   await expect(runWizard(w.env, ask(w), state, flagsOf({ hosts: ['claude-code'], noEncrypt: true }), NO_CHOICE)).rejects.toBeInstanceOf(PromptCancelled)
   expect(observerRows(term.output()).slice(0, 5)).toEqual(['> claude-cli/haiku  built-in default', 'claude-cli', 'openrouter', 'codex-cli', 'opencode-cli (opencode not installed)'])
@@ -720,34 +785,34 @@ test('--yes and --observer ask nothing, so they look for no CLI beyond the agent
 })
 
 test('--plain on a terminal gets the same rules as plain lines', async () => {
-  const { w } = setup([], { terminal: null, claudeVersion: '2.0.0', answers: ['codex-cli:gpt-x', ''] })
+  const { w } = setup([], { terminal: null, claudeVersion: '2.0.0', answers: ['', 'codex-cli:gpt-x', ''] })
   const asked: string[] = []
   const plainAsk = w.env.io.ask
   w.env.io.ask = async (question) => (asked.push(question), plainAsk(question))
   const state = await readSetupState(w.env)
   const answers = await runWizard(w.env, null, state, flagsOf({ hosts: ['claude-code'], noEncrypt: true }), { ...NO_CHOICE, skipCheck: true })
-  expect(asked[0]).toContain('codex-cli (codex not installed), opencode-cli (opencode not installed), goose-cli (goose not installed),')
+  expect(asked[1]).toContain('codex-cli (codex not installed), opencode-cli (opencode not installed), goose-cli (goose not installed),')
   expect(w.out).toContain('codex-cli cannot be picked: codex not installed')
   expect(answers.observers[0]?.origin).toBe('default')
 })
 
 test('a saved choice whose CLI is gone stays on its row with the warning, and can still be kept', async () => {
   // Wired and saved while claude was installed; now only the folder is left. Up from openrouter skips the disabled claude-cli row to the saved one.
-  const { w, term } = setup([ENTER, '\u001b[A', ENTER, ENTER, ENTER, ENTER, ENTER, ENTER], { codexVersion: '1.0.0' })
+  const { w, term } = setup([ENTER, ENTER, '\u001b[A', ENTER, ENTER, ENTER, ENTER, ENTER, ENTER], { codexVersion: '1.0.0' })
   await installedWithTwoHosts(w)
   const state = rerun(await readSetupState(w.env), { wiredHosts: ['claude-code'] })
   const answers = await runWizard(w.env, ask(w), state, flagsOf(), NO_CHOICE)
   const plain = term.output().replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '')
   expect(plain).toContain('claude-cli/haiku  saved · claude not installed; pick another')
   expect(plain).toContain('> openrouter')
-  expect(answers.observers[0]).toMatchObject({ input: CLAUDE_ROW, origin: 'saved', check: 'unchanged' })
+  expect(answers.observers[0]).toMatchObject({ input: { ...CLAUDE_ROW, schedule: 'default' }, origin: 'saved', check: 'unchanged' })
 })
 
 // ---- the impact test ----------------------------------------------------------
 
 const IMPACT_QUESTION = 'Run the impact test?'
 
-/** A re-run with only the named hosts picked, so the keys reach the impact question quickly: observer, port, updates, then it. */
+/** A re-run with only the named hosts picked, so the keys reach the impact question quickly: summaries, observer, port, updates, then it. */
 async function impactRun(keys: readonly string[], hosts: SetupFlags['hosts'], over: Partial<SetupFlags> = {}, prepare?: (w: FakeWorld) => void): Promise<{ answers: Awaited<ReturnType<typeof runWizard>>; output: string }> {
   const { w, term } = setup(keys, { claudeVersion: '2.0.0', codexVersion: '1.0.0', keychainRefs: ['openrouter'] })
   mkdirSync(w.dataDir, { recursive: true })
@@ -758,8 +823,8 @@ async function impactRun(keys: readonly string[], hosts: SetupFlags['hosts'], ov
 }
 
 test('the impact test is asked after Updates when Claude Code is picked, and defaults to no', async () => {
-  // observer, port, updates, impact test, summary
-  const { answers, output } = await impactRun(Array(5).fill(ENTER), ['claude-code'])
+  // summaries, observer, port, updates, impact test, summary
+  const { answers, output } = await impactRun(Array(6).fill(ENTER), ['claude-code'])
   expect(answers.holdout).toBe(false)
   expect(output).toContain('Run the impact test? Kinfold skips memory on about 1 in 10 Claude Code prompts and compares token use, to measure what memory saves.')
   expect(output.indexOf(IMPACT_QUESTION)).toBeGreaterThan(output.indexOf('Updates:'))
@@ -768,27 +833,27 @@ test('the impact test is asked after Updates when Claude Code is picked, and def
 })
 
 test('answering yes turns the impact test on, and the summary says so', async () => {
-  const { answers, output } = await impactRun([ENTER, ENTER, ENTER, 'y', ENTER], ['claude-code'])
+  const { answers, output } = await impactRun([ENTER, ENTER, ENTER, ENTER, 'y', ENTER], ['claude-code'])
   expect(answers.holdout).toBe(true)
   expect(output).toContain('Impact test     on for Claude Code')
 })
 
 test('the impact test is not asked when Claude Code is not among the picked agents', async () => {
-  // observer, port, updates, summary
-  const { answers, output } = await impactRun(Array(4).fill(ENTER), ['codex'])
+  // summaries, observer, port, updates, summary
+  const { answers, output } = await impactRun(Array(5).fill(ENTER), ['codex'])
   expect(answers.holdout).toBeUndefined()
   expect(output).not.toContain(IMPACT_QUESTION)
   expect(output).not.toContain('Impact test')
 })
 
 test('a saved impact test choice is the default on a later install', async () => {
-  const { answers } = await impactRun(Array(5).fill(ENTER), ['claude-code'], {}, (w) => writeFileSync(join(w.dataDir, 'display.json'), JSON.stringify({ showRecall: true, holdout: true })))
+  const { answers } = await impactRun(Array(6).fill(ENTER), ['claude-code'], {}, (w) => writeFileSync(join(w.dataDir, 'display.json'), JSON.stringify({ showRecall: true, holdout: true })))
   expect(answers.holdout).toBe(true)
 })
 
 test('--holdout and --no-holdout answer the impact question, so it is not asked', async () => {
   for (const holdout of [true, false]) {
-    const { answers, output } = await impactRun(Array(4).fill(ENTER), ['claude-code'], { holdout })
+    const { answers, output } = await impactRun(Array(5).fill(ENTER), ['claude-code'], { holdout })
     expect(answers.holdout).toBeUndefined()
     expect(output).not.toContain(IMPACT_QUESTION)
     await world?.cleanup()
@@ -808,7 +873,7 @@ test('--yes and a run with no terminal keep the saved impact test choice by aski
 // ---- API providers, endpoints, goose and auggie -------------------------------
 
 test('the observer question lists the API providers with what each needs, and auggie-cli as not pickable', async () => {
-  const { w, term } = setup([ENTER, ENTER], { claudeVersion: '2.0.0', opencodeVersion: '2.1.0' })
+  const { w, term } = setup([ENTER, ENTER, ENTER], { claudeVersion: '2.0.0', opencodeVersion: '2.1.0' })
   const state = await readSetupState(w.env)
   await expect(runWizard(w.env, ask(w), state, flagsOf({ noEncrypt: true }), NO_CHOICE)).rejects.toBeInstanceOf(PromptCancelled)
   const rows = observerRows(term.output())
@@ -825,24 +890,24 @@ test('the observer question lists the API providers with what each needs, and au
 
 test('picking an API provider offers its cheap default model and saves its key ref', async () => {
   // claude installed only: pickable rows are current, claude-cli, openrouter, then the API providers.
-  const keys = [ENTER, ...Array(3).fill(DOWN), ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, ENTER]
+  const keys = [ENTER, ENTER, ...Array(3).fill(DOWN), ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, ENTER]
   const { w } = setup(keys, { claudeVersion: '2.0.0', keychainRefs: ['anthropic'] })
   const state = await readSetupState(w.env)
   const answers = await runWizard(w.env, ask(w), state, flagsOf({ hosts: ['claude-code'], noEncrypt: true }), { ...NO_CHOICE, skipCheck: true })
-  expect(answers.observers[0]?.input).toEqual({ host: 'claude-code', provider: 'anthropic-api', model: 'claude-haiku-5-5', credentialRef: 'anthropic', enabled: true })
+  expect(answers.observers[0]?.input).toEqual({ host: 'claude-code', provider: 'anthropic-api', model: 'claude-haiku-5-5', credentialRef: 'anthropic', enabled: true, schedule: 'default' })
 })
 
 test('picking the OpenAI-compatible provider asks for the model, then the address, and a local one needs no key', async () => {
-  const keys = [ENTER, ...Array(7).fill(DOWN), ENTER, 'llama3.2\r', ENTER, ENTER, ENTER, ENTER, ENTER, ENTER]
+  const keys = [ENTER, ENTER, ...Array(7).fill(DOWN), ENTER, 'llama3.2\r', ENTER, ENTER, ENTER, ENTER, ENTER, ENTER]
   const { w, term } = setup(keys, { claudeVersion: '2.0.0' })
   const state = await readSetupState(w.env)
   const answers = await runWizard(w.env, ask(w), state, flagsOf({ hosts: ['claude-code'], noEncrypt: true }), { ...NO_CHOICE, skipCheck: true })
-  expect(answers.observers[0]?.input).toEqual({ host: 'claude-code', provider: 'openai-compatible', model: 'llama3.2', credentialRef: null, enabled: true, endpoint: 'http://127.0.0.1:11434/v1' })
+  expect(answers.observers[0]?.input).toEqual({ host: 'claude-code', provider: 'openai-compatible', model: 'llama3.2', credentialRef: null, enabled: true, schedule: 'default', endpoint: 'http://127.0.0.1:11434/v1' })
   expect(term.output()).toContain('Endpoint for openai-compatible on claude-code (https, or http on this machine; Enter for http://127.0.0.1:11434/v1)')
 })
 
 test('an agent whose own CLI cannot observe is told why at its observer question', async () => {
-  const { w, term } = setup([ENTER], { claudeVersion: '2.0.0' })
+  const { w, term } = setup([ENTER, ENTER], { claudeVersion: '2.0.0' })
   const state = await readSetupState(w.env)
   await expect(runWizard(w.env, ask(w), state, flagsOf({ hosts: ['gemini-cli'], noEncrypt: true }), NO_CHOICE)).rejects.toBeInstanceOf(PromptCancelled)
   expect(term.output().replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '')).toContain('Gemini CLI cannot summarise through its own CLI')
@@ -851,8 +916,8 @@ test('an agent whose own CLI cannot observe is told why at its observer question
 const EMBEDDINGS_QUESTION = 'Embeddings for semantic search:'
 
 test('the embedding question comes after Updates, starts on the local model, and Enter changes nothing', async () => {
-  // observer, port, updates, embeddings, summary
-  const { answers, output } = await impactRun(Array(5).fill(ENTER), ['codex'], { embeddings: undefined })
+  // summaries, observer, port, updates, embeddings, summary
+  const { answers, output } = await impactRun(Array(6).fill(ENTER), ['codex'], { embeddings: undefined })
   expect(output.indexOf(EMBEDDINGS_QUESTION)).toBeGreaterThan(output.indexOf('Updates:'))
   expect(output).toContain('runs on this machine, free, nothing leaves it')
   expect(output).toContain('Embeddings      local model (on this machine)')
@@ -860,13 +925,13 @@ test('the embedding question comes after Updates, starts on the local model, and
 })
 
 test('picking OpenRouter is sent', async () => {
-  const { answers, output } = await impactRun([ENTER, ENTER, ENTER, DOWN, ENTER, ENTER], ['codex'], { embeddings: undefined })
+  const { answers, output } = await impactRun([ENTER, ENTER, ENTER, ENTER, DOWN, ENTER, ENTER], ['codex'], { embeddings: undefined })
   expect(answers.embeddings).toEqual({ provider: 'openrouter', llmUrl: null, llmModel: null, llmDims: null })
   expect(output).toContain('Embeddings      OpenRouter')
 })
 
 test('a local LLM asks for its address and model, with Ollama defaults', async () => {
-  const { answers, output } = await impactRun([ENTER, ENTER, ENTER, DOWN, DOWN, ENTER, ENTER, ENTER, ENTER], ['codex'], { embeddings: undefined })
+  const { answers, output } = await impactRun([ENTER, ENTER, ENTER, ENTER, DOWN, DOWN, ENTER, ENTER, ENTER, ENTER], ['codex'], { embeddings: undefined })
   expect(answers.embeddings).toEqual({ provider: 'local-llm', llmUrl: 'http://127.0.0.1:11434/v1', llmModel: 'nomic-embed-text', llmDims: null })
   expect(output).toContain('Local LLM address:')
   expect(output).toContain('Embeddings      local LLM nomic-embed-text at http://127.0.0.1:11434/v1')
@@ -874,7 +939,7 @@ test('a local LLM asks for its address and model, with Ollama defaults', async (
 
 test('--embeddings answers the question, so it is not asked, and is sent', async () => {
   const flag = { provider: 'openrouter' as const, llmUrl: null, llmModel: null, llmDims: null }
-  const { answers, output } = await impactRun(Array(4).fill(ENTER), ['codex'], { embeddings: flag })
+  const { answers, output } = await impactRun(Array(5).fill(ENTER), ['codex'], { embeddings: flag })
   expect(output).not.toContain(EMBEDDINGS_QUESTION)
   expect(answers.embeddings).toEqual(flag)
 })

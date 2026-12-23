@@ -11,10 +11,11 @@ import { builtProfiles } from '../../plugins/agents/install-profiles'
 import { INSTALL_HOSTS, type InstallHost } from './detect'
 import type { DisplayChange } from '../../resources/store/display-settings'
 import { type EmbeddingSettings, parseEmbeddingSettings } from '../../resources/vectors/embedding-settings'
-import { type ObserverFlag, defaultInput, parseProviderModel, withObserverEndpoint } from './observer-choice'
+import { type ObserverFlag, type ObserverModeFlag, defaultInput, parseProviderModel, withObserverEndpoint } from './observer-choice'
 import { type UpdateLevel, isUpdateLevel } from '../../resources/install-plan/setup/record'
 import { parseVersion } from '../update/version-order'
 import { MAX_PORT } from '../daemon/port'
+import { type ObserverMode, OBSERVER_SCHEDULES } from '../../resources/observer/types'
 
 export const COMMANDS = ['install', 'uninstall', 'status', 'update'] as const
 export type Command = (typeof COMMANDS)[number]
@@ -32,6 +33,8 @@ export interface CliArgs {
   removeHmacKeys: boolean
   hosts: InstallHost[] | null
   observers: ObserverFlag[]
+  /** --observer-mode: when each named agent's summaries run, or off. */
+  observerModes: ObserverModeFlag[]
   /** --observer-endpoint as typed; parseArgs puts it on the --observer flags it applies to. */
   observerEndpoint: string | null
   noEncrypt: boolean
@@ -108,6 +111,8 @@ const BOOLEAN_FLAGS: Readonly<Record<string, { key: BooleanFlag; commands: reado
 export const USAGE = [
   'usage: kinfold <install|uninstall|status|update|size|retention|scan|findings|purge|dashboard|watch|backup|restore|encrypt|decrypt|rekey|key|central|hook|mcp|daemon|observe> [--data-dir <path>] [--version] [flags]',
   '  install    [--dry-run] [--yes] [--hosts claude-code,opencode,codex,cursor] [--observer <host>=<provider>:<model>|off]...',
+  '             [--observer-mode <host>=default|save|off]... (default: memories after every turn; save: one summary when the session ends;',
+  '             off: capture only, no summaries)',
   '             [--observer-endpoint <url>] (the address for qwen-api or openai-compatible: https, or http on this machine)',
   '             [--skip-check] [--replace-credential] [--credential-stdin] [--takeover]',
   '             [--observer-token-stdin] (a long-lived token from `claude setup-token` for the claude-cli observer, kept in the key store)',
@@ -424,8 +429,21 @@ export function parseObserverFlag(value: string): Parsed<ObserverFlag> {
   return { ok: true, value: { host: host as InstallHost, ...parsed } }
 }
 
+const OBSERVER_MODES: readonly ObserverMode[] = [...OBSERVER_SCHEDULES, 'off']
+
+export function parseObserverModeFlag(value: string): Parsed<ObserverModeFlag> {
+  const at = value.indexOf('=')
+  const host = value.slice(0, at)
+  const mode = value.slice(at + 1).trim().toLowerCase()
+  const problem = at <= 0 ? '' : hostProblem(host)
+  const usage = '--observer-mode takes <host>=default, save or off'
+  if (problem !== null) return { ok: false, error: withReasons(`${usage}, host one of ${supportedList()}`, [problem]) }
+  if (!OBSERVER_MODES.includes(mode as ObserverMode)) return { ok: false, error: usage }
+  return { ok: true, value: { host: host as InstallHost, mode: mode as ObserverMode } }
+}
+
 function initial(command: Command): CliArgs {
-  return { command, dryRun: false, yes: false, skipCheck: false, replaceCredential: false, credentialStdin: false, observerTokenStdin: false, takeover: false, removeCredentials: false, removeHmacKeys: false, hosts: null, observers: [], observerEndpoint: null, noEncrypt: false, noUpdateCheck: false, noAutoUpdate: false, autoUpdate: false, auto: false, updates: null, beta: false, noBeta: false, staged: null, port: null, path: null, addPath: false, noPath: false, verbose: false, showRecall: false, noShowRecall: false, holdout: false, noHoldout: false, embeddings: null, central: null, centralCode: null }
+  return { command, dryRun: false, yes: false, skipCheck: false, replaceCredential: false, credentialStdin: false, observerTokenStdin: false, takeover: false, removeCredentials: false, removeHmacKeys: false, hosts: null, observers: [], observerModes: [], observerEndpoint: null, noEncrypt: false, noUpdateCheck: false, noAutoUpdate: false, autoUpdate: false, auto: false, updates: null, beta: false, noBeta: false, staged: null, port: null, path: null, addPath: false, noPath: false, verbose: false, showRecall: false, noShowRecall: false, holdout: false, noHoldout: false, embeddings: null, central: null, centralCode: null }
 }
 
 /** `--flag value` or `--flag=value`; returns the value and how many argv slots it used. */
@@ -485,6 +503,12 @@ function applyValueFlag(args: CliArgs, name: string, value: string): Parsed<CliA
     if (args.observerEndpoint !== null) return { ok: false, error: '--observer-endpoint given twice' }
     return { ok: true, value: { ...args, observerEndpoint: value } }
   }
+  if (name === '--observer-mode') {
+    const mode = parseObserverModeFlag(value)
+    if (!mode.ok) return mode
+    if (args.observerModes.some((entry) => entry.host === mode.value.host)) return { ok: false, error: `--observer-mode given twice for ${mode.value.host}` }
+    return { ok: true, value: { ...args, observerModes: [...args.observerModes, mode.value] } }
+  }
   const flag = parseObserverFlag(value)
   if (!flag.ok) return flag
   if (args.observers.some((entry) => entry.host === flag.value.host)) return { ok: false, error: `--observer given twice for ${flag.value.host}` }
@@ -504,7 +528,7 @@ export function parseArgs(argv: readonly string[]): Parsed<CliArgs> {
       index += 1
       continue
     }
-    const name = ['--hosts', '--observer-endpoint', '--observer', '--port', '--embeddings', '--updates', '--staged', '--central-code', '--central'].find((flag) => arg === flag || arg.startsWith(`${flag}=`))
+    const name = ['--hosts', '--observer-endpoint', '--observer-mode', '--observer', '--port', '--embeddings', '--updates', '--staged', '--central-code', '--central'].find((flag) => arg === flag || arg.startsWith(`${flag}=`))
     if (name === undefined) return { ok: false, error: `unknown argument ${JSON.stringify(arg)}\n${USAGE}` }
     if (args.command !== (name === '--staged' ? 'update' : 'install')) return { ok: false, error: `${name} does not apply to ${args.command}` }
     const found = valueOf(argv, index, name)
@@ -521,6 +545,8 @@ export function parseArgs(argv: readonly string[]): Parsed<CliArgs> {
   if (args.showRecall && args.noShowRecall) return { ok: false, error: '--show-recall and --no-show-recall cannot be given together' }
   if (args.holdout && args.noHoldout) return { ok: false, error: '--holdout and --no-holdout cannot be given together' }
   if (args.centralCode !== null && args.central === null) return { ok: false, error: '--central-code needs --central <hub>' }
+  const clash = args.observerModes.find((entry) => entry.mode !== 'off' && args.observers.some((flag) => flag.host === entry.host && flag.off === true))
+  if (clash !== undefined) return { ok: false, error: `--observer ${clash.host}=off and --observer-mode ${clash.host}=${clash.mode} disagree` }
   const observers = withObserverEndpoint(args.observers, args.observerEndpoint)
   if (!observers.ok) return observers
   return { ok: true, value: { ...args, observers: observers.value, path: args.addPath ? 'path' : args.noPath ? 'no-path' : null } }

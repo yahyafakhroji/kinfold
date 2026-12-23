@@ -54,7 +54,7 @@ import { type HmacKeyState, ROTATION_TICK_MS, createHmacKeys } from './hmac-rota
 import { createSpoolCursor } from '../../resources/spool/spool'
 import { type DrainOptions, type DrainResult, drainBatch } from './ingest'
 import { logLine } from './log-line'
-import { DEFAULT_OBSERVER_TICK_MS, type ObserverScheduleConfig, type ObserverScheduler, createObserverScheduler } from './observer-scheduler'
+import { DEFAULT_OBSERVER_TICK_MS, type ObserverScheduleConfig, type ObserverScheduler, createObserverScheduler, scheduleForHost } from './observer-scheduler'
 import { type DrainScheduler, createDrainScheduler } from './scheduler'
 import { createDashboardAuth, fileSessionStore } from '../dashboard/auth'
 import { createDashboardEvents } from '../dashboard/events'
@@ -474,6 +474,7 @@ function startObserver(db: Database, options: DaemonObserverOptions, keys: HmacK
       return outcome
     },
     ...(options.schedule !== undefined ? { config: options.schedule } : {}),
+    scheduleFor: (host) => scheduleForHost(db, host),
     log,
   })
   const resetMemo = createResetMemo()

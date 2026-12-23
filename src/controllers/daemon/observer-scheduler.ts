@@ -10,9 +10,14 @@
 // boundaries, so a long turn costs a bounded number of extra observer runs.
 // An ended session that gets new events is live again: the old rule made each
 // of those events its own run (replay: 257 of 511 runs).
+// A host in Save mode is due only once its session has ended (or, if resumed after
+// its end, gone idle again), and again after each success until nothing is
+// pending; no mid-session reason applies to it.
 
 import { envName } from '../../system/env-names'
 import type { BatchOutcome } from '../../resources/observer/process'
+import { resolveObserverSettings } from '../../resources/observer/settings'
+import type { ObserverSchedule } from '../../resources/observer/types'
 import type { Database } from '../../resources/sqlite/types'
 import { type QueueStats, endIdleSessions, queueStats } from '../../resources/store/observer-store'
 import { oldestPendingIngest } from '../../resources/store/schedule-reads'
@@ -76,6 +81,8 @@ export interface ObserverSchedulerOptions {
   log?: (line: string) => void
   /** Called before each start with its trigger; the replay uses it to attribute runs. */
   onStart?: (sessionId: number, reason: DueReason) => void
+  /** The schedule of a host's agent, asked once per host per tick. Absent: every host is Default. */
+  scheduleFor?: (host: string) => ObserverSchedule
 }
 
 export interface ObserverScheduler {
@@ -89,7 +96,18 @@ export interface ObserverScheduler {
 }
 
 /** `earlyRuns` is how many 'waited' starts the session had since its last turn-closing start. */
-export function dueReason(stats: ScheduleStats, now: number, config: ObserverScheduleConfig, earlyRuns: number = 0): DueReason | null {
+export function dueReason(
+  stats: ScheduleStats,
+  now: number,
+  config: ObserverScheduleConfig,
+  earlyRuns: number = 0,
+  schedule: ObserverSchedule = 'default',
+): DueReason | null {
+  if (schedule === 'save') {
+    // A resumed session keeps its old ended_at (only a session_end moves it, and OpenCode sends none), so going idle again is how it ends again.
+    const ended = stats.endedAt !== null && stats.lastEventAt <= stats.endedAt
+    return ended || now - stats.lastEventAt >= config.sessionIdleMs ? 'ended' : null
+  }
   if (stats.hasBoundary) return 'boundary'
   // A session that got events after its end (resumed, or ended by the idle
   // rule) is live again; treating it as ended made every new event its own run.
@@ -99,6 +117,16 @@ export function dueReason(stats: ScheduleStats, now: number, config: ObserverSch
   const oldest = stats.oldestPendingAt ?? null
   if (oldest !== null && now - oldest >= config.maxWaitMs && earlyRuns < config.maxEarlyRunsPerTurn) return 'waited'
   return null
+}
+
+/** The agent's schedule; Default when its observer is off or its settings do not resolve, as the batch reports those itself. */
+export function scheduleForHost(db: Database, host: string): ObserverSchedule {
+  try {
+    const settings = resolveObserverSettings(db, host)
+    return settings.enabled ? (settings.schedule ?? 'default') : 'default'
+  } catch {
+    return 'default'
+  }
 }
 
 export function shouldObserve(stats: ScheduleStats, now: number, config: ObserverScheduleConfig): boolean {
@@ -201,10 +229,18 @@ export function createObserverScheduler(options: ObserverSchedulerOptions): Obse
     const ended = endIdleSessions(options.db, at - config.sessionIdleMs)
     if (ended.length > 0) log(`observer ended idle sessions=${ended.join(',')}`)
     const oldest = oldestPendingIngest(options.db)
+    const schedules = new Map<string, ObserverSchedule>()
+    const scheduleOf = (host: string): ObserverSchedule => {
+      const known = schedules.get(host)
+      if (known !== undefined) return known
+      const resolved = options.scheduleFor?.(host) ?? 'default'
+      schedules.set(host, resolved)
+      return resolved
+    }
     for (const stats of queueStats(options.db, at)) {
       if (running.size >= config.maxGlobal) break
       if (running.has(stats.sessionId) || isParked(stats.sessionId, at)) continue
-      const reason = dueReason({ ...stats, oldestPendingAt: oldest.get(stats.sessionId) ?? null }, at, config, earlyRuns.get(stats.sessionId) ?? 0)
+      const reason = dueReason({ ...stats, oldestPendingAt: oldest.get(stats.sessionId) ?? null }, at, config, earlyRuns.get(stats.sessionId) ?? 0, scheduleOf(stats.host))
       if (reason !== null) start(stats.sessionId, reason)
     }
   }

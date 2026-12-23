@@ -28,6 +28,8 @@ afterEach(async () => {
 })
 
 const HAIKU: ObserverSettingsInput = { host: 'opencode', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true }
+/** HAIKU as read back: a saved row always has a schedule, and one saved without one is Default. */
+const HAIKU_READ: ObserverSettingsInput = { ...HAIKU, schedule: 'default' }
 const RECORD = { channel: 'curl', updateCheck: false, autoUpdate: true, autoUpdateIntro: false, agentHomes: {}, firstInstalledAt: 1_700_000_000_000 } as const
 const holding = (key: string): DbKeyStore => ({ name: 'test', read: () => key, exists: () => true })
 
@@ -91,12 +93,20 @@ test('observers come from the daemon when it is up', async () => {
   try {
     await putObserverSettings(w.env, HAIKU)
     const state = await readSetupState(w.env)
-    expect(state.observers.get('opencode')).toEqual(HAIKU)
+    expect(state.observers.get('opencode')).toEqual(HAIKU_READ)
     expect(state.observersError).toBeNull()
     expect(w.fetches).toContain('GET /observer/settings')
   } finally {
     await daemon.stop()
   }
+})
+
+test('a saved row keeps its schedule in the prefilled choice', async () => {
+  const w = make()
+  await markInstalled(w)
+  seedPlainStore(w, { ...HAIKU, schedule: 'save' })
+  const state = await readSetupState(w.env)
+  expect(state.observers.get('opencode')).toEqual({ ...HAIKU, schedule: 'save' })
 })
 
 test('observers come from the store when the daemon is down', async () => {
@@ -105,7 +115,7 @@ test('observers come from the store when the daemon is down', async () => {
   seedPlainStore(w, HAIKU)
   expect(besideStore(w)).toEqual([DB_FILE])
   const state = await readSetupState(w.env)
-  expect(state.observers.get('opencode')).toEqual(HAIKU)
+  expect(state.observers.get('opencode')).toEqual(HAIKU_READ)
   expect(state.encryption).toBe('off')
   // The read writes nothing beside the store: no -wal or -shm appears.
   expect(besideStore(w)).toEqual([DB_FILE])
@@ -118,7 +128,7 @@ test('a store whose WAL side files are there is read through them and keeps them
   const open = openStore(w.dataDir, { keys: NO_DB_KEYS })
   try {
     expect(besideStore(w)).toEqual([DB_FILE, `${DB_FILE}-shm`, `${DB_FILE}-wal`])
-    expect((await readSetupState(w.env)).observers.get('opencode')).toEqual(HAIKU)
+    expect((await readSetupState(w.env)).observers.get('opencode')).toEqual(HAIKU_READ)
     expect(besideStore(w)).toEqual([DB_FILE, `${DB_FILE}-shm`, `${DB_FILE}-wal`])
   } finally {
     open.db.close()
@@ -131,9 +141,9 @@ test('saved rows with no install.json and no plist still reach --yes', async () 
   const env: InstallEnv = { ...w.env, service: null }
   const state = await readSetupState(env)
   expect(state.installed).toBe(false)
-  expect(state.observers.get('opencode')).toEqual(HAIKU)
+  expect(state.observers.get('opencode')).toEqual(HAIKU_READ)
   const [choice] = await chooseObservers(env, ['opencode'], { ...YES, saved: savedObserversForYes(state, ['opencode'], []) })
-  expect(choice?.input).toEqual(HAIKU)
+  expect(choice?.input).toEqual(HAIKU_READ)
   expect(choice?.origin).toBe('saved')
 })
 
@@ -150,7 +160,7 @@ test('an encrypted store is read through the Keychain key when the daemon is dow
   const state = await readSetupState(w.env)
   expect(besideStore(w)).toEqual([DB_FILE])
   expect(state.encryption).toBe('on')
-  expect(state.observers.get('opencode')).toEqual(HAIKU)
+  expect(state.observers.get('opencode')).toEqual(HAIKU_READ)
   expect(readFileSync(join(w.dataDir, DB_FILE)).equals(before)).toBe(true)
   expect(w.out.join('\n')).not.toContain(key)
   expect(w.securityCalls.every((call) => !call.args.includes('add-generic-password'))).toBe(true)
@@ -163,7 +173,7 @@ test('--yes on a re-run keeps the saved observer', async () => {
   const state = await readSetupState(w.env)
   const saved = savedObserversForYes(state, ['opencode'], [])
   const [choice] = await chooseObservers(w.env, ['opencode'], { ...YES, saved })
-  expect(choice?.input).toEqual(HAIKU)
+  expect(choice?.input).toEqual(HAIKU_READ)
   expect(choice?.check).toBe('unchanged')
   expect(choice?.origin).toBe('saved')
   expect(w.checks).toEqual([])
@@ -287,7 +297,7 @@ test('an empty lone -wal is read with immutable, as nothing in it can be missed'
   writeFileSync(join(w.dataDir, `${DB_FILE}-wal`), '')
   const state = await readSetupState(w.env)
   expect(state.observersError).toBeNull()
-  expect(state.observers.get('opencode')).toEqual(HAIKU)
+  expect(state.observers.get('opencode')).toEqual(HAIKU_READ)
 })
 
 posixOnly('file modes')('with both side files there, a failed plain open refuses instead of falling back to immutable', async () => {
@@ -326,7 +336,7 @@ test('a saved endpoint comes back with its row, so a re-run keeps the address', 
   await markInstalled(w)
   const local: ObserverSettingsInput = { host: 'codex', provider: 'openai-compatible', model: 'llama3.2', credentialRef: null, enabled: true, endpoint: 'http://127.0.0.1:11434/v1' }
   seedPlainStore(w, local)
-  expect((await readSetupState(w.env)).observers.get('codex')).toEqual(local)
+  expect((await readSetupState(w.env)).observers.get('codex')).toEqual({ ...local, schedule: 'default' })
 })
 
 test('the install output says which keys of one repo will merge, before the daemon merges them', () => {
