@@ -66,8 +66,10 @@ export function describeAction(action: Action): string {
     case 'wait-takeover': return `wait up to ${TAKEOVER_WAIT_MS / 1000} s for the running daemon on port ${action.port} to stop (you stop it: ${stopCommand(action.pid, action.port)})`
     case 'wait-health': return `wait up to ${START_WAIT_MS / 1000} s for GET /health (a large store takes a while to open)`
     case 'settings-put': {
-      const { host, provider, model, credentialRef } = action.input
-      return `PUT /observer/settings host=${host} provider=${provider} model=${model} credentialRef=${credentialRef ?? 'none'} mode=${observerMode(action.input)}`
+      const { host, provider, model, credentialRef, fallback } = action.input
+      // Absent leaves the stored fallback alone, so it is not called none.
+      const fallbackPart = fallback === undefined ? '' : ` fallback=${fallback === null ? 'none' : `${fallback.provider}:${fallback.model}`}`
+      return `PUT /observer/settings host=${host} provider=${provider} model=${model} credentialRef=${credentialRef ?? 'none'} mode=${observerMode(action.input)}${fallbackPart}`
     }
     case 'display-put': {
       const parts = [...(action.change.showRecall !== undefined ? [`showRecall=${action.change.showRecall}`] : []), ...(action.change.holdout !== undefined ? [`holdout=${action.change.holdout}`] : [])]

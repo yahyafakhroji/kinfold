@@ -883,7 +883,7 @@ export function startDaemon(options: DaemonOptions): RunningDaemon {
       listSessions: (projectKey) => listRecentSessions(store.db, projectKey),
       context: relay === null ? context : deviceContext(relay),
       retryFailed: (target) => retryFailed(store.db, target, observer, log),
-      observerSettings: settingsHandlers(store.db, Date.now, log, () => observing?.safety?.probeFailures() ?? [],
+      observerSettings: settingsHandlers(store.db, Date.now, log, () => observing?.safety ?? null,
         keyStoreToken(keyStore())),
       data,
       exclusive,

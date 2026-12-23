@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { SAME_SERVICE_FALLBACK } from '../../../resources/observer/settings'
 import { USAGE, parseArgs, parseObserverFlag } from '../../install/args'
 
 const INSTALL = ['install', '--hosts', 'opencode', '--observer', 'opencode=claude-cli:haiku', '--no-encrypt', '--port', '40000', '--no-update-check', '--yes']
@@ -167,4 +168,42 @@ test('--observer errors name the local: and openrouter-free: forms, and an openr
   }
   const paid = parseObserverFlag('claude-code=openrouter-free:paid/x')
   expect(paid).toEqual({ ok: false, error: '--observer claude-code=openrouter-free:...: a free OpenRouter model id ends in :free' })
+})
+
+test('--observer-fallback takes each --observer form, or none', () => {
+  const fallbackOf = (value: string, ...rest: string[]): unknown => {
+    const parsed = parseArgs(['install', '--observer-fallback', `claude-code=${value}`, ...rest])
+    return parsed.ok ? parsed.value.observerFallbacks : parsed.error
+  }
+  expect(fallbackOf('none')).toEqual([{ host: 'claude-code', fallback: null }])
+  expect(fallbackOf('openrouter:x/y')).toEqual([{ host: 'claude-code', fallback: { provider: 'openrouter', model: 'x/y', credentialRef: 'openrouter' } }])
+  expect(fallbackOf('openrouter-free:x/y:free')).toEqual([{ host: 'claude-code', fallback: { provider: 'openrouter', model: 'x/y:free', credentialRef: 'openrouter' } }])
+  expect(fallbackOf('local:qwen2.5:3b')).toEqual([{ host: 'claude-code', fallback: { provider: 'openai-compatible', model: 'qwen2.5:3b', credentialRef: null, endpoint: 'http://127.0.0.1:11434/v1' } }])
+  expect(fallbackOf('openai-compatible:m', '--observer-fallback-endpoint', 'https://h.example.com/v1/')).toEqual([{ host: 'claude-code', fallback: { provider: 'openai-compatible', model: 'm', credentialRef: 'openai-compatible', endpoint: 'https://h.example.com/v1' } }])
+  expect(parseArgs(['install'])).toMatchObject({ ok: true, value: { observerFallbacks: [] } })
+  expect(USAGE).toContain('--observer-fallback <host>=<provider>:<model>|local:<model>|openrouter-free:<id>|none')
+  expect(USAGE).toContain('--observer-fallback-endpoint <url>')
+})
+
+test('--observer-fallback and its endpoint are refused where --observer and --observer-endpoint would be', () => {
+  const errorOf = (...argv: string[]): string | null => {
+    const parsed = parseArgs(['install', ...argv])
+    return parsed.ok ? null : parsed.error
+  }
+  expect(errorOf('--observer-fallback', 'claude-code=none', '--observer-fallback=claude-code=openrouter:x')).toBe('--observer-fallback given twice for claude-code')
+  expect(errorOf('--observer-fallback-endpoint', 'https://a.example.com', '--observer-fallback-endpoint', 'https://b.example.com')).toBe('--observer-fallback-endpoint given twice')
+  expect(errorOf('--observer-fallback', 'claude-code=openai-compatible:m')).toBe('--observer-fallback claude-code=openai-compatible:... needs --observer-fallback-endpoint <url>')
+  expect(errorOf('--observer-fallback', 'claude-code=openrouter:m', '--observer-fallback-endpoint', 'https://h.example.com/v1')).toBe('--observer-fallback-endpoint is only for an --observer-fallback naming qwen-api or openai-compatible')
+  expect(errorOf('--observer-fallback', 'claude-code=local:m', '--observer-fallback-endpoint', 'https://h.example.com/v1')).toBe('--observer-fallback-endpoint does not apply to local:<model>')
+  expect(errorOf('--observer-fallback', 'claude-code=openrouter-free:paid/x')).toBe('--observer-fallback claude-code=openrouter-free:...: a free OpenRouter model id ends in :free')
+  expect(errorOf('--observer-fallback', 'claude-code=off')).toBe('--observer-fallback claude-code=... needs <provider>:<model> with a known provider and a model, local:<model>, openrouter-free:<id> or none')
+  expect(errorOf('--observer-fallback', 'nope=none')).toContain('--observer-fallback takes <host>=<provider>:<model> or <host>=none, host one of ')
+  expect(parseArgs(['status', '--observer-fallback', 'claude-code=none'])).toEqual({ ok: false, error: '--observer-fallback does not apply to status' })
+})
+
+test('a fallback on the service --observer names for the same agent is refused', () => {
+  expect(parseArgs(['install', '--observer', 'claude-code=openrouter:x', '--observer-fallback', 'claude-code=openrouter-free:y:free'])).toEqual({ ok: false, error: SAME_SERVICE_FALLBACK })
+  expect(parseArgs(['install', '--observer', 'codex=openrouter:x', '--observer-fallback', 'claude-code=openrouter-free:y:free'])).toMatchObject({ ok: true })
+  // Off keeps the agent's saved model, which the flags do not name.
+  expect(parseArgs(['install', '--observer', 'codex=off', '--observer-fallback', 'codex=openrouter:y'])).toMatchObject({ ok: true })
 })

@@ -204,7 +204,8 @@ async function observerSettingsRoute(request: Request, handlers: ObserverSetting
   if (request.method !== 'PUT') return json(405, { error: 'method not allowed' })
   const body = await readJson(request)
   const parsed = body.ok ? parseSettingsPut(body.value) : body
-  return parsed.ok ? json(200, { saved: handlers.put(parsed.value) }) : json(400, { error: parsed.error })
+  const saved = parsed.ok ? handlers.put(parsed.value) : parsed
+  return saved.ok ? json(200, { saved: saved.value }) : json(400, { error: saved.error })
 }
 
 /** Status, hit count and timings in the log; the query never. */

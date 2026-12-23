@@ -148,7 +148,7 @@ test('the plain prompt takes "off": capture only, with no key asked and no model
   world = createWorld({ interactive: true, answers: ['', 'off'], cliRunner: () => cli({ calls }) })
   const asked = recordingAsk(world)
   const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, missingClis: async () => new Map() })
-  expect(choice?.input).toEqual({ host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: false })
+  expect(choice?.input).toEqual({ host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: false, fallback: null })
   expect(choice?.origin).toBe('prompt')
   expect(choice?.check).toBe('not run (observer off)')
   expect(choice?.credential).toBeNull()
@@ -166,7 +166,7 @@ test('--observer <host>=off turns that observer off and keeps the model it had',
   world = createWorld({})
   const saved = new Map([['codex', { host: 'codex', provider: 'codex-cli', model: 'gpt-x', credentialRef: null, enabled: true }]] as const)
   const [kept] = await chooseObservers(world.env, ['codex'], { ...options, yes: true, flags: [flag.value], saved })
-  expect(kept?.input).toEqual({ host: 'codex', provider: 'codex-cli', model: 'gpt-x', credentialRef: null, enabled: false })
+  expect(kept?.input).toEqual({ host: 'codex', provider: 'codex-cli', model: 'gpt-x', credentialRef: null, enabled: false, fallback: null })
   expect(kept?.check).toBe('not run (observer off)')
   const [fresh] = await chooseObservers(world.env, ['codex'], { ...options, yes: true, flags: [flag.value] })
   expect(fresh?.input).toMatchObject({ host: 'codex', provider: 'openrouter', model: 'openrouter/auto', enabled: false })
@@ -184,7 +184,7 @@ test('--yes with --observer-mode save keeps the saved provider and sets save', a
   world = createWorld({})
   const saved = new Map([['claude-code', HAIKU_ROW]] as const)
   const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, yes: true, saved, modes: [{ host: 'claude-code', mode: 'save' }] })
-  expect(choice?.input).toEqual({ ...HAIKU_ROW, schedule: 'save', enabled: true })
+  expect(choice?.input).toEqual({ ...HAIKU_ROW, schedule: 'save', enabled: true, fallback: null })
   expect(choice?.check).toBe('unchanged')
 })
 
@@ -192,7 +192,7 @@ test('--yes with --observer-mode switches a saved agent that is off back on, and
   world = createWorld({})
   const saved = new Map([['claude-code', { ...HAIKU_ROW, enabled: false }]] as const)
   const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, yes: true, skipCheck: true, saved, modes: [{ host: 'claude-code', mode: 'default' }] })
-  expect(choice?.input).toEqual({ ...HAIKU_ROW, schedule: 'default' })
+  expect(choice?.input).toEqual({ ...HAIKU_ROW, schedule: 'default', fallback: null })
   expect(choice).toMatchObject({ origin: 'flag', check: 'skipped' })
 })
 
@@ -207,7 +207,7 @@ test('--observer-mode off with no TTY and no --yes turns the agent off without a
   world = createWorld({ interactive: false })
   const saved = new Map([['claude-code', HAIKU_ROW]] as const)
   const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, saved, modes: [{ host: 'claude-code', mode: 'off' }] })
-  expect(choice?.input).toEqual({ ...HAIKU_ROW, enabled: false })
+  expect(choice?.input).toEqual({ ...HAIKU_ROW, enabled: false, fallback: null })
   expect(choice?.check).toBe('not run (observer off)')
 })
 
@@ -217,7 +217,7 @@ test('the plain prompt asks for the mode first, and off skips the provider quest
   const saved = new Map([['claude-code', { ...HAIKU_ROW, schedule: 'save' }]] as const)
   const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, saved, agentName, missingClis: async () => new Map() })
   expect(asked).toEqual(['Summaries for Claude Code: default, save or off (Enter for save) > '])
-  expect(choice?.input).toEqual({ ...HAIKU_ROW, schedule: 'save', enabled: false })
+  expect(choice?.input).toEqual({ ...HAIKU_ROW, schedule: 'save', enabled: false, fallback: null })
 })
 
 test('the plain prompt puts the chosen mode on the provider picked next, and asks again on a word it does not know', async () => {
@@ -226,7 +226,7 @@ test('the plain prompt puts the chosen mode on the provider picked next, and ask
   const [choice] = await chooseObservers(world.env, ['codex'], { ...options, skipCheck: true, agentName, missingClis: async () => new Map() })
   expect(asked[0]).toBe(`Summaries for ${INSTALL_PROFILES.codex.name}: default, save or off (Enter for default) > `)
   expect(world.out).toContain('"default", "save" or "off" expected')
-  expect(choice?.input).toEqual({ host: 'codex', provider: 'codex-cli', model: 'gpt-x', credentialRef: null, enabled: true, schedule: 'save' })
+  expect(choice?.input).toEqual({ host: 'codex', provider: 'codex-cli', model: 'gpt-x', credentialRef: null, enabled: true, schedule: 'save', fallback: null })
 })
 
 test('a failed check in the plain prompt asks for another provider and keeps the mode already answered', async () => {
@@ -236,7 +236,7 @@ test('a failed check in the plain prompt asks for another provider and keeps the
   const asked = recordingAsk(world)
   const [choice] = await chooseObservers(world.env, ['codex'], { ...options, missingClis: async () => new Map() })
   expect(asked.filter((question) => question.startsWith('Summaries for '))).toHaveLength(1)
-  expect(choice?.input).toEqual({ host: 'codex', provider: 'codex-cli', model: 'gpt-y', credentialRef: null, enabled: true, schedule: 'save' })
+  expect(choice?.input).toEqual({ host: 'codex', provider: 'codex-cli', model: 'gpt-y', credentialRef: null, enabled: true, schedule: 'save', fallback: null })
 })
 
 test('describeInput names save mode', () => {
@@ -269,7 +269,7 @@ test('the plain prompt asks an endpoint provider for its address, offers a defau
   world = createWorld({ interactive: true, answers: ['', 'openai-compatible:llama3.2', 'http://example.com/v1', ''] })
   const asked = recordingAsk(world)
   const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, missingClis: async () => new Map() })
-  expect(choice?.input).toEqual({ host: 'claude-code', provider: 'openai-compatible', model: 'llama3.2', credentialRef: null, enabled: true, schedule: 'default', endpoint: 'http://127.0.0.1:11434/v1' })
+  expect(choice?.input).toEqual({ host: 'claude-code', provider: 'openai-compatible', model: 'llama3.2', credentialRef: null, enabled: true, schedule: 'default', endpoint: 'http://127.0.0.1:11434/v1', fallback: null })
   expect(choice?.credentialNote).toBe('no key needed')
   expect(asked[2]).toBe('Endpoint for openai-compatible on claude-code (https, or http on this machine; Enter for http://127.0.0.1:11434/v1) > ')
   expect(world.out).toContain('the endpoint must use https unless it is on this machine (127.0.0.1, ::1 or localhost)')

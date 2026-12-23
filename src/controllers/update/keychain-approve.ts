@@ -21,7 +21,7 @@ export const APPROVE_COMMAND = '__keychain-approve'
 /** The refs observers name, from the running daemon; none when it cannot say. */
 async function namedRefs(env: InstallEnv): Promise<(string | null)[]> {
   const read = await getObserverSettings(env)
-  return read.ok ? read.view.rows.map((row) => row.credentialRef) : []
+  return read.ok ? read.view.rows.flatMap((row) => [row.credentialRef, row.fallback?.credentialRef ?? null]) : []
 }
 
 /** The items a new program must be allowed to read: empty off macOS, in a checkout run, or with nothing locked yet. */

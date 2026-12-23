@@ -17,3 +17,9 @@ test('the line says what summaries sign in with, and how to get a token', () => 
   expect(claudeAuthText('login')).toBe("Summaries sign in with the claude CLI's own login. If that login keeps expiring, run claude setup-token in a terminal and paste the token here.")
   expect(claudeAuthText('unknown')).toBe('The key store could not be asked whether a token is saved.')
 })
+
+test('the token field shows for a claude-cli fallback of an agent that is on', () => {
+  const standIn = (enabled: boolean) => ({ claudeAuth: 'login' as const, effective: [{ host: 'codex', settings: { provider: 'openrouter', enabled, fallback: { provider: 'claude-cli' } } }] })
+  expect(showsClaudeToken(standIn(true))).toBe(true)
+  expect(showsClaudeToken(standIn(false))).toBe(false)
+})

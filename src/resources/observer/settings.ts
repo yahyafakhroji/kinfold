@@ -3,6 +3,7 @@
 // every batch, so a dashboard change applies to the next batch without a restart.
 // A row naming an unknown provider is an error, never a reason to pick another.
 
+import type { Parsed } from '../context/types'
 import type { Database } from '../sqlite/types'
 import { checkEndpoint } from './endpoint'
 import {
@@ -11,6 +12,7 @@ import {
   HTTP_API_PROVIDERS,
   OBSERVER_PROVIDERS,
   ObserverError,
+  type ObserverFallback,
   type ObserverProvider,
   type ObserverSchedule,
   type ObserverSettings,
@@ -27,6 +29,8 @@ export const OPENAI_COMPATIBLE_CREDENTIAL_REF = 'openai-compatible'
  * and a token does not depend on it.
  */
 export const CLAUDE_TOKEN_REF = 'claude-oauth-token'
+
+export const SAME_SERVICE_FALLBACK = 'the fallback uses the same service as the main model; pick another service, or none'
 
 /**
  * The key-store entry each API provider reads when its row names none. The
@@ -111,13 +115,21 @@ const BUILT_IN: Readonly<Record<string, BuiltIn>> = {
   warp: OPENROUTER_AUTO,
 }
 
-interface SettingsRow {
+/** One model as stored, the main one or the fallback, before any check. */
+interface StoredModel {
   provider: string
   model: string
   credentialRef: string | null
+  endpoint: string | null
+}
+
+interface SettingsRow extends StoredModel {
   enabled: number
   schedule: ObserverSchedule
-  endpoint: string | null
+  fallbackProvider: string | null
+  fallbackModel: string | null
+  fallbackCredentialRef: string | null
+  fallbackEndpoint: string | null
 }
 
 export function builtInSettings(host: string): ObserverSettings {
@@ -126,24 +138,47 @@ export function builtInSettings(host: string): ObserverSettings {
 
 function readRow(db: Database, host: string): SettingsRow | null {
   return db.query<SettingsRow, { host: string }>(
-    'SELECT provider, model, credential_ref AS credentialRef, enabled, schedule, endpoint FROM observer_settings WHERE host = $host',
+    `SELECT provider, model, credential_ref AS credentialRef, enabled, schedule, endpoint, fallback_provider AS fallbackProvider, fallback_model AS fallbackModel,
+       fallback_credential_ref AS fallbackCredentialRef, fallback_endpoint AS fallbackEndpoint FROM observer_settings WHERE host = $host`,
   ).get({ host })
 }
 
+/** The checked model, or the rule it breaks; errors never quote a value. */
+function checkModel(stored: StoredModel, source: ObserverSettings['source']): Parsed<ObserverFallback> {
+  const refuse = (problem: string): Parsed<never> => ({ ok: false, error: `${problem} (${source})` })
+  if (!OBSERVER_PROVIDERS.includes(stored.provider as ObserverProvider)) return refuse('unknown observer provider in observer_settings')
+  if (stored.model.trim() === '') return refuse('empty observer model in observer_settings')
+  const provider = stored.provider as ObserverProvider
+  const refProblem = stored.credentialRef === null || !providerTakesKey(provider) ? null : credentialRefProblem(provider, stored.credentialRef)
+  if (refProblem !== null) return refuse(`credential_ref ${refProblem}`)
+  const model = { provider, model: stored.model, credentialRef: stored.credentialRef }
+  if (!isEndpointProvider(provider)) return { ok: true, value: model }
+  if (stored.endpoint === null) return refuse(`${provider} needs an endpoint in observer_settings`)
+  const endpoint = checkEndpoint(provider, stored.endpoint)
+  return endpoint.ok ? { ok: true, value: { ...model, endpoint: endpoint.value } } : refuse(endpoint.error)
+}
+
+function fallbackFromRow(row: SettingsRow, source: ObserverSettings['source']): Pick<ObserverSettings, 'fallback' | 'fallbackProblem'> {
+  if (row.fallbackProvider === null) return {}
+  const checked = checkModel({ provider: row.fallbackProvider, model: row.fallbackModel ?? '', credentialRef: row.fallbackCredentialRef, endpoint: row.fallbackEndpoint }, source)
+  if (!checked.ok) return { fallbackProblem: `fallback: ${checked.error}` }
+  return sameService(row, checked.value) ? { fallbackProblem: SAME_SERVICE_FALLBACK } : { fallback: checked.value }
+}
+
 function fromRow(row: SettingsRow, source: ObserverSettings['source']): ObserverSettings {
-  if (!OBSERVER_PROVIDERS.includes(row.provider as ObserverProvider)) {
-    throw new ObserverError('config_invalid', `unknown observer provider in observer_settings (${source})`)
-  }
-  if (row.model.trim() === '') throw new ObserverError('config_invalid', `empty observer model in observer_settings (${source})`)
-  const provider = row.provider as ObserverProvider
-  const refProblem = row.credentialRef === null || !providerTakesKey(provider) ? null : credentialRefProblem(provider, row.credentialRef)
-  if (refProblem !== null) throw new ObserverError('config_invalid', `credential_ref ${refProblem} (${source})`)
-  const settings: ObserverSettings = { provider, model: row.model, credentialRef: row.credentialRef, enabled: row.enabled !== 0, schedule: row.schedule, source }
-  if (!isEndpointProvider(provider)) return settings
-  if (row.endpoint === null) throw new ObserverError('config_invalid', `${provider} needs an endpoint in observer_settings (${source})`)
-  const endpoint = checkEndpoint(provider, row.endpoint)
-  if (!endpoint.ok) throw new ObserverError('config_invalid', `${endpoint.error} (${source})`)
-  return { ...settings, endpoint: endpoint.value }
+  const main = checkModel(row, source)
+  if (!main.ok) throw new ObserverError('config_invalid', main.error)
+  return { ...main.value, enabled: row.enabled !== 0, schedule: row.schedule, source, ...fallbackFromRow(row, source) }
+}
+
+/** Waits are kept per provider name, so a fallback on the main model's provider would wait along with it. */
+export function sameService(main: { provider: string }, fallback: { provider: string }): boolean {
+  return main.provider === fallback.provider
+}
+
+/** The fallback as settings a runner takes; null when the agent has none it can use. */
+export function fallbackSettings(settings: ObserverSettings): ObserverSettings | null {
+  return settings.fallback === undefined ? null : { ...settings.fallback, enabled: true, source: settings.source }
 }
 
 /** The API providers read a key from the key store; the CLI providers use the user's own login. */
@@ -157,7 +192,7 @@ export function credentialRefFor(settings: ObserverSettings): string | null {
   return settings.credentialRef ?? DEFAULT_CREDENTIAL_REFS[settings.provider] ?? null
 }
 
-/** What decides which observer runs; `source` and `schedule` are left out (the schedule picks no observer, and stored fingerprints predate it), so a Default/Save switch is no change. Holds no secret. */
+/** What decides which observer runs; `source`, `schedule` and the fallback are left out (stored fingerprints predate the last two), so a Default/Save switch or a new fallback is no change. Holds no secret. */
 export function settingsFingerprint(settings: ObserverSettings): string {
   return JSON.stringify([settings.provider, settings.model, settings.credentialRef, settings.enabled, settings.endpoint ?? null])
 }

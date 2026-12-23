@@ -11,7 +11,9 @@ import { builtProfiles } from '../../plugins/agents/install-profiles'
 import { INSTALL_HOSTS, type InstallHost } from './detect'
 import type { DisplayChange } from '../../resources/store/display-settings'
 import { type EmbeddingSettings, parseEmbeddingSettings } from '../../resources/vectors/embedding-settings'
-import { type ObserverFlag, type ObserverModeFlag, defaultInput, freeModelProblem, parseProviderModel, withObserverEndpoint } from './observer-choice'
+import { FREE_ALIAS, type ObserverFlag, type ObserverModeFlag, defaultInput, freeModelProblem, parseProviderModel, withObserverEndpoint } from './observer-choice'
+import { type FallbackFlag, fallbackFor, withFallbackEndpoint } from './observer-fallback'
+import { SAME_SERVICE_FALLBACK, sameService } from '../../resources/observer/settings'
 import { type UpdateLevel, isUpdateLevel } from '../../resources/install-plan/setup/record'
 import { parseVersion } from '../update/version-order'
 import { MAX_PORT } from '../daemon/port'
@@ -37,6 +39,10 @@ export interface CliArgs {
   observerModes: ObserverModeFlag[]
   /** --observer-endpoint as typed; parseArgs puts it on the --observer flags it applies to. */
   observerEndpoint: string | null
+  /** --observer-fallback: the model each named agent uses while its main one is out of usage, or none. */
+  observerFallbacks: FallbackFlag[]
+  /** --observer-fallback-endpoint as typed, put on the fallbacks it applies to in the same way. */
+  observerFallbackEndpoint: string | null
   noEncrypt: boolean
   noUpdateCheck: boolean
   noAutoUpdate: boolean
@@ -114,6 +120,8 @@ export const USAGE = [
   '             [--observer-mode <host>=default|save|off]... (default: memories after every turn; save: one summary when the session ends;',
   '             off: capture only, no summaries)',
   '             [--observer-endpoint <url>] (the address for qwen-api or openai-compatible: https, or http on this machine)',
+  '             [--observer-fallback <host>=<provider>:<model>|local:<model>|openrouter-free:<id>|none]... (the model that writes summaries while',
+  '             the main one is out of usage; default none: they wait for the reset) [--observer-fallback-endpoint <url>]',
   '             [--skip-check] [--replace-credential] [--credential-stdin] [--takeover]',
   '             [--observer-token-stdin] (a long-lived token from `claude setup-token` for the claude-cli observer, kept in the key store)',
   '             [--no-encrypt] [--port <1024-65535>] [--updates off|notify|patch] [--beta | --no-beta]',
@@ -424,10 +432,30 @@ export function parseObserverFlag(value: string): Parsed<ObserverFlag> {
     const builtIn = defaultInput(host as InstallHost)
     return { ok: true, value: { host: host as InstallHost, provider: builtIn.provider, model: builtIn.model, off: true } }
   }
+  const parsed = parseModelValue('--observer', host, choice, 'off')
+  return parsed.ok ? { ok: true, value: { host: host as InstallHost, ...parsed.value } } : parsed
+}
+
+/** The model part of --observer and --observer-fallback; `word` is the one other answer the flag takes. */
+function parseModelValue(name: string, host: string, choice: string, word: string): Parsed<NonNullable<ReturnType<typeof parseProviderModel>>> {
   const parsed = parseProviderModel(choice)
-  if (parsed === null && choice.startsWith('openrouter-free:')) return { ok: false, error: `--observer ${host}=openrouter-free:...: ${freeModelProblem(choice.slice('openrouter-free:'.length))}` }
-  if (parsed === null) return { ok: false, error: `--observer ${host}=... needs <provider>:<model> with a known provider and a model, local:<model>, openrouter-free:<id> or off` }
-  return { ok: true, value: { host: host as InstallHost, ...parsed } }
+  if (parsed !== null) return { ok: true, value: parsed }
+  if (choice.startsWith(FREE_ALIAS)) return { ok: false, error: `${name} ${host}=openrouter-free:...: ${freeModelProblem(choice.slice(FREE_ALIAS.length))}` }
+  return { ok: false, error: `${name} ${host}=... needs <provider>:<model> with a known provider and a model, local:<model>, openrouter-free:<id> or ${word}` }
+}
+
+export function parseObserverFallbackFlag(value: string): Parsed<FallbackFlag> {
+  const at = value.indexOf('=')
+  const host = value.slice(0, at)
+  const problem = at <= 0 ? '' : hostProblem(host)
+  if (problem !== null) {
+    return { ok: false, error: withReasons(`--observer-fallback takes <host>=<provider>:<model> or <host>=none, host one of ${supportedList()}`, [problem]) }
+  }
+  const choice = value.slice(at + 1).trim()
+  if (choice.toLowerCase() === 'none') return { ok: true, value: { host: host as InstallHost, fallback: null } }
+  const parsed = parseModelValue('--observer-fallback', host, choice, 'none')
+  if (!parsed.ok) return parsed
+  return { ok: true, value: { host: host as InstallHost, fallback: fallbackFor(host, parsed.value.provider, parsed.value.model, parsed.value.endpoint) } }
 }
 
 const OBSERVER_MODES: readonly ObserverMode[] = [...OBSERVER_SCHEDULES, 'off']
@@ -444,7 +472,7 @@ export function parseObserverModeFlag(value: string): Parsed<ObserverModeFlag> {
 }
 
 function initial(command: Command): CliArgs {
-  return { command, dryRun: false, yes: false, skipCheck: false, replaceCredential: false, credentialStdin: false, observerTokenStdin: false, takeover: false, removeCredentials: false, removeHmacKeys: false, hosts: null, observers: [], observerModes: [], observerEndpoint: null, noEncrypt: false, noUpdateCheck: false, noAutoUpdate: false, autoUpdate: false, auto: false, updates: null, beta: false, noBeta: false, staged: null, port: null, path: null, addPath: false, noPath: false, verbose: false, showRecall: false, noShowRecall: false, holdout: false, noHoldout: false, embeddings: null, central: null, centralCode: null }
+  return { command, dryRun: false, yes: false, skipCheck: false, replaceCredential: false, credentialStdin: false, observerTokenStdin: false, takeover: false, removeCredentials: false, removeHmacKeys: false, hosts: null, observers: [], observerModes: [], observerEndpoint: null, observerFallbacks: [], observerFallbackEndpoint: null, noEncrypt: false, noUpdateCheck: false, noAutoUpdate: false, autoUpdate: false, auto: false, updates: null, beta: false, noBeta: false, staged: null, port: null, path: null, addPath: false, noPath: false, verbose: false, showRecall: false, noShowRecall: false, holdout: false, noHoldout: false, embeddings: null, central: null, centralCode: null }
 }
 
 /** `--flag value` or `--flag=value`; returns the value and how many argv slots it used. */
@@ -504,6 +532,16 @@ function applyValueFlag(args: CliArgs, name: string, value: string): Parsed<CliA
     if (args.observerEndpoint !== null) return { ok: false, error: '--observer-endpoint given twice' }
     return { ok: true, value: { ...args, observerEndpoint: value } }
   }
+  if (name === '--observer-fallback-endpoint') {
+    if (args.observerFallbackEndpoint !== null) return { ok: false, error: '--observer-fallback-endpoint given twice' }
+    return { ok: true, value: { ...args, observerFallbackEndpoint: value } }
+  }
+  if (name === '--observer-fallback') {
+    const fallback = parseObserverFallbackFlag(value)
+    if (!fallback.ok) return fallback
+    if (args.observerFallbacks.some((entry) => entry.host === fallback.value.host)) return { ok: false, error: `--observer-fallback given twice for ${fallback.value.host}` }
+    return { ok: true, value: { ...args, observerFallbacks: [...args.observerFallbacks, fallback.value] } }
+  }
   if (name === '--observer-mode') {
     const mode = parseObserverModeFlag(value)
     if (!mode.ok) return mode
@@ -529,7 +567,7 @@ export function parseArgs(argv: readonly string[]): Parsed<CliArgs> {
       index += 1
       continue
     }
-    const name = ['--hosts', '--observer-endpoint', '--observer-mode', '--observer', '--port', '--embeddings', '--updates', '--staged', '--central-code', '--central'].find((flag) => arg === flag || arg.startsWith(`${flag}=`))
+    const name = ['--hosts', '--observer-endpoint', '--observer-mode', '--observer-fallback-endpoint', '--observer-fallback', '--observer', '--port', '--embeddings', '--updates', '--staged', '--central-code', '--central'].find((flag) => arg === flag || arg.startsWith(`${flag}=`))
     if (name === undefined) return { ok: false, error: `unknown argument ${JSON.stringify(arg)}\n${USAGE}` }
     if (args.command !== (name === '--staged' ? 'update' : 'install')) return { ok: false, error: `${name} does not apply to ${args.command}` }
     const found = valueOf(argv, index, name)
@@ -550,5 +588,10 @@ export function parseArgs(argv: readonly string[]): Parsed<CliArgs> {
   if (clash !== undefined) return { ok: false, error: `--observer ${clash.host}=off and --observer-mode ${clash.host}=${clash.mode} disagree` }
   const observers = withObserverEndpoint(args.observers, args.observerEndpoint)
   if (!observers.ok) return observers
-  return { ok: true, value: { ...args, observers: observers.value, path: args.addPath ? 'path' : args.noPath ? 'no-path' : null } }
+  const fallbacks = withFallbackEndpoint(args.observerFallbacks, args.observerFallbackEndpoint)
+  if (!fallbacks.ok) return fallbacks
+  // An agent set to off keeps its saved model, which only the install can read.
+  const paired = fallbacks.value.some(({ host, fallback }) => fallback !== null && observers.value.some((flag) => flag.host === host && flag.off !== true && sameService(flag, fallback)))
+  if (paired) return { ok: false, error: SAME_SERVICE_FALLBACK }
+  return { ok: true, value: { ...args, observers: observers.value, observerFallbacks: fallbacks.value, path: args.addPath ? 'path' : args.noPath ? 'no-path' : null } }
 }

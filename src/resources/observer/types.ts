@@ -141,6 +141,14 @@ export function observerMode(settings: { enabled: boolean; schedule?: ObserverSc
   return settings.enabled ? (settings.schedule ?? 'default') : 'off'
 }
 
+/** The model that writes an agent's summaries while its main model is out of usage. */
+export interface ObserverFallback {
+  provider: ObserverProvider
+  model: string
+  credentialRef: string | null
+  endpoint?: string
+}
+
 export interface ObserverSettings {
   provider: ObserverProvider
   model: string
@@ -153,6 +161,9 @@ export interface ObserverSettings {
   endpoint?: string
   /** Where the setting came from: a host row, the '*' row, or the built-in default. */
   source: 'host' | 'default-row' | 'built-in'
+  fallback?: ObserverFallback
+  /** Why a stored fallback cannot be used; the main model still runs. */
+  fallbackProblem?: string
 }
 
 /** Error classes are the only failure detail that reaches logs and observer_runs. */

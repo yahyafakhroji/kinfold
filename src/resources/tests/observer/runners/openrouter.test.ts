@@ -88,5 +88,6 @@ test('through the daemon path the key comes from the credential provider and nev
   expect(refs).toEqual(['openrouter', 'openrouter'])
   const dump = JSON.stringify(temp.store.db.query('SELECT * FROM observer_runs').all())
   expect(dump).not.toContain(KEY)
-  expect(dump).toContain('http_error: openrouter answered 402')
+  expect(dump).toContain('rate_limited: openrouter answered 402')
+  expect(temp.store.db.query("SELECT observer_state AS state, observer_attempts AS n FROM events WHERE observer_state <> 'done'").all()).toEqual([{ state: 'pending', n: 0 }])
 })

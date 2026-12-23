@@ -9,10 +9,10 @@ import { readBackupRecord } from '../../resources/backup/record'
 import { keptStore } from '../../resources/backup/undo'
 import { readDisplayFile } from '../../resources/context/display-file'
 import { HOLDOUT_HOSTS } from '../../resources/context/holdout'
-import type { EffectiveSettings } from '../daemon/settings-route'
+import type { EffectiveSettings, ObserverSettingsView } from '../daemon/settings-route'
 import { envName, readEnv } from '../../system/env-names'
 import { observerLabel } from '../../resources/observer/free-models'
-import { OPENROUTER_CREDENTIAL_REF, credentialRefFor } from '../../resources/observer/settings'
+import { OPENROUTER_CREDENTIAL_REF, credentialRefFor, fallbackSettings } from '../../resources/observer/settings'
 import { getObserverSettings, projectMergeLines } from './daemon-client'
 import { dbStatusLines } from './db-encryption'
 import { detectHosts } from './detect'
@@ -99,7 +99,9 @@ function effectiveLine(entry: EffectiveSettings): string {
   // Off runs no model: the agent is still captured, and nothing is summarised.
   if (!enabled) return `  ${entry.host}: off (capture only); source ${source}`
   const ref = credentialRefFor(entry.settings)
-  return `  ${entry.host}: ${observerLabel({ provider, model, endpoint })}${endpoint === undefined ? '' : ` at ${endpoint}`}${ref === null ? '' : ` key ${ref}`}${entry.settings.schedule === 'save' ? '; save mode' : ''}; source ${source}`
+  const { fallback, fallbackProblem } = entry.settings
+  const standIn = fallback !== undefined ? `; falls back to ${observerLabel(fallback)}` : fallbackProblem !== undefined ? `; fallback cannot be used (${fallbackProblem})` : ''
+  return `  ${entry.host}: ${observerLabel({ provider, model, endpoint })}${endpoint === undefined ? '' : ` at ${endpoint}`}${ref === null ? '' : ` key ${ref}`}${entry.settings.schedule === 'save' ? '; save mode' : ''}${standIn}; source ${source}`
 }
 
 /**
@@ -125,18 +127,51 @@ function claudeAuthLine(auth: string | undefined): string | null {
   return null
 }
 
-async function observerLines(env: InstallEnv): Promise<{ lines: string[]; refs: string[] }> {
-  const read = await getObserverSettings(env)
-  if (!read.ok) return { lines: [`observer settings: unknown (${read.reason})`], refs: [OPENROUTER_CREDENTIAL_REF] }
-  const refs = read.view.effective.flatMap((entry) => {
-    const ref = 'settings' in entry && entry.settings.enabled ? credentialRefFor(entry.settings) : null
-    return ref === null ? [] : [ref]
+/** A key-store entry an agent's observer reads, main model or fallback. */
+interface HostRef {
+  host: string
+  ref: string
+}
+
+function hostRefs(entry: EffectiveSettings): HostRef[] {
+  if (!('settings' in entry) || !entry.settings.enabled) return []
+  const fallback = fallbackSettings(entry.settings)
+  return [entry.settings, ...(fallback === null ? [] : [fallback])].flatMap((settings) => {
+    const ref = credentialRefFor(settings)
+    return ref === null ? [] : [{ host: entry.host, ref }]
   })
-  // An older daemon sends no backoff list.
-  const backoff = Array.isArray(read.view.backoff) ? read.view.backoff.map((entry) => `  observer backing off: ${entry.line}`) : []
-  const usesClaude = read.view.effective.some((entry) => 'settings' in entry && entry.settings.enabled && entry.settings.provider === 'claude-cli')
+}
+
+/**
+ * The fallbacks in use, then the providers backing off. A provider's backoff
+ * line is left out when every agent using it as its main model is on a
+ * fallback, which its own line already says.
+ */
+function waitingLines(view: ObserverSettingsView): string[] {
+  // An older daemon sends neither list.
+  const fallbacks = Array.isArray(view.fallbacks) ? view.fallbacks : []
+  const backoff = Array.isArray(view.backoff) ? view.backoff : []
+  const covered = new Set(fallbacks.map((entry) => entry.host))
+  const stoodIn = (provider: string): boolean => {
+    const users = view.effective.filter((entry) => 'settings' in entry && entry.settings.enabled && entry.settings.provider === provider)
+    return users.length > 0 && users.every((entry) => covered.has(entry.host))
+  }
+  // Agents on the same two models read the same line, so they share it.
+  const lines = [...new Set(fallbacks.map((entry) => entry.line))]
+  const hostsOn = (line: string): string => fallbacks.filter((entry) => entry.line === line).map((entry) => entry.host).join(', ')
+  return [
+    ...lines.map((line) => `  observer fallback in use (${hostsOn(line)}): ${line}`),
+    ...backoff.filter((entry) => !stoodIn(entry.provider)).map((entry) => `  observer backing off: ${entry.line}`),
+  ]
+}
+
+async function observerLines(env: InstallEnv): Promise<{ lines: string[]; needs: HostRef[] }> {
+  const read = await getObserverSettings(env)
+  if (!read.ok) return { lines: [`observer settings: unknown (${read.reason})`], needs: [] }
+  const usesClaude = read.view.effective.some((entry) => 'settings' in entry && entry.settings.enabled
+    && [entry.settings, fallbackSettings(entry.settings)].some((settings) => settings?.provider === 'claude-cli'))
   const auth = usesClaude ? claudeAuthLine(read.view.claudeAuth) : null
-  return { lines: ['observer settings:', ...read.view.effective.map(effectiveLine), ...backoff, ...(auth === null ? [] : [auth])], refs: [...new Set([OPENROUTER_CREDENTIAL_REF, ...refs])] }
+  return { lines: ['observer settings:', ...read.view.effective.map(effectiveLine), ...waitingLines(read.view), ...(auth === null ? [] : [auth])], needs: read.view.effective.flatMap(hostRefs) }
 }
 
 function keyStoreLines(env: InstallEnv, refs: readonly string[]): string[] {
@@ -277,6 +312,8 @@ const MARK_RULES: readonly (readonly [RegExp, Mark])[] = [
   // A line that calls itself a warning is one, whatever else it names.
   [/^warning: /, 'warn'],
   [/^observer backing off: /, 'warn'],
+  [/^observer fallback in use /, 'warn'],
+  [/; fallback cannot be used \(/, 'warn'],
   [/^keychain: \d+ items locked to this program$/, 'ok'],
   [/^keychain: (needs approval|.* not locked yet)\b/, 'warn'],
   [/^daemon \/health: up\b/, 'ok'],
@@ -344,14 +381,8 @@ function rowsForPresent(lines: readonly string[], present: ReadonlySet<string>):
 }
 
 /** The credentials an agent that is here needs: a missing one is flagged only when something would use it. */
-function neededRefs(observerLines: readonly string[], present: ReadonlySet<string>): ReadonlySet<string> {
-  const refs = new Set<string>()
-  for (const line of observerLines) {
-    const host = hostOf(line)
-    const ref = / key (\S+)/.exec(line)?.[1]
-    if (host !== null && ref !== undefined && present.has(host)) refs.add(ref.replace(/;$/, ''))
-  }
-  return refs
+function neededRefs(needs: readonly HostRef[], present: ReadonlySet<string>): ReadonlySet<string> {
+  return new Set(needs.filter(({ host }) => present.has(host)).map(({ ref }) => ref))
 }
 
 function credentialRows(lines: readonly string[], needed: ReadonlySet<string>): Row[] {
@@ -380,11 +411,12 @@ export async function status(env: InstallEnv, running: string = VERSION, profile
   const blocker = autoUpdateBlocker(env, situation.loaded)
   const daemon = [...daemonLines(env, situation), ...(await centralStatusLines({ dataDir: env.dataDir, fetch: (url, init) => env.fetch(url, init ?? {}) }))]
   const database = [...(await databaseLines(env)), ...(await projectMergeLines(env))]
-  const credentials = keyStoreLines(env, observer.refs)
+  const refs = [...new Set([OPENROUTER_CREDENTIAL_REF, ...observer.needs.map(({ ref }) => ref)])]
+  const credentials = keyStoreLines(env, refs)
   const keys = [
     ...credentials,
     ...hmacStatusLines(env),
-    ...keychainLockStatusLines(env, keychainAccounts(observer.refs)),
+    ...keychainLockStatusLines(env, keychainAccounts(observer.needs.map((need) => need.ref))),
     ...(await programChangedLines(env)),
     ...(await dataDirAccessFor(env).statusLines(env.dataDir)),
     ...[backupLine(env), keptStoreLine(env)].filter((line) => line !== null),
@@ -398,7 +430,7 @@ export async function status(env: InstallEnv, running: string = VERSION, profile
     const agents = await agentRows(env, profiles)
     env.ui.section('Agents', [...agents.rows, ...rowsForPresent(mcpStatusLines(env), agents.present)])
     env.ui.section('Daemon', rowsOf(daemon))
-    env.ui.section('Memory', [...rowsOf(database), ...credentialRows(credentials, neededRefs(observer.lines, agents.present)), ...rowsOf(keys.slice(credentials.length))])
+    env.ui.section('Memory', [...rowsOf(database), ...credentialRows(credentials, neededRefs(observer.needs, agents.present)), ...rowsOf(keys.slice(credentials.length))])
     env.ui.section('Observers', [...observerRows(observer.lines), ...rowsOf(display)])
     env.ui.section('Updates', rowsOf(updates))
     env.ui.section('Command', rowsOf(command))

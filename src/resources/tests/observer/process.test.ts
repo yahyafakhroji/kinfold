@@ -319,6 +319,7 @@ function stubGate(verdict: GateResult) {
     check: async (settings) => { seen.checks.push(settings); return verdict },
     reportToolAttempt: async (settings) => { seen.toolAttempts.push(settings) },
     probeFailures: () => [],
+    retryCheck: () => {},
   }
   return { gate, seen }
 }
@@ -385,6 +386,7 @@ test('settings that change during the gate check are read again: a host disabled
     },
     reportToolAttempt: async () => {},
     probeFailures: () => [],
+    retryCheck: () => {},
   }
   let built = 0
   const runnerFor = () => { built += 1; return fakeRunner([citingReply()]) }
@@ -407,6 +409,7 @@ test('a provider changed during the gate check goes through the gate again with 
     },
     reportToolAttempt: async () => {},
     probeFailures: () => [],
+    retryCheck: () => {},
   }
   expect(await processSessionBatch({ db: temp.store.db, runnerFor: () => fakeRunner(['{}']), safety: gate, now: () => clock }, session)).toEqual({ status: 'blocked', errorClass: 'cli_missing' })
   expect(checked).toEqual(['codex-cli', 'opencode-cli'])

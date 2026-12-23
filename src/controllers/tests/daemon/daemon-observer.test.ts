@@ -52,7 +52,7 @@ test('startDaemon passes the safety gate through: a blocked CLI observer is bloc
   const gateDbs: unknown[] = []
   const safety = (db: unknown): SafetyGate => {
     gateDbs.push(db)
-    return { check: async () => ({ ok: false, errorClass: 'safety_check_failed' }), reportToolAttempt: async () => {}, probeFailures: () => [] }
+    return { check: async () => ({ ok: false, errorClass: 'safety_check_failed' }), reportToolAttempt: async () => {}, probeFailures: () => [], retryCheck: () => {} }
   }
   daemon = startDaemon({ dataDir: temp.dataDir, port: 0, fallbackDrainMs: 60_000, log: () => {}, observer: { runnerFor: () => runner, safety, tickMs: 60_000, resetCheckMs: 60_000 } })
   await daemon.observer!.whenIdle()
@@ -73,6 +73,7 @@ test('GET /observer/settings reports the gate\'s probe failures as provider and 
     check: async () => ({ ok: true }),
     reportToolAttempt: async () => {},
     probeFailures: () => [{ provider: 'opencode-cli', errorClass: 'cli_missing' }],
+    retryCheck: () => {},
   })
   daemon = startDaemon({ dataDir: temp.dataDir, port: 0, fallbackDrainMs: 60_000, log: () => {}, observer: { runnerFor: () => fakeRunner([]), safety, tickMs: 60_000, resetCheckMs: 60_000 } })
   const token = readFileSync(join(temp.dataDir, 'daemon.token'), 'utf8').trim()

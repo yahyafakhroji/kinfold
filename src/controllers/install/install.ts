@@ -33,6 +33,7 @@ import { readDisplayFile } from '../../resources/context/display-file'
 import type { DisplayChange } from '../../resources/store/display-settings'
 import type { EmbeddingSettings } from '../../resources/vectors/embedding-settings'
 import { ChoiceError, type ChoiceOptions, type ObserverChoice } from './observer-choice'
+import { providersOf, sameFallback } from './observer-fallback'
 import { hmacMigrationActions } from './hmac-migration'
 import { keychainAccounts, keychainLockActions } from './keychain-lock'
 import { hostVersionActions } from '../../plugins/agents/host-wiring'
@@ -176,7 +177,7 @@ function dataDirActions(env: InstallEnv): Action[] {
 
 function credentialActions(env: InstallEnv, choices: readonly ObserverChoice[]): Action[] {
   const seen = new Map<string, string>()
-  for (const choice of choices) if (choice.credential !== null) seen.set(choice.credential.ref, choice.credential.value)
+  for (const choice of choices) for (const entered of [choice.credential, choice.fallbackCredential]) if (entered) seen.set(entered.ref, entered.value)
   if (seen.size === 0) return []
   // A credential was entered only after the observer step found a store, so one is here.
   const store: KeyStore | null = keyStoreOf(env)
@@ -324,11 +325,15 @@ export function sameSettings(row: ObserverSettingsRow | undefined, input: Observ
     && row.credentialRef === input.credentialRef
     && row.enabled === input.enabled
     && (row.schedule ?? 'default') === (input.schedule ?? 'default')
+    && (row.endpoint ?? null) === (input.endpoint ?? null)
+    && sameFallback(row.fallback, input.fallback)
 }
 
-/** A saved choice put in another mode: Default, Save or Off differs from the row it was read from. */
-function modeChanged(input: ObserverSettingsInput, saved: ObserverSettingsInput | undefined): boolean {
-  return saved !== undefined && observerMode(input) !== observerMode(saved)
+const hasNewCredential = ({ credential, fallbackCredential }: ObserverChoice): boolean => Boolean(credential ?? fallbackCredential)
+
+/** A saved choice put in another mode (Default, Save or Off) or given another fallback than the row it was read from. */
+function savedChoiceChanged(input: ObserverSettingsInput, saved: ObserverSettingsInput | undefined): boolean {
+  return saved !== undefined && (observerMode(input) !== observerMode(saved) || !sameFallback(saved.fallback, input.fallback))
 }
 
 /**
@@ -338,12 +343,13 @@ function modeChanged(input: ObserverSettingsInput, saved: ObserverSettingsInput 
  * failure lives in the daemon's memory and only a successful probe clears it,
  * so the PUT does not clear it; it is planned anyway so a reinstall does not
  * hide the failure. With the daemon unreadable, a saved choice gets a PUT only
- * when memory.db holds a failed safety row for its provider (`stored`, read
- * with the saved rows): that PUT is what clears the row. Any other saved choice
+ * when memory.db holds a failed safety row for its provider or its fallback's
+ * (`stored`, read with the saved rows): that PUT is what clears the row. Any other saved choice
  * gets none, since its row came from memory.db itself, so the PUT could only
  * repeat it or, from a read that missed newer rows, put an older one back;
- * the exception is a saved choice whose mode was just changed (`observers`,
- * the saved rows), since that change is the person's own.
+ * the exception is a saved choice whose mode or fallback was just changed (`observers`,
+ * the saved rows), since that change is the person's own. A key or token entered
+ * in this run gets a PUT too: the save ends its provider's wait.
  */
 export async function settingsActions(env: InstallEnv, choices: readonly ObserverChoice[], stored: Pick<SetupState, 'failedProviders'> & Partial<Pick<SetupState, 'observers'>>): Promise<Action[]> {
   const hub = centralHubName(env)
@@ -356,14 +362,14 @@ export async function settingsActions(env: InstallEnv, choices: readonly Observe
   if (!read.ok) {
     const failedInStore = new Set(stored.failedProviders)
     return choices
-      .filter((choice) => choice.origin !== 'saved' || failedInStore.has(choice.input.provider) || modeChanged(choice.input, stored.observers?.get(choice.input.host as InstallHost)))
+      .filter((choice) => choice.origin !== 'saved' || hasNewCredential(choice) || providersOf(choice.input).some((provider) => failedInStore.has(provider)) || savedChoiceChanged(choice.input, stored.observers?.get(choice.input.host as InstallHost)))
       .map((choice): Action => ({ kind: 'settings-put', input: choice.input }))
   }
   const rows = new Map(read.view.rows.map((row) => [row.host, row]))
   const failed = new Set<string>(read.view.safety.filter((row) => row.status === 'failed').map((row) => row.provider))
   for (const probe of read.view.probe) failed.add(probe.provider)
   return choices.flatMap((choice) => {
-    if (sameSettings(rows.get(choice.input.host), choice.input) && !failed.has(choice.input.provider)) return []
+    if (!hasNewCredential(choice) && sameSettings(rows.get(choice.input.host), choice.input) && !providersOf(choice.input).some((provider) => failed.has(provider))) return []
     return [{ kind: 'settings-put', input: choice.input } as const]
   })
 }
@@ -481,7 +487,7 @@ export async function buildPlan(
   const { hosts, detections, situation } = prepared
   const choices = answers.observers
   const dropped = state.wiredHosts.filter((host) => !hosts.includes(host))
-  const locks = keychainLockActions(env, keychainAccounts([...state.observers.values(), ...choices.map((choice) => choice.input)].map((input) => input.credentialRef)))
+  const locks = keychainLockActions(env, keychainAccounts([...state.observers.values(), ...choices.map((choice) => choice.input)].flatMap((input) => [input.credentialRef, input.fallback?.credentialRef ?? null])))
   const hmac = hmacMigrationActions(env)
   const sqlite3mc = sqlite3mcInstallActions(env)
   const vec0 = vec0InstallActions(env, situation.health)

@@ -3,12 +3,15 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openStore } from '../../../resources/store/db'
-import { CLAUDE_TOKEN_REF, resolveObserverSettings } from '../../../resources/observer/settings'
+import { CLAUDE_TOKEN_REF, SAME_SERVICE_FALLBACK, resolveObserverSettings } from '../../../resources/observer/settings'
 import { recordingKeyStore } from '../install/test-support'
 import { type RunningDaemon, startDaemon } from '../../daemon/daemon'
-import { observerSettingsView, parseSettingsPut } from '../../daemon/settings-route'
+import { observerSettingsView, parseSettingsPut, settingsHandlers } from '../../daemon/settings-route'
+import { OBSERVER_PROVIDERS } from '../../../resources/observer/types'
 import { T0, openTempStore, seedSession } from '../../../resources/tests/observer/test-support'
 import { finishRun, startRun } from '../../../resources/store/observer-store'
+import { upsertObserverSettings } from '../../../resources/store/observer-settings-store'
+import { listSafety, recordSafety } from '../../../resources/store/observer-safety-store'
 
 let root: string
 let dataDir: string
@@ -44,6 +47,7 @@ test('GET reports the built-in defaults for every known host before any row exis
     safety: [],
     probe: [],
     backoff: [],
+    fallbacks: [],
     claudeAuth: 'login',
     effective: [
       { host: 'claude-code', settings: { provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, source: 'built-in' } },
@@ -90,6 +94,41 @@ test('the view lists each provider that is backing off, with the line status and
   }
 })
 
+test('the view lists an agent whose fallback is writing its summaries, once', () => {
+  const temp = openTempStore('kinfold-view-fallback-')
+  try {
+    upsertObserverSettings(temp.store.db, { host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, fallback: { provider: 'codex-cli', model: 'gpt-5-mini', credentialRef: null } }, T0)
+    expect(observerSettingsView(temp.store.db, [], T0 + 20_000).fallbacks).toEqual([])
+    const session = seedSession(temp.store, 'claude-code', 's1')
+    const id = startRun(temp.store.db, { sessionId: session, host: 'claude-code', provider: 'claude-cli', model: 'haiku', eventCount: 1, startedAt: T0 + 1_000 })
+    finishRun(temp.store.db, id, 'failed', 'rate_limited: claude exited 1', T0 + 2_000)
+    expect(observerSettingsView(temp.store.db, [], T0 + 20_000).fallbacks).toEqual([{
+      host: 'claude-code', main: 'claude-cli', fallback: 'codex-cli/gpt-5-mini', retryAt: T0 + 62_000,
+      line: expect.stringMatching(/^claude-cli is out of usage \(rate_limited\); Kinfold tries it again at .+\. Until it answers, summaries go to codex-cli\/gpt-5-mini$/),
+    }])
+  } finally {
+    temp.cleanup()
+  }
+})
+
+test('the view lists no fallback in use for a CLI the safety gate has stopped', () => {
+  const temp = openTempStore('kinfold-view-blocked-')
+  try {
+    upsertObserverSettings(temp.store.db, { host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, fallback: { provider: 'codex-cli', model: 'gpt-5-mini', credentialRef: null } }, T0)
+    const session = seedSession(temp.store, 'claude-code', 's1')
+    const id = startRun(temp.store.db, { sessionId: session, host: 'claude-code', provider: 'claude-cli', model: 'haiku', eventCount: 1, startedAt: T0 + 1_000 })
+    finishRun(temp.store.db, id, 'failed', 'rate_limited: claude exited 1', T0 + 2_000)
+    const view = (probe: Parameters<typeof observerSettingsView>[1] = []) => observerSettingsView(temp.store.db, probe, T0 + 20_000)
+    expect(view().fallbacks).toHaveLength(1)
+    expect(view([{ provider: 'codex-cli', errorClass: 'cli_missing' }]).fallbacks).toEqual([])
+    recordSafety(temp.store.db, { provider: 'codex-cli', cliVersion: '1.0', binaryPath: '/bin/codex' }, 'failed', 'safety_check_failed', T0 + 3_000)
+    expect(view().fallbacks).toEqual([])
+    expect(view().backoff.map((entry) => entry.provider)).toEqual(['claude-cli'])
+  } finally {
+    temp.cleanup()
+  }
+})
+
 test('PUT upserts one row per host, which the observer then resolves', async () => {
   const first = await put({ host: 'opencode', provider: 'openrouter', model: 'openrouter/auto', credentialRef: 'openrouter' })
   expect(first.status).toBe(200)
@@ -105,7 +144,7 @@ test('PUT upserts one row per host, which the observer then resolves', async () 
   expect(resolveObserverSettings(store.db, 'opencode')).toMatchObject({ provider: 'claude-cli', model: 'haiku', source: 'host' })
   store.db.close()
   daemon = startDaemon({ dataDir, port: 0, fallbackDrainMs: 60_000, log: (line) => logs.push(line) })
-  expect(logs).toContain('observer settings saved host=opencode provider=claude-cli enabled=true schedule=default')
+  expect(logs).toContain('observer settings saved host=opencode provider=claude-cli enabled=true schedule=default fallback=none')
 })
 
 test('PUT with schedule save stores it and GET returns it', async () => {
@@ -274,4 +313,114 @@ test('without a key store the token route says so instead of keeping the token a
   const response = await tokenRoute(daemon.port, 'PUT', { token: TOKEN })
   expect(response.status).toBe(503)
   expect(await response.text()).not.toContain(TOKEN)
+})
+
+const MAIN = { host: 'claude-code', provider: 'claude-cli', model: 'haiku' }
+const LOCAL = { provider: 'openai-compatible', model: 'qwen2.5:3b', endpoint: 'http://127.0.0.1:11434/v1' }
+const storedRows = async () => ((await (await get()).json()) as { rows: Record<string, unknown>[] }).rows
+
+test('PUT stores a fallback, keeps it when the body names none, and null removes it', async () => {
+  const saved = await put({ ...MAIN, fallback: { ...LOCAL, model: ` ${LOCAL.model} `, endpoint: `${LOCAL.endpoint}/` } })
+  expect(saved.status).toBe(200)
+  expect(((await saved.json()) as { saved: Record<string, unknown> }).saved.fallback).toEqual({ ...LOCAL, credentialRef: null })
+  expect(logs).toContain('observer settings saved host=claude-code provider=claude-cli enabled=true schedule=default fallback=openai-compatible')
+  expect(logs.join('\n')).not.toContain('11434')
+
+  expect((await put({ ...MAIN, enabled: false })).status).toBe(200)
+  expect((await storedRows())[0]).toMatchObject({ enabled: false, fallback: { ...LOCAL, credentialRef: null } })
+
+  expect((await put({ ...MAIN, fallback: null })).status).toBe(200)
+  expect((await storedRows())[0]).not.toHaveProperty('fallback')
+})
+
+test('the fallback goes through the rules of the main model, with errors that say fallback', () => {
+  const parse = (fallback: unknown) => parseSettingsPut({ ...MAIN, fallback })
+  const refused = (error: string) => ({ ok: false, error }) as const
+  expect(parse('openrouter')).toEqual(refused('fallback must be an object or null'))
+  expect(parse({ provider: 'bogus', model: 'm' })).toEqual(refused(`fallback provider must be one of ${OBSERVER_PROVIDERS.join(', ')}`))
+  expect(parse({ provider: 'openrouter', model: '  ' })).toEqual(refused('fallback model must be a non-empty string'))
+  expect(parse({ provider: 'openai-compatible', model: 'm' })).toEqual(refused('fallback endpoint is needed for openai-compatible'))
+  expect(parse({ ...LOCAL, endpoint: 'http://10.1.2.3/v1' })).toEqual(refused('fallback endpoint must use https unless it is on this machine (127.0.0.1, ::1 or localhost)'))
+  expect(parse({ provider: 'goose-cli', model: 'claude-code/sonnet' })).toMatchObject({ ok: false, error: expect.stringMatching(/^fallback goose-cli models are /) })
+  expect(parse({ provider: 'openrouter', model: 'm', credentialRef: 'db-key' })).toEqual(refused('fallback credentialRef names a key Kinfold keeps for itself'))
+  expect(parse({ ...LOCAL, credentialRef: 'anthropic' })).toEqual(refused('fallback credentialRef names the key of another provider'))
+  expect(parse({ provider: 'codex-cli', model: 'gpt-x', credentialRef: 'openrouter', endpoint: 'https://x.example.com' })).toMatchObject({ ok: true, value: { fallback: { provider: 'codex-cli', model: 'gpt-x', credentialRef: null } } })
+})
+
+test('parseSettingsPut tells an absent fallback from a removed one', () => {
+  const absent = parseSettingsPut(MAIN)
+  expect(absent.ok && 'fallback' in absent.value).toBe(false)
+  expect(parseSettingsPut({ ...MAIN, fallback: null })).toMatchObject({ ok: true, value: { fallback: null } })
+})
+
+test('a main model and a fallback on one service are a 400, in one body or against the stored fallback', async () => {
+  const together = await put({ ...MAIN, fallback: { provider: 'claude-cli', model: 'sonnet' } })
+  expect(together.status).toBe(400)
+  expect(await together.json()).toEqual({ error: SAME_SERVICE_FALLBACK })
+  expect(await storedRows()).toEqual([])
+
+  expect((await put({ ...MAIN, fallback: LOCAL })).status).toBe(200)
+  const before = await storedRows()
+  const main = { host: 'claude-code', provider: 'openai-compatible', model: 'llama3.2', endpoint: LOCAL.endpoint }
+  const against = await put(main)
+  expect(against.status).toBe(400)
+  expect(await against.json()).toEqual({ error: SAME_SERVICE_FALLBACK })
+  expect(await storedRows()).toEqual(before)
+  expect((await put({ ...main, host: 'codex' })).status).toBe(200)
+  expect((await put({ ...main, fallback: null })).status).toBe(200)
+})
+
+test('a save clears the failed safety check of a fallback CLI, named in the body or kept from before', () => {
+  const temp = openTempStore('kinfold-fallback-safety-')
+  try {
+    const db = temp.store.db
+    const handlers = settingsHandlers(db, () => T0, () => {})
+    const main = { host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true } as const
+    const fail = () => recordSafety(db, { provider: 'codex-cli', cliVersion: '1.0', binaryPath: '/bin/codex' }, 'failed', 'not_logged_in', T0)
+    recordSafety(db, { provider: 'opencode-cli', cliVersion: '1.0', binaryPath: '/bin/opencode' }, 'failed', 'tool_attempt', T0)
+
+    fail()
+    expect(handlers.put({ ...main, fallback: { provider: 'codex-cli', model: 'gpt-x', credentialRef: null } }).ok).toBe(true)
+    expect(listSafety(db).map((row) => row.provider)).toEqual(['opencode-cli'])
+
+    fail()
+    expect(handlers.put(main).ok).toBe(true)
+    expect(listSafety(db).map((row) => row.provider)).toEqual(['opencode-cli'])
+  } finally {
+    temp.cleanup()
+  }
+})
+
+test('the first row of an agent on the default copies the default\'s fallback when the body names none', () => {
+  const temp = openTempStore('kinfold-inherited-fallback-')
+  const { db } = temp.store
+  const handlers = settingsHandlers(db, () => T0, () => {})
+  const free = { provider: 'openrouter' as const, model: 'a/b:free', credentialRef: null }
+  const main = { provider: 'claude-cli' as const, model: 'haiku', credentialRef: null, enabled: true }
+  expect(handlers.put({ host: '*', ...main, fallback: free }).ok).toBe(true)
+  const put = (host: string, change: object = {}) => {
+    const saved = handlers.put({ host, ...main, ...change })
+    return saved.ok ? saved.value.fallback ?? null : saved.error
+  }
+  expect(put('codex', { enabled: false })).toEqual(free)
+  // Its own row now: what that row holds stays.
+  expect(put('codex', { fallback: null })).toBeNull()
+  expect(put('codex')).toBeNull()
+  expect(put('claude-code', { fallback: null })).toBeNull()
+  // A main model on that service cannot have it, and that is no reason to refuse the save.
+  expect(put('opencode', { provider: 'openrouter', model: 'x/y' })).toBeNull()
+  temp.cleanup()
+})
+
+test('a save, or Check again, ends the wait of an unfinished safety check of the CLIs it names', () => {
+  const temp = openTempStore('kinfold-unfinished-check-')
+  const retried: string[] = []
+  const handlers = settingsHandlers(temp.store.db, () => T0, () => {}, () => ({ probeFailures: () => [], retryCheck: (provider) => void retried.push(provider) }))
+  const main = { host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true } as const
+  expect(handlers.put(main).ok).toBe(true)
+  expect(retried).toEqual([])
+  expect(handlers.put({ ...main, fallback: { provider: 'codex-cli', model: 'gpt-x', credentialRef: null } }).ok).toBe(true)
+  handlers.recheck('opencode-cli')
+  expect(retried).toEqual(['codex-cli', 'opencode-cli'])
+  temp.cleanup()
 })

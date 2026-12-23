@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test'
-import { cardLine, carryOnSwitch, formForService, keyFieldShown, localModelFill, MODE_HELP, modeOf, modelListEnabled, modelListNote, modelListQuery, namesFrom, serviceOf, settingsBodyFor } from '../../../../../dashboard/src/pages/settings/agents'
+import { type SettingsView, hasWarning } from '../../../../../dashboard/src/pages/settings/warnings'
+import { cardLine, hostEntries, MODE_HELP, modeOf, settingsBodyFor } from '../../../../../dashboard/src/pages/settings/agents'
+import { carryOnSwitch, formForService, keyFieldShown, localModelFill, modelListEnabled, modelListNote, modelListQuery, namesFrom, serviceOf } from '../../../../../dashboard/src/pages/settings/model-fields'
 
 const form = { provider: 'claude-cli', model: ' haiku ', credentialRef: '', endpoint: '', enabled: true }
 
@@ -154,4 +156,48 @@ test('the key name field is hidden for Local, which saves no key', () => {
   expect(keyFieldShown('openai-compatible', 'openai-compatible')).toBe(true)
   expect(keyFieldShown('preset:openrouter-free', 'openrouter')).toBe(true)
   expect(keyFieldShown('claude-cli', 'claude-cli')).toBe(false)
+})
+
+test('a closed card ends with the fallback it has', () => {
+  const row = { enabled: true, provider: 'claude-cli', model: 'haiku', fallback: { provider: 'openai-compatible', model: 'qwen2.5:7b', credentialRef: null, endpoint: LOCAL } }
+  expect(cardLine(row)).toBe('Default · Claude Code CLI · haiku · falls back to Local model (Ollama) · qwen2.5:7b')
+  expect(cardLine({ ...row, enabled: false })).toBe('Capture only, no summaries')
+  // Session text can go there, so a main model on this machine names it too.
+  const free = { provider: 'openrouter', model: 'g/x:free', credentialRef: null }
+  expect(cardLine({ enabled: true, provider: 'openai-compatible', model: 'qwen2.5:7b', endpoint: LOCAL, fallback: free })).toBe('Default · Local model (Ollama) · qwen2.5:7b · falls back to OpenRouter free model · g/x:free')
+})
+
+const view = (change: Partial<SettingsView>): SettingsView => ({ rows: [], effective: [], ...change })
+const inUse = { host: 'codex', main: 'claude-cli', fallback: 'openrouter/x', retryAt: 1, line: 'claude-cli is out of usage' }
+
+test('a usage limit is no warning for an agent on its fallback, and still one for the others', () => {
+  const limited = view({ backoff: [{ provider: 'claude-cli', errorClass: 'rate_limited', line: '' }], fallbacks: [inUse] })
+  expect(hasWarning(limited, 'codex', 'claude-cli')).toBe(false)
+  expect(hasWarning(limited, 'cursor', 'claude-cli')).toBe(true)
+  // An older hub sends no list.
+  expect(hasWarning({ ...limited, fallbacks: undefined }, 'codex', 'claude-cli')).toBe(true)
+})
+
+test('any other failure warns, fallback or not', () => {
+  const expired = view({ backoff: [{ provider: 'claude-cli', errorClass: 'auth_expired', line: '' }], fallbacks: [inUse] })
+  expect(hasWarning(expired, 'codex', 'claude-cli')).toBe(true)
+})
+
+test('the default card follows the agents that use the default', () => {
+  const settings = { provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true }
+  const limited = view({ backoff: [{ provider: 'claude-cli', errorClass: 'rate_limited', line: '' }], fallbacks: [inUse] })
+  expect(hasWarning({ ...limited, effective: [{ host: 'codex', settings: { ...settings, source: 'default-row' } }] }, '*', 'claude-cli')).toBe(false)
+  expect(hasWarning({ ...limited, effective: [{ host: 'codex', settings: { ...settings, source: 'host' } }] }, '*', 'claude-cli')).toBe(true)
+})
+
+test('the default card takes the problem of its unusable fallback from an agent that uses it', () => {
+  const star = { host: '*', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true }
+  const problem = 'fallback: unknown observer provider in observer_settings (default-row)'
+  const entries = hostEntries({
+    rows: [{ ...star, fallback: { provider: 'gone', model: 'm', credentialRef: null } }],
+    effective: [{ host: 'codex', settings: { ...star, source: 'default-row', fallbackProblem: problem } }],
+  })
+  const choice = entries.find((entry) => entry.host === '*')?.choice
+  expect(choice?.fallbackProblem).toBe(problem)
+  expect(choice?.fallback).toBeUndefined()
 })

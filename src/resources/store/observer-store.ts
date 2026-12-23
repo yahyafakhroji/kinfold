@@ -8,6 +8,8 @@ import { RULES_VERSION } from '../redaction/rules'
 import type { Database } from '../sqlite/types'
 
 export const MAX_OBSERVER_ATTEMPTS = 3
+/** A fallback model takes only events below this, so the last try is always the main model's. */
+export const MAX_FALLBACK_ATTEMPTS = MAX_OBSERVER_ATTEMPTS - 1
 /** Retry delay doubles per failed attempt: 30 s, then 60 s. */
 export const RETRY_BASE_MS = 30_000
 
@@ -36,6 +38,8 @@ export interface RunStart {
   model: string
   eventCount: number
   startedAt: number
+  /** The main provider a fallback run stood in for; absent or null for a main run. */
+  fallbackFor?: string | null
 }
 
 export interface ObservationRow {
@@ -81,14 +85,14 @@ export function getObserverSession(db: Database, sessionId: number): ObserverSes
   ).get({ sessionId })
 }
 
-/** Oldest first, so a batch reads as the session happened. */
-export function retryableEvents(db: Database, sessionId: number, now: number, limit: number): ObserverEvent[] {
+/** Oldest first, so a batch reads as the session happened. With `maxAttempts`, only events with fewer counted attempts, pending ones included. */
+export function retryableEvents(db: Database, sessionId: number, now: number, limit: number, maxAttempts?: number): ObserverEvent[] {
   return db.query<ObserverEvent, Record<string, number>>(
     `SELECT e.event_id AS eventId, e.session_id AS sessionId, e.prompt_number AS promptNumber, e.kind,
             e.tool_name AS toolName, coalesce(e.payload, '{}') AS payload, e.withheld, e.occurred_at AS occurredAt
-     FROM events e WHERE e.session_id = $sessionId AND ${RETRYABLE}
+     FROM events e WHERE e.session_id = $sessionId AND ${RETRYABLE}${maxAttempts === undefined ? '' : ' AND e.observer_attempts < $below'}
      ORDER BY e.occurred_at, e.event_id LIMIT $limit`,
-  ).all({ sessionId, now, limit, maxAttempts: MAX_OBSERVER_ATTEMPTS })
+  ).all({ sessionId, now, limit, maxAttempts: MAX_OBSERVER_ATTEMPTS, ...(maxAttempts === undefined ? {} : { below: maxAttempts }) })
 }
 
 /**
@@ -160,10 +164,10 @@ export function markPendingAgain(db: Database, eventIds: readonly string[]): voi
 }
 
 export function startRun(db: Database, run: RunStart): number {
-  const row = db.query<{ id: number }, Record<string, string | number>>(
-    `INSERT INTO observer_runs (session_id, host, provider, model, status, event_count, started_at)
-     VALUES ($sessionId, $host, $provider, $model, 'running', $eventCount, $startedAt) RETURNING id`,
-  ).get({ ...run })
+  const row = db.query<{ id: number }, Record<string, string | number | null>>(
+    `INSERT INTO observer_runs (session_id, host, provider, model, status, event_count, started_at, fallback_for)
+     VALUES ($sessionId, $host, $provider, $model, 'running', $eventCount, $startedAt, $fallbackFor) RETURNING id`,
+  ).get({ ...run, fallbackFor: run.fallbackFor ?? null })
   if (row === null) throw new Error('observer run insert returned no row')
   return row.id
 }

@@ -1,16 +1,18 @@
-// The setup wizard's questions: folder, agents, an observer per agent,
-// encryption, port, update check, the impact test, then a summary. It only asks; the answer set
-// goes to the plan, so a Ctrl-C or a closed stdin anywhere leaves nothing
-// written. Without a terminal, or under --yes, nothing is asked and each step
-// takes its flag, then the saved value, then the default.
+// The setup wizard's questions: folder, agents, an observer and its fallback
+// per agent, encryption, port, update check, the impact test, then a summary.
+// It only asks; the answer set goes to the plan, so a Ctrl-C or a closed
+// stdin anywhere leaves nothing written. Without a terminal, or under --yes,
+// nothing is asked and each step takes its flag, then the saved value, then
+// the default.
 
 import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
-import { checkEndpoint } from '../../../resources/observer/endpoint'
 import { LOCAL_ENDPOINT, PRESET_LABELS, listOllamaModels, listOpenRouterFreeModels } from '../../../resources/observer/free-models'
 import { FREE_HINT, type FreeListing, type FreeLists, type FreePick, type OllamaListing, askFreeModel, askLocalModel, heading, localChoice } from './free-choices'
-import { defaultModelFor, isEndpointProvider } from '../../../resources/observer/settings'
-import { type EndpointProvider, OBSERVER_PROVIDERS, type ObserverMode, type ObserverProvider, UNPROVEN_CLI_PROVIDERS, isCliLoginProvider, observerMode } from '../../../resources/observer/types'
+import { fallbackAsker } from './fallback-question'
+import { askEndpoint, askModel, providerChoice } from './provider-questions'
+import { isEndpointProvider } from '../../../resources/observer/settings'
+import { OBSERVER_PROVIDERS, type ObserverMode, type ObserverProvider, UNPROVEN_CLI_PROVIDERS, observerMode } from '../../../resources/observer/types'
 import { readDisplayFile } from '../../../resources/context/display-file'
 import { HOLDOUT_HOSTS } from '../../../resources/context/holdout'
 import { encodeRecoveryCode } from '../../../resources/sqlite/recovery'
@@ -23,7 +25,7 @@ import { INSTALL_PROFILES } from '../../../plugins/agents/install-profiles'
 import { type AgentProfile, type ProfileTable, capabilityBrief } from '../../../plugins/agents/profile'
 import type { OsName } from '../../../system/platform/platform'
 import { type HostDetection, type InstallHost, detectHosts, selectedHosts } from '../detect'
-import { type InstallEnv, platformOf } from '../../../resources/install-plan/env'
+import { type InstallEnv, noticeOf, platformOf } from '../../../resources/install-plan/env'
 import { keyStoreOf } from '../key-store-choice'
 import {
   type Candidate,
@@ -38,23 +40,18 @@ import {
   type ObserverFlag,
   chooseObserverWith,
   chooseObservers,
-  defaultEndpoint,
   defaultInput,
   describeInput,
-  endpointQuestion,
-  GOOSE_MODEL_HINT,
   flagInput,
-  listModelsFor,
-  modelProblem,
   newCredentialSession,
   offInput,
   pickAnother,
   selfObserverNote,
   settingsInputFor,
-  showModels,
   withMode,
 } from '../observer-choice'
 import { type MissingClis, missingClis } from '../observer-clis'
+import { fallbackText, settlePipedInput, withFallback } from '../observer-fallback'
 import { type PathAnswer, type PathFlag, pathQuestionNeeded, planPathSetup } from '../path-setup'
 import { PromptCancelled } from '../prompt/prompts'
 import type { Choice, Prompts } from '../../../resources/install-plan/ports'
@@ -290,15 +287,6 @@ async function pickAgents(env: InstallEnv, ask: Prompts | null, state: SetupStat
 
 type ProviderPick = 'current' | 'off' | ObserverProvider | 'unproven' | FreePick
 
-/** What an API provider asks for, shown beside it; a CLI provider's row says only whether its CLI is here. */
-const PROVIDER_HINTS: Readonly<Partial<Record<ObserverProvider, string>>> = {
-  'anthropic-api': 'your Anthropic API key',
-  'openai-api': 'your OpenAI API key',
-  'gemini-api': 'your Google AI Studio key',
-  'qwen-api': "your DashScope key and its region's address",
-  'openai-compatible': 'any OpenAI-style server: Ollama, LM Studio, Groq, DeepSeek…',
-}
-
 /** What the observer question for one agent works from. */
 interface CandidateContext {
   missing: MissingClis
@@ -307,30 +295,6 @@ interface CandidateContext {
   saved: ChoiceOptions['saved']
   embeddingUrl: ChoiceOptions['embeddingUrl']
   mode: ObserverMode | undefined
-}
-
-async function askModel(env: InstallEnv, ask: Prompts, host: InstallHost, provider: ObserverProvider, current: Candidate): Promise<string> {
-  // goose has no model list: its question says the format instead.
-  if (isCliLoginProvider(provider) && provider !== 'goose-cli') showModels(env, provider, await listModelsFor(env, provider))
-  const initial = current.input.provider === provider ? current.input.model : (defaultModelFor(provider) ?? '')
-  const format = provider === 'goose-cli' ? `, ${GOOSE_MODEL_HINT}` : ''
-  const check = (value: string): string | null => (value.trim() === '' ? 'a model name is needed' : modelProblem(provider, value.trim()))
-  const model = await ask.text(`Model for ${provider} on ${host}${format}:`, initial, check)
-  return model.trim()
-}
-
-async function askEndpoint(ask: Prompts, host: InstallHost, provider: EndpointProvider, current: Candidate, saved: ChoiceOptions['saved'], embeddingUrl: ChoiceOptions['embeddingUrl']): Promise<string> {
-  const fallback = current.input.provider === provider && current.input.endpoint !== undefined
-    ? current.input.endpoint
-    : defaultEndpoint(provider, host, saved, provider === 'openai-compatible' ? await embeddingUrl?.() : null)
-  const check = (value: string): string | null => {
-    const checked = checkEndpoint(provider, value.trim() === '' ? fallback : value)
-    return checked.ok ? null : checked.error
-  }
-  const answer = await ask.text(`${endpointQuestion(provider, host, fallback)}:`, '', check)
-  const checked = checkEndpoint(provider, answer.trim() === '' ? fallback : answer)
-  if (!checked.ok) throw new ChoiceError(checked.error)
-  return checked.value
 }
 
 /**
@@ -343,12 +307,7 @@ async function askEndpoint(ask: Prompts, host: InstallHost, provider: EndpointPr
  */
 function observerChoices(current: Candidate, missing: MissingClis, offerOff: boolean, ollama: OllamaListing): { choices: Choice<ProviderPick>[]; initial: ProviderPick } {
   const stale = missing.get(current.input.provider)
-  const providers = OBSERVER_PROVIDERS.map((provider): Choice<ProviderPick> => {
-    const reason = missing.get(provider)
-    const hint = PROVIDER_HINTS[provider]
-    if (reason !== undefined) return { value: provider, label: provider, disabled: reason }
-    return hint === undefined ? { value: provider, label: provider } : { value: provider, label: provider, hint }
-  })
+  const providers = OBSERVER_PROVIDERS.map((provider): Choice<ProviderPick> => providerChoice(provider, missing.get(provider)))
   // Listed so the reason is seen, never pickable: each would run an agent no live check has proven safe.
   const unproven = Object.entries(UNPROVEN_CLI_PROVIDERS).map(([provider, reason]): Choice<ProviderPick> => ({ value: 'unproven', label: provider, disabled: reason }))
   const first: Choice<ProviderPick> = {
@@ -417,7 +376,10 @@ async function observerFor(env: InstallEnv, ask: Prompts, profile: AgentProfile,
   for (let attempt = 0; attempt < MAX_CHOICE_ATTEMPTS; attempt += 1) {
     const candidate = await pick(attempt)
     const result = await chooseObserverWith(env, host, candidate, choice, session)
-    if (!('failed' in result)) return result
+    if ('failed' in result) continue
+    // An agent --observer answered is asked nothing more, unless its own fallback flag fails the check.
+    const asks = attempt > 0 || flag === undefined || choice.fallbacks?.some((entry) => entry.host === host) === true
+    return withFallback(env, result, choice, session, asks ? fallbackAsker(ask, { env, name: profile.name, clis, lists, saved, embeddingUrl: choice.embeddingUrl, unread: choice.fallbackUnread?.(host) === true }) : null)
   }
   throw new ChoiceError(`no working observer for ${host} after ${MAX_CHOICE_ATTEMPTS} tries`)
 }
@@ -427,7 +389,11 @@ type SavedEmbeddings = () => Promise<EmbeddingSettings | null>
 
 async function observersStep(env: InstallEnv, ask: Prompts | null, state: SetupState, flags: SetupFlags, choice: ChoiceOptions, agents: AgentsAnswer, profiles: ProfileTable, savedEmbeddings: SavedEmbeddings): Promise<ObserverChoice[]> {
   const { hosts } = agents
-  const saved = ask !== null || flags.yes ? savedObserversForYes(state, hosts, flags.observers) : undefined
+  // Read on every run: the plain prompt offers the saved mode and fallback, and an agent answered by --observer keeps its fallback.
+  const saved = savedObserversForYes(state, hosts, flags.observers)
+  for (const { host, provider } of state.unknownObservers ?? []) {
+    if (hosts.includes(host)) noticeOf(env)(`saved observer for ${host}: this Kinfold does not know its service ${JSON.stringify(provider)}, so the choice made here replaces it`)
+  }
   // Worked out at the first question and kept: a run that asks nothing (--yes, a flag for every agent) looks for no CLI.
   let found: Promise<MissingClis> | null = null
   const clis = (): Promise<MissingClis> => (found ??= missingClis(env, agents.detections, profiles))
@@ -444,7 +410,9 @@ async function observersStep(env: InstallEnv, ask: Prompts | null, state: SetupS
     return settings?.provider === 'local-llm' ? settings.llmUrl : null
   }
   const options: ChoiceOptions = {
-    ...choice, yes: choice.yes || flags.yes, flags: flags.observers, ...(saved === undefined ? {} : { saved }), missingClis: clis, observerNote, agentName: (host) => profiles[host].name, embeddingUrl,
+    ...choice, yes: choice.yes || flags.yes, flags: flags.observers, saved, fallbackUnread: (host) => state.observersError !== null || state.unreadFallbacks?.includes(host) === true,
+    strandedFallback: (host) => state.unknownObservers?.find((row) => row.host === host)?.fallback,
+    missingClis: clis, observerNote, agentName: (host) => profiles[host].name, embeddingUrl,
     offerClaudeToken: choice.offerClaudeToken === true || state.claudeLoginFailing === true,
   }
   if (ask === null) return chooseObservers(env, hosts, options)
@@ -452,9 +420,7 @@ async function observersStep(env: InstallEnv, ask: Prompts | null, state: SetupS
   const session = newCredentialSession()
   const choices: ObserverChoice[] = []
   for (const host of hosts) choices.push(await observerFor(env, ask, profiles[host], flags, options, saved, clis, lists, session))
-  if (options.observerTokenStdin === true && !choices.some((choice) => choice.input.enabled && choice.input.provider === 'claude-cli')) {
-    throw new ChoiceError('--observer-token-stdin is for the claude-cli observer, and no agent here uses it')
-  }
+  settlePipedInput(env, options, session, choices)
   return choices
 }
 
@@ -561,12 +527,15 @@ function commandRow(env: InstallEnv, answers: SetupAnswers, flags: SetupFlags): 
   return summary === null ? null : summary.startsWith(COMMAND_PREFIX) ? summary.slice(COMMAND_PREFIX.length) : summary
 }
 
+/** withFallback names no fallback only where a saved one could not be read, and that one is kept. */
+const reviewFallback = (input: ObserverChoice['input']): string => (input.enabled && input.fallback === undefined ? '; saved fallback kept, could not be read' : fallbackText(input))
+
 async function summaryStep(env: InstallEnv, ask: Prompts, answers: SetupAnswers, flags: SetupFlags, profiles: ProfileTable, embeddings: EmbeddingSettings | null = null): Promise<void> {
   const command = commandRow(env, answers, flags)
   const rows = [
     `Memory folder   ${tildeHome(env, answers.dataDir)}`,
     `Agents          ${answers.hosts.length === 0 ? 'none' : answers.hosts.join(', ')}`,
-    ...answers.observers.map((observer) => `Observer        ${observer.input.host}: ${describeInput(observer.input)} (${observer.check})`),
+    ...answers.observers.map((observer) => `Observer        ${observer.input.host}: ${describeInput(observer.input)} (${observer.check})${reviewFallback(observer.input)}`),
     `Encryption      ${ENCRYPTION_TEXT[answers.encryption.kind]}`,
     `Port            ${answers.port}`,
     `Updates         ${LEVEL_TEXT[updateLevel(answers)]}`,

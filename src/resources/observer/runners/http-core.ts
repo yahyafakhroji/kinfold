@@ -9,6 +9,9 @@ export const DEFAULT_HTTP_TIMEOUT_MS = 120_000
 /** Far above any observer answer (30 observations at their field limits), so only a runaway or hostile server reaches it. */
 export const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
+/** 402 is how some services say the account is out of credit, which is a usage limit like 429. */
+const USAGE_LIMIT_STATUSES = new Set([402, 429])
+
 export type FetchFn = (url: string, init: RequestInit) => Promise<Response>
 
 export interface JsonPost {
@@ -64,7 +67,8 @@ export async function postJson(request: JsonPost): Promise<unknown> {
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => {})
-    throw new ObserverError('http_error', `${request.label} answered ${response.status}`)
+    const errorClass = USAGE_LIMIT_STATUSES.has(response.status) ? 'rate_limited' : 'http_error'
+    throw new ObserverError(errorClass, `${request.label} answered ${response.status}`)
   }
   let text: string
   try {

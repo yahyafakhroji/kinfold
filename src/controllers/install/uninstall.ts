@@ -95,7 +95,7 @@ export function hostUnwireActions(env: InstallEnv, host: InstallHost): Action[] 
 /** Every ref setup can write, plus any ref a stored setting names; only those present are removed. A dry run asks the daemon nothing (only /health is allowed). */
 async function ourRefs(env: InstallEnv, dryRun: boolean): Promise<string[]> {
   const read = dryRun ? null : await getObserverSettings(env)
-  const named = read?.ok === true ? read.view.rows.map((row) => row.credentialRef).filter((ref): ref is string => ref !== null) : []
+  const named = read?.ok === true ? read.view.rows.flatMap((row) => [row.credentialRef, row.fallback?.credentialRef]).filter((ref): ref is string => typeof ref === 'string') : []
   return [...new Set([...Object.values(DEFAULT_CREDENTIAL_REFS), OPENAI_COMPATIBLE_CREDENTIAL_REF, ...named])].filter((ref) => !isSystemCredentialRef(ref))
 }
 

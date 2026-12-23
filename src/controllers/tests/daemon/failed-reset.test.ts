@@ -3,6 +3,7 @@ import { type TempStore, T0, fakeRunner, openTempStore, seedEvent, seedSession }
 import type { CredentialProvider } from '../../../resources/secrets/credentials'
 import { LEGACY_FINGERPRINT_SCHEME, MASTER_FINGERPRINT_SCHEME } from '../../../resources/secrets/fingerprint'
 import { MAX_OBSERVER_ATTEMPTS, finishRun, startRun } from '../../../resources/store/observer-store'
+import { upsertObserverSettings } from '../../../resources/store/observer-settings-store'
 import { providerBackoff } from '../../../resources/observer/backoff'
 import { startDaemon } from '../../daemon/daemon'
 import { BACKOFF_HOSTS_WINDOW_MS, CREDENTIAL_RECHECK_MS, checkFailedResets, createResetMemo } from '../../daemon/failed-reset'
@@ -242,4 +243,25 @@ test.each(['default', 'save'] as const)('a fingerprint stored before schedules e
   )
   expect(check()).toEqual([])
   expect(states(claude)[0]).toEqual({ state: 'failed', attempts: 3 })
+})
+
+test('a new key for a fallback alone ends the wait of its provider, and the first sight of one does not', () => {
+  const { db } = temp.store
+  upsertObserverSettings(db, { host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, fallback: { provider: 'openrouter', model: 'a/b', credentialRef: null } }, 1)
+  const session = seedSession(temp.store, 'claude-code', 'cc-1')
+  for (const [provider, error] of [['claude-cli', 'rate_limited: x'], ['openrouter', 'credential_missing: no keychain entry for openrouter']] as const) {
+    const id = startRun(db, { sessionId: session, host: 'claude-code', provider, model: 'm', eventCount: 1, startedAt: T0 - 10_000 })
+    finishRun(db, id, 'failed', error, T0 - 9_000)
+  }
+  check()
+  expect(providerBackoff(db, 'openrouter')).not.toBeNull()
+  check()
+  expect(providerBackoff(db, 'openrouter')).not.toBeNull()
+  credential = KEY_V1
+  expect(check()).toEqual([])
+  expect(providerBackoff(db, 'openrouter')).toBeNull()
+  // The main model's own wait has nothing to do with that key.
+  expect(providerBackoff(db, 'claude-cli')).not.toBeNull()
+  expect(logs).toContain('observer fallback key changed host=claude-code provider=openrouter')
+  expect(logs.join('\n')).not.toContain(KEY_V1)
 })

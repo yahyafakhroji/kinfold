@@ -628,12 +628,23 @@ const V21_OBSERVER_SCHEDULE = `
 ALTER TABLE observer_settings ADD COLUMN schedule TEXT NOT NULL DEFAULT 'default' CHECK (schedule IN ('default', 'save'));
 `
 
+// v22: an agent's fallback model, used only while its main model is out of
+//   usage. All four columns are NULL when there is none. A run made by the
+//   fallback names the main provider it stood in for in fallback_for.
+const V22_OBSERVER_FALLBACK = `
+ALTER TABLE observer_settings ADD COLUMN fallback_provider TEXT;
+ALTER TABLE observer_settings ADD COLUMN fallback_model TEXT;
+ALTER TABLE observer_settings ADD COLUMN fallback_credential_ref TEXT;
+ALTER TABLE observer_settings ADD COLUMN fallback_endpoint TEXT;
+ALTER TABLE observer_runs ADD COLUMN fallback_for TEXT;
+`
+
 /** Index i holds the migration that takes user_version from i to i + 1. */
 export const MIGRATIONS: readonly string[] = [
   V1_CORE + V1_MEMORY + V1_DELIVERY, V2_OBSERVER, V3_CONTEXT, V4_DATA_CONTROL, V5_LINKS, V6_USAGE, V7_SHARED_SUMMARIES, V8_VECTORS, V9_RELATED_SERVED,
   V10_OBSERVER_SAFETY, V11_VECTOR_SPACE_INDEX, V12_VISIBLE, V13_LATE_AND_INDEXES,
   V14_OBSERVER_ENDPOINT, V15_EMBEDDING_SPACES, V16_PROJECT_MERGES, V17_RECALL_INDEX, V18_DASHBOARD_RECORDS, V19_SCAN_INDEXES,
-  V20_SUMMARIES_BY_TIME, V21_OBSERVER_SCHEDULE,
+  V20_SUMMARIES_BY_TIME, V21_OBSERVER_SCHEDULE, V22_OBSERVER_FALLBACK,
 ]
 
 /**
