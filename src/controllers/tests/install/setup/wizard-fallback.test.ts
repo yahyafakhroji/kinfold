@@ -44,7 +44,7 @@ const FREE_ROW = 'Uses OpenRouter free model'
 const OTHER_ROW = 'Uses another model…'
 const SAME = 'same service as the main model'
 const OLLAMA_NOT_FOUND = 'Ollama not found; install it from ollama.com and run kinfold install again'
-const OLLAMA_NO_CHAT = 'Ollama has no chat models; run ollama pull qwen2.5:3b and run kinfold install again'
+const OLLAMA_NO_CHAT = 'Ollama has no chat models; run ollama pull qwen2.5:7b and run kinfold install again'
 
 const OLLAMA_URL = 'http://127.0.0.1:11434/api/tags'
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/models'

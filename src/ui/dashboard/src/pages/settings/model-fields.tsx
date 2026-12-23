@@ -59,7 +59,7 @@ const PRESETS: readonly { value: string; label: string }[] = [
 ]
 const FREE_NOTE = 'Free. Needs the OpenRouter key. The text goes to OpenRouter, and free models may log it.'
 const NO_OLLAMA_NOTE = 'Ollama not found. Install it from ollama.com, then reload this page.'
-const NO_CHAT_MODELS_NOTE = 'Ollama has no chat models. Run ollama pull qwen2.5:3b, then reload this page.'
+const NO_CHAT_MODELS_NOTE = 'Ollama has no chat models. Run ollama pull qwen2.5:7b, then reload this page.'
 const KEY_ENTRIES: Readonly<Record<string, string>> = { openrouter: 'openrouter', 'anthropic-api': 'anthropic', 'openai-api': 'openai', 'gemini-api': 'gemini', 'qwen-api': 'dashscope', 'openai-compatible': 'none (a local server)' }
 const ENDPOINTS: Readonly<Record<string, string>> = { 'qwen-api': 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', 'openai-compatible': 'http://127.0.0.1:11434/v1' }
 
@@ -161,7 +161,7 @@ export function localModelFill(model: string, carried: string | null, listed: re
 }
 
 /** The order install suggests a Local model in (src/resources/observer/free-models.ts), mirrored here since the dashboard does not import from src/resources. */
-const LOCAL_PREFERENCE: readonly string[] = ['qwen2.5:3b', 'llama3.2:3b', 'qwen2.5', 'llama3.2']
+const LOCAL_PREFERENCE: readonly string[] = ['qwen2.5:7b', 'llama3.1:8b', 'qwen2.5:3b', 'llama3.2:3b', 'qwen2.5', 'llama3.2']
 
 function suggestedLocal(listed: readonly string[]): string | null {
   for (const prefix of LOCAL_PREFERENCE) {

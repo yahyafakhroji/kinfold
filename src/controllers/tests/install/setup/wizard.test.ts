@@ -1062,7 +1062,7 @@ const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models'
 const LOCAL_HINT = 'free, on this machine, nothing leaves it'
 const FREE_HINT = 'free, needs the OpenRouter key · text goes to OpenRouter, free models may log it'
 const OLLAMA_NOT_FOUND = 'Ollama not found; install it from ollama.com and run kinfold install again'
-const OLLAMA_NO_CHAT = 'Ollama has no chat models; run ollama pull qwen2.5:3b and run kinfold install again'
+const OLLAMA_NO_CHAT = 'Ollama has no chat models; run ollama pull qwen2.5:7b and run kinfold install again'
 
 type Answer = 'down' | 'html' | unknown
 

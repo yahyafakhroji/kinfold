@@ -489,7 +489,7 @@ test('a bare local with only embedding models says Ollama has no chat models', a
   listingsFetch(world, { ollama: () => json({ models: [{ name: 'nomic-embed-text:latest' }, { name: 'x', details: { family: 'bert' } }] }) })
   const [choice] = await chooseObservers(world.env, ['claude-code'], { ...options, skipCheck: true, missingClis: async () => new Map() })
   expect(choice?.input.enabled).toBe(false)
-  expect(world.out).toContain('Ollama has no chat models; run ollama pull qwen2.5:3b and run kinfold install again')
+  expect(world.out).toContain('Ollama has no chat models; run ollama pull qwen2.5:7b and run kinfold install again')
 })
 
 test('local:<model> typed at the prompt keeps the Ollama address without asking for one or listing', async () => {
