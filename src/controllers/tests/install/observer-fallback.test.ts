@@ -178,10 +178,32 @@ test('a key store that cannot be asked does not stop a saved fallback from being
   expect((await choose(w, { ...yes, saved: savedAs({ ...MAIN, provider: 'codex-cli', fallback: ANTHROPIC }) })).input.fallback).toEqual(ANTHROPIC)
 })
 
-test('--observer-token-stdin with only a saved claude-cli fallback is refused rather than dropped', async () => {
+test('--observer-token-stdin gives a saved claude-cli fallback its token, untested like any kept choice', async () => {
   const w = make({ stdin: 'sk-ant-oat01-FAKE' })
   const claude: ObserverFallback = { provider: 'claude-cli', model: 'haiku', credentialRef: null }
-  await expect(choose(w, { ...yes, observerTokenStdin: true, saved: savedAs({ ...OPENROUTER_MAIN, fallback: claude }) })).rejects.toThrow('name a saved claude-cli fallback with --observer-fallback to give it one')
+  const choice = await choose(w, { ...yes, observerTokenStdin: true, saved: savedAs({ ...OPENROUTER_MAIN, fallback: claude }) })
+  expect(choice).toMatchObject({ credential: null, input: { fallback: claude }, fallbackCredential: { ref: CLAUDE_TOKEN_REF, value: 'sk-ant-oat01-FAKE' } })
+  expect(choice.credentialNote).toContain('long-lived token for claude-cli will be stored')
+  expect(w.checks).toEqual([])
+})
+
+test('--observer-token-stdin is still refused when no agent that is on uses claude-cli', async () => {
+  const w = make({ stdin: 'sk-ant-oat01-FAKE' })
+  const claude: ObserverFallback = { provider: 'claude-cli', model: 'haiku', credentialRef: null }
+  for (const saved of [OPENROUTER_MAIN, { ...OPENROUTER_MAIN, enabled: false, fallback: claude }]) {
+    await expect(choose(w, { ...yes, observerTokenStdin: true, saved: savedAs(saved) })).rejects.toThrow('--observer-token-stdin is for the claude-cli observer, and no agent here uses it')
+  }
+})
+
+const KEY_NOT_READ = 'the key on stdin was not used: no choice in this run asked for one. To store it for a saved fallback, name that fallback with --observer-fallback'
+
+test('a key piped while only a saved fallback could use it is said to be unused', async () => {
+  const w = make({ keychainRefs: [], stdin: 'piped-key' })
+  await choose(w, { ...yes, credentialStdin: true, replaceCredential: true, saved: savedAs({ ...MAIN, fallback: ANTHROPIC }) })
+  expect(w.out).toEqual([KEY_MISSING, KEY_NOT_READ])
+  w.out.length = 0
+  await choose(w, { ...yes, credentialStdin: true, saved: savedAs({ ...MAIN, fallback: LOCAL }) })
+  expect(w.out).toEqual([])
 })
 
 // ---- saved settings that could not be read ------------------------------------------
@@ -300,11 +322,13 @@ test('withFallback refuses a same-service answer from any asker and asks it agai
   expect(w.out).toContain(SAME_SERVICE_FALLBACK)
 })
 
-test('wantsFallback is false for Off and for a loopback OpenAI-compatible server only', () => {
+test('wantsFallback is false for Off and for a model on this machine only', () => {
   expect(wantsFallback(MAIN)).toBe(true)
   expect(wantsFallback({ ...MAIN, enabled: false })).toBe(false)
   expect(wantsFallback(settingsInputFor(HOST, 'openai-compatible', 'm', LOCAL_ENDPOINT))).toBe(false)
   expect(wantsFallback(settingsInputFor(HOST, 'openai-compatible', 'm', 'https://h.example.com/v1'))).toBe(true)
+  expect(wantsFallback(settingsInputFor(HOST, 'goose-cli', 'ollama/qwen2.5:7b'))).toBe(false)
+  expect(wantsFallback(settingsInputFor(HOST, 'goose-cli', 'anthropic/claude-haiku-5-5'))).toBe(true)
 })
 
 test('fallbackText names the fallback, and is empty without one or while the agent is off', () => {
@@ -319,6 +343,6 @@ test('the plain question offers Enter to keep a saved fallback that could not be
   const asked = recordingAsk(w)
   const unread: ChoiceOptions = { ...options, saved: savedAs(MAIN), fallbackUnread: () => true }
   expect((await choose(w, unread)).input).not.toHaveProperty('fallback')
-  expect(fallbackQuestions(asked)).toEqual(['When claude-cli/haiku is out of usage, Claude Code: wait, local, openrouter-free or provider:model (Enter to keep the saved one) > '])
+  expect(fallbackQuestions(asked)).toEqual(['When claude-cli/haiku is out of usage, Claude Code: wait, local, openrouter-free or provider:model (Enter to keep the saved one, if there is one) > '])
   expect((await choose(w, unread)).input.fallback).toBeNull()
 })

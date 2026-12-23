@@ -44,8 +44,10 @@ export interface SetupState {
    * daemon answered (install asks it again) or nothing could be read. A saved choice for one still gets its PUT.
    */
   failedProviders: readonly string[]
-  /** Agents whose saved fallback names a provider this build does not know, so `observers` leaves it out. */
+  /** Agents whose saved fallback `observers` leaves out: this build does not know its provider, or the main model's. */
   unreadFallbacks?: readonly InstallHost[]
+  /** Saved rows whose main provider this build does not know, so `observers` leaves them out. */
+  unknownObservers?: readonly UnknownObserver[]
   /** The running daemon backs off on a claude-cli login that expired or is missing, so setup offers a long-lived token. */
   claudeLoginFailing?: boolean
   encryption: 'on' | 'off' | 'new'
@@ -74,6 +76,12 @@ function isInstallHost(host: string): host is InstallHost {
   return (INSTALL_HOSTS as readonly string[]).includes(host)
 }
 
+/** A row a newer build or a hand edit saved. */
+export interface UnknownObserver {
+  host: InstallHost
+  provider: string
+}
+
 interface RowLike {
   host: string
   provider: string
@@ -90,7 +98,15 @@ function isUnknownFallback(row: RowLike): boolean {
   return row.fallback !== undefined && !OBSERVER_PROVIDERS.includes(row.fallback.provider)
 }
 
-const unreadFallbacks = (rows: readonly RowLike[]): InstallHost[] => rows.filter(isUnknownFallback).map((row) => row.host).filter(isInstallHost)
+const isKnownProvider = (provider: string): boolean => (OBSERVER_PROVIDERS as readonly string[]).includes(provider)
+
+/** What `toMap` leaves out of the rows. */
+function leftOut(rows: readonly RowLike[]): { unreadFallbacks: InstallHost[]; unknownObservers: UnknownObserver[] } {
+  return {
+    unreadFallbacks: rows.flatMap((row) => (isInstallHost(row.host) && row.fallback !== undefined && (isUnknownFallback(row) || !isKnownProvider(row.provider)) ? [row.host] : [])),
+    unknownObservers: rows.flatMap(({ host, provider }) => (isInstallHost(host) && !isKnownProvider(provider) ? [{ host, provider }] : [])),
+  }
+}
 
 function toMap(rows: readonly RowLike[]): Map<InstallHost, ObserverSettingsInput> {
   const map = new Map<InstallHost, ObserverSettingsInput>()
@@ -179,6 +195,7 @@ interface SavedObservers {
   error: string | null
   failedProviders: string[]
   unreadFallbacks?: InstallHost[]
+  unknownObservers?: UnknownObserver[]
   claudeLoginFailing?: boolean
 }
 
@@ -190,12 +207,12 @@ async function savedObservers(env: InstallEnv, dataDir: string): Promise<SavedOb
     // An older daemon sends no backoff list.
     const backoff = Array.isArray(read.view.backoff) ? read.view.backoff : []
     const claudeLoginFailing = backoff.some((entry) => entry.provider === 'claude-cli' && LOGIN_FAILURES.has(entry.errorClass))
-    return { map: toMap(read.view.rows), error: null, failedProviders: [], unreadFallbacks: unreadFallbacks(read.view.rows), claudeLoginFailing }
+    return { map: toMap(read.view.rows), error: null, failedProviders: [], ...leftOut(read.view.rows), claudeLoginFailing }
   }
   try {
     if (fileState(join(dataDir, DB_FILE)) === 'new') return { map: new Map(), error: null, failedProviders: [] }
     const state = readStoreState(env, dataDir)
-    return { map: toMap(state.rows), error: null, failedProviders: state.failedProviders, unreadFallbacks: unreadFallbacks(state.rows) }
+    return { map: toMap(state.rows), error: null, failedProviders: state.failedProviders, ...leftOut(state.rows) }
   } catch {
     return { map: new Map(), error: UNREADABLE_OBSERVERS, failedProviders: [] }
   }
@@ -243,6 +260,7 @@ export async function readSetupState(env: InstallEnv, options: SetupStateOptions
     observersError: observers.error,
     failedProviders: observers.failedProviders,
     unreadFallbacks: observers.unreadFallbacks ?? [],
+    unknownObservers: observers.unknownObservers ?? [],
     claudeLoginFailing: observers.claudeLoginFailing === true,
     encryption: ({ plain: 'off', encrypted: 'on', new: 'new' } as const)[fileState(join(dataDir, DB_FILE))],
     // A configured service without the port key runs the daemon on its default port.

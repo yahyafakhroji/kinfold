@@ -72,6 +72,12 @@ test('a fallback in use follows the agents and stands in for the backoff line', 
   ])
 })
 
+test('agents on the same fallback share one line, and another fallback has its own', async () => {
+  const other = { ...inUse('opencode'), line: `${IN_USE} (other)` }
+  const w = await statusWith({ effective: [], backoff: [], fallbacks: [inUse('claude-code'), other, inUse('codex')] })
+  expect(observerOutput(w)).toEqual([`  observer fallback in use (claude-code, codex): ${IN_USE}`, `  observer fallback in use (opencode): ${IN_USE} (other)`])
+})
+
 test('the backoff line stays while another agent on that provider has no fallback in use', async () => {
   const w = await statusWith({
     effective: [agent('claude-code', { fallback: LOCAL }), agent('codex')],

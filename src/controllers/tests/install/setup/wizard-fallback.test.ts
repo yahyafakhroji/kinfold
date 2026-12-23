@@ -13,7 +13,7 @@ import { openStore } from '../../../../resources/store/db'
 import { type ObserverSettingsInput, upsertObserverSettings } from '../../../../resources/store/observer-settings-store'
 import { LOCAL_SETTINGS } from '../../../../resources/vectors/embedding-settings'
 import type { InstallHost } from '../../../install/detect'
-import { ChoiceError, type ChoiceOptions, settingsInputFor } from '../../../install/observer-choice'
+import { type ChoiceOptions, settingsInputFor } from '../../../install/observer-choice'
 import { createPrompts } from '../../../install/prompt/prompts'
 import { type SetupState, readSetupState } from '../../../install/setup/prefill'
 import { type SetupAnswers, runWizard } from '../../../install/setup/wizard'
@@ -303,8 +303,8 @@ const UNREAD = { saved: MAIN, state: { unreadFallbacks: [HOST] } } satisfies Run
 
 test('a saved fallback that could not be read has a first row of its own, and Enter leaves it as it is stored', async () => {
   const result = await run(UNREAD)
-  expect(rowsOf(result, FALLBACK).slice(0, 2)).toEqual([{ label: 'Keeps the saved fallback', hint: 'could not be read' }, WAITS_ROW])
-  expect(startOf(result, FALLBACK)).toBe('Keeps the saved fallback')
+  expect(rowsOf(result, FALLBACK).slice(0, 2)).toEqual([{ label: 'Keeps the saved fallback, if there is one', hint: 'could not be read' }, WAITS_ROW])
+  expect(startOf(result, FALLBACK)).toBe('Keeps the saved fallback, if there is one')
   expect(result.answers.observers[0]?.input).not.toHaveProperty('fallback')
   expect(result.w.out).toContain('fallback for claude-code: the saved one could not be read; if there is one, it is kept')
   expect(result.summary).toContain('Observer        claude-code: claude-cli/haiku (unchanged); saved fallback kept, could not be read')
@@ -329,14 +329,19 @@ test('a saved fallback whose CLI is gone says so on its row', async () => {
 
 const CLAUDE_FALLBACK: ObserverFallback = { provider: 'claude-cli', model: 'haiku', credentialRef: null }
 
-test('--observer-token-stdin is taken for a claude-cli fallback chosen here, and refused for one only kept', async () => {
+test('--observer-token-stdin is taken for a claude-cli fallback, chosen here or kept', async () => {
   const token = { stdin: 'sk-ant-oat01-FAKE\n' }
   const chosen = await run({ saved: OPENROUTER_MAIN, choice: { observerTokenStdin: true, fallbacks: [{ host: HOST, fallback: CLAUDE_FALLBACK }] }, world: token })
   expect(chosen.answers.observers[0]?.fallbackCredential).toEqual({ ref: CLAUDE_TOKEN_REF, value: 'sk-ant-oat01-FAKE' })
   await chosen.w.cleanup()
-  const kept = run({ saved: { ...OPENROUTER_MAIN, fallback: CLAUDE_FALLBACK }, choice: { observerTokenStdin: true }, world: token })
-  await expect(kept).rejects.toBeInstanceOf(ChoiceError)
-  await expect(kept).rejects.toThrow('name a saved claude-cli fallback with --observer-fallback')
+  const kept = await run({ saved: { ...OPENROUTER_MAIN, fallback: CLAUDE_FALLBACK }, choice: { observerTokenStdin: true }, world: token })
+  expect(kept.answers.observers[0]).toMatchObject({ input: { fallback: CLAUDE_FALLBACK }, fallbackCredential: { ref: CLAUDE_TOKEN_REF, value: 'sk-ant-oat01-FAKE' } })
+})
+
+test('a saved main model on a service this build does not know is named before the choice that replaces it', async () => {
+  const result = await run({ state: { unknownObservers: [{ host: HOST, provider: 'nope' }, { host: 'codex', provider: 'nope' }], unreadFallbacks: [HOST] } })
+  expect(result.w.out.filter((line) => line.startsWith('saved observer for'))).toEqual(['saved observer for claude-code: this Kinfold does not know its service "nope", so the choice made here replaces it'])
+  expect(result.answers.observers[0]?.input).not.toHaveProperty('fallback')
 })
 
 test('the review names each agent\'s fallback', async () => {

@@ -40,7 +40,7 @@ function localRow(choice: ObserverChoice, ollama: OllamaListing, current: Candid
 
 /** The saved fallback's row, with a caution when its CLI is gone; one that could not be read is offered unnamed. */
 async function keepRows(saved: ObserverFallback | null, context: FallbackContext): Promise<Choice<FallbackPick>[]> {
-  if (saved === null) return context.unread ? [{ value: 'keep', label: 'Keeps the saved fallback', hint: 'could not be read' }] : []
+  if (saved === null) return context.unread ? [{ value: 'keep', label: 'Keeps the saved fallback, if there is one', hint: 'could not be read' }] : []
   const stale = (await context.clis()).get(saved.provider)
   return [{ value: 'keep', label: `Keeps ${observerLabel(saved)}`, hint: 'saved', ...(stale === undefined ? {} : { warn: pickAnother(stale) }) }]
 }

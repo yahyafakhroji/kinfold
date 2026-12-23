@@ -31,6 +31,9 @@ import {
   withObserverEndpoint,
 } from './observer-choice'
 
+/** Goose's provider for Ollama, in a goose-cli model's name. */
+const GOOSE_LOCAL_PREFIX = 'ollama/'
+
 /** `--observer-fallback <host>=...`; null for none. */
 export interface FallbackFlag {
   host: InstallHost
@@ -40,9 +43,9 @@ export interface FallbackFlag {
 /** Asks which fallback the agent gets. `saved` is the one it has, when that still fits the main model; origin 'saved' keeps it untested. */
 export type AskFallback = (choice: ObserverChoice, saved: ObserverFallback | null) => Promise<{ fallback: ObserverFallback | null; origin: 'prompt' | 'saved' }>
 
-/** Whether a fallback could ever run: not while the agent is off, nor for a server on this machine, which has no usage limit. */
+/** Whether to ask about a fallback: not while the agent is off, nor for a model on this machine, which rarely has a usage limit. A saved or flagged one is used either way. */
 export function wantsFallback(input: ObserverSettingsInput): boolean {
-  if (!input.enabled) return false
+  if (!input.enabled || (input.provider === 'goose-cli' && input.model.startsWith(GOOSE_LOCAL_PREFIX))) return false
   return !(input.provider === 'openai-compatible' && input.endpoint !== undefined && isLoopbackEndpoint(input.endpoint))
 }
 
@@ -55,14 +58,20 @@ export function providersOf(input: ObserverSettingsInput): ObserverProvider[] {
   return input.fallback ? [input.provider, input.fallback.provider] : [input.provider]
 }
 
-/** Refuses --observer-token-stdin when nothing read the token: a kept fallback never reads stdin, so it does not count. */
-export function requireTokenUser(choices: readonly ObserverChoice[]): void {
+/**
+ * What piped input needs once every agent has its choice. A token no agent
+ * uses is refused; a key only a kept fallback could use is said to be unused,
+ * since a kept fallback never takes a key that may be meant for a main model.
+ */
+export function settlePipedInput(env: InstallEnv, options: ChoiceOptions, session: CredentialSession, choices: readonly ObserverChoice[]): void {
   const enabled = choices.filter((choice) => choice.input.enabled)
-  if (enabled.some((choice) => choice.input.provider === 'claude-cli' || (choice.input.fallback?.provider === 'claude-cli' && choice.fallbackCredential))) return
-  const kept = enabled.some((choice) => choice.input.fallback?.provider === 'claude-cli')
-  throw new ChoiceError(kept
-    ? '--observer-token-stdin is for a claude-cli observer chosen in this run; name a saved claude-cli fallback with --observer-fallback to give it one'
-    : '--observer-token-stdin is for the claude-cli observer, and no agent here uses it')
+  if (options.observerTokenStdin === true && !enabled.some((choice) => providersOf(choice.input).includes('claude-cli'))) {
+    throw new ChoiceError('--observer-token-stdin is for the claude-cli observer, and no agent here uses it')
+  }
+  if (!options.credentialStdin || options.dryRun || session.stdinUsed) return
+  // A kept fallback has no check of its own.
+  const keptWithKey = enabled.some(({ input: { host, fallback }, fallbackCheck }) => fallback && fallbackCheck === undefined && credentialRefFor(asSettings({ host, enabled: true, ...fallback })) !== null)
+  if (keptWithKey) noticeOf(env)('the key on stdin was not used: no choice in this run asked for one. To store it for a saved fallback, name that fallback with --observer-fallback')
 }
 
 /** Whether saving `input` leaves `saved` as it is; an input naming no fallback keeps the saved one. */
@@ -128,7 +137,7 @@ export function plainFallbackAsker(env: InstallEnv, options: ChoiceOptions): Ask
     const host = choice.input.host as InstallHost
     // The model and address questions suggest what the agent's saved row holds, which here is its fallback.
     const aware: ChoiceOptions = saved === null ? options : { ...options, saved: new Map([...(options.saved ?? []), [host, { host, enabled: true, ...saved }]]) }
-    const enter = saved !== null ? `Enter for ${observerLabel(saved)}` : options.fallbackUnread?.(host) === true ? 'Enter to keep the saved one' : 'Enter for wait'
+    const enter = saved !== null ? `Enter for ${observerLabel(saved)}` : options.fallbackUnread?.(host) === true ? 'Enter to keep the saved one, if there is one' : 'Enter for wait'
     const question = `When ${choice.input.provider}/${choice.input.model} is out of usage, ${options.agentName?.(host) ?? host}: wait, local, openrouter-free or provider:model (${enter}) > `
     for (let attempt = 0; attempt < MAX_CHOICE_ATTEMPTS; attempt += 1) {
       const answer = (await env.io.ask(question)).trim()
@@ -165,7 +174,8 @@ function noteMissingKey(env: InstallEnv, host: InstallHost, fallback: ObserverFa
  * The choice with its fallback settled: the flag's, else the one `ask` gives,
  * else the saved one. A new fallback that fails its check is asked for again,
  * never the main model; with no one to ask, it ends the install. A kept one is
- * neither tested nor asked for a key. Off runs no model, so its fallback is
+ * neither tested nor asked for a key; a claude-cli one takes the token
+ * --observer-token-stdin gives, which can be for nothing else. Off runs no model, so its fallback is
  * saved untested. A saved one that could not be read stays out of the input,
  * which leaves the stored one alone.
  */
@@ -192,7 +202,10 @@ export async function withFallback(env: InstallEnv, choice: ObserverChoice, opti
     if (!choice.input.enabled) return settled(picked.fallback)
     if (picked.origin === 'saved') {
       noteMissingKey(env, host, picked.fallback, session)
-      return settled(picked.fallback)
+      const kept = settled(picked.fallback)
+      if (options.observerTokenStdin !== true || picked.fallback.provider !== 'claude-cli') return kept
+      const given = await chooseObserverWith(env, host, { input: { host, enabled: true, ...picked.fallback }, origin: 'saved' }, options, session)
+      return 'failed' in given ? kept : { ...kept, fallbackCredential: given.credential, credentialNote: `${choice.credentialNote}; fallback: ${given.credentialNote}` }
     }
     const result = await chooseObserverWith(env, host, { input: { host, enabled: true, ...picked.fallback }, origin: picked.origin }, options, session)
     if (!('failed' in result)) return { ...settled(picked.fallback), fallbackCredential: result.credential, fallbackCheck: result.check, credentialNote: `${choice.credentialNote}; fallback: ${result.credentialNote}` }

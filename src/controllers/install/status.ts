@@ -156,8 +156,11 @@ function waitingLines(view: ObserverSettingsView): string[] {
     const users = view.effective.filter((entry) => 'settings' in entry && entry.settings.enabled && entry.settings.provider === provider)
     return users.length > 0 && users.every((entry) => covered.has(entry.host))
   }
+  // Agents on the same two models read the same line, so they share it.
+  const lines = [...new Set(fallbacks.map((entry) => entry.line))]
+  const hostsOn = (line: string): string => fallbacks.filter((entry) => entry.line === line).map((entry) => entry.host).join(', ')
   return [
-    ...fallbacks.map((entry) => `  observer fallback in use (${entry.host}): ${entry.line}`),
+    ...lines.map((line) => `  observer fallback in use (${hostsOn(line)}): ${line}`),
     ...backoff.filter((entry) => !stoodIn(entry.provider)).map((entry) => `  observer backing off: ${entry.line}`),
   ]
 }

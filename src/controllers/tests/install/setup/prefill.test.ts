@@ -122,6 +122,16 @@ test('a saved row keeps its fallback in the prefilled choice, and one on an unkn
   expect(state.unreadFallbacks).toEqual(['opencode'])
 })
 
+test('a saved row on an unknown main provider is reported with its fallback, so install says so and keeps the fallback', async () => {
+  const w = make()
+  await markInstalled(w)
+  seedPlainStore(w, { ...HAIKU, provider: 'nope' as 'openrouter', fallback: { provider: 'openrouter', model: 'm', credentialRef: null } })
+  const state = await readSetupState(w.env)
+  expect(state.observers.has('opencode')).toBe(false)
+  expect(state.unknownObservers).toEqual([{ host: 'opencode', provider: 'nope' }])
+  expect(state.unreadFallbacks).toEqual(['opencode'])
+})
+
 test('observers come from the store when the daemon is down', async () => {
   const w = make()
   await markInstalled(w)

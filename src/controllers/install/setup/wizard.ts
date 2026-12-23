@@ -25,7 +25,7 @@ import { INSTALL_PROFILES } from '../../../plugins/agents/install-profiles'
 import { type AgentProfile, type ProfileTable, capabilityBrief } from '../../../plugins/agents/profile'
 import type { OsName } from '../../../system/platform/platform'
 import { type HostDetection, type InstallHost, detectHosts, selectedHosts } from '../detect'
-import { type InstallEnv, platformOf } from '../../../resources/install-plan/env'
+import { type InstallEnv, noticeOf, platformOf } from '../../../resources/install-plan/env'
 import { keyStoreOf } from '../key-store-choice'
 import {
   type Candidate,
@@ -51,7 +51,7 @@ import {
   withMode,
 } from '../observer-choice'
 import { type MissingClis, missingClis } from '../observer-clis'
-import { fallbackText, requireTokenUser, withFallback } from '../observer-fallback'
+import { fallbackText, settlePipedInput, withFallback } from '../observer-fallback'
 import { type PathAnswer, type PathFlag, pathQuestionNeeded, planPathSetup } from '../path-setup'
 import { PromptCancelled } from '../prompt/prompts'
 import type { Choice, Prompts } from '../../../resources/install-plan/ports'
@@ -391,6 +391,9 @@ async function observersStep(env: InstallEnv, ask: Prompts | null, state: SetupS
   const { hosts } = agents
   // Read on every run: the plain prompt offers the saved mode and fallback, and an agent answered by --observer keeps its fallback.
   const saved = savedObserversForYes(state, hosts, flags.observers)
+  for (const { host, provider } of state.unknownObservers ?? []) {
+    if (hosts.includes(host)) noticeOf(env)(`saved observer for ${host}: this Kinfold does not know its service ${JSON.stringify(provider)}, so the choice made here replaces it`)
+  }
   // Worked out at the first question and kept: a run that asks nothing (--yes, a flag for every agent) looks for no CLI.
   let found: Promise<MissingClis> | null = null
   const clis = (): Promise<MissingClis> => (found ??= missingClis(env, agents.detections, profiles))
@@ -415,7 +418,7 @@ async function observersStep(env: InstallEnv, ask: Prompts | null, state: SetupS
   const session = newCredentialSession()
   const choices: ObserverChoice[] = []
   for (const host of hosts) choices.push(await observerFor(env, ask, profiles[host], flags, options, saved, clis, lists, session))
-  if (options.observerTokenStdin === true) requireTokenUser(choices)
+  settlePipedInput(env, options, session, choices)
   return choices
 }
 

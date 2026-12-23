@@ -33,7 +33,7 @@ import type { InstallHost } from './detect'
 import type { InstallEnv } from '../../resources/install-plan/env'
 import type { MissingClis } from './observer-clis'
 import { keyStoreOf } from './key-store-choice'
-import { type FallbackFlag, plainFallbackAsker, requireTokenUser, withFallback } from './observer-fallback'
+import { type FallbackFlag, plainFallbackAsker, settlePipedInput, withFallback } from './observer-fallback'
 import { isCliLoginProvider } from '../../resources/observer/types'
 
 export const MAX_CHOICE_ATTEMPTS = 5
@@ -723,6 +723,6 @@ export async function chooseObservers(env: InstallEnv, hosts: readonly InstallHo
   const session = newCredentialSession()
   const choices: ObserverChoice[] = []
   for (const host of hosts) choices.push(await chooseOne(env, host, options, session))
-  if (options.observerTokenStdin === true) requireTokenUser(choices)
+  settlePipedInput(env, options, session, choices)
   return choices
 }
