@@ -11,6 +11,7 @@ import { CHECK_PROMPT } from '../../resources/observer/check-prompt'
 import type { AgentProfile } from '../../plugins/agents/profile'
 import type { Parsed } from '../../resources/context/types'
 import { DASHSCOPE_DEFAULT_ENDPOINT, checkEndpoint, isLoopbackEndpoint } from '../../resources/observer/endpoint'
+import { LOCAL_ENDPOINT, OPENROUTER_FREE_DEFAULT_MODEL, formatSize, listOllamaModels, listOpenRouterFreeModels, observerLabel, presetOf, suggestedFreeModel, suggestedLocalModel } from '../../resources/observer/free-models'
 import { parseGooseModel } from '../../resources/observer/runners/goose-cli'
 import { CLAUDE_TOKEN_REF, DEFAULT_CREDENTIAL_REFS, OPENAI_COMPATIBLE_CREDENTIAL_REF, builtInSettings, credentialRefFor, isEndpointProvider } from '../../resources/observer/settings'
 import { runPlantedCheck } from '../../resources/observer/planted-check'
@@ -36,7 +37,8 @@ import { isCliLoginProvider } from '../../resources/observer/types'
 
 export const MAX_CHOICE_ATTEMPTS = 5
 
-const MAX_LISTED_MODELS = 20
+/** The most models an install question lists. */
+export const MAX_LISTED_MODELS = 20
 const MAX_MODEL_NAME_CHARS = 200
 
 export { CHECK_PROMPT }
@@ -135,19 +137,27 @@ export function defaultInput(host: InstallHost): ObserverSettingsInput {
   return settingsInputFor(host, builtIn.provider, builtIn.model)
 }
 
-/** "provider:model"; the model may itself contain ':' or '/'. */
-export function parseProviderModel(value: string): { provider: ObserverProvider; model: string } | null {
+const FREE_ALIAS = 'openrouter-free:'
+const FREE_SUFFIX = ':free'
+
+/** "provider:model"; the model may itself contain ':' or '/'. `local:<model>` and `openrouter-free:<id>` name the two free presets. */
+export function parseProviderModel(value: string): { provider: ObserverProvider; model: string; endpoint?: string } | null {
   const at = value.indexOf(':')
   if (at <= 0) return null
   const provider = value.slice(0, at).trim()
   const model = value.slice(at + 1).trim()
-  if (!OBSERVER_PROVIDERS.includes(provider as ObserverProvider) || model === '') return null
+  if (model === '') return null
+  if (provider === 'local') return { provider: 'openai-compatible', model, endpoint: LOCAL_ENDPOINT }
+  if (provider === 'openrouter-free') return model.endsWith(FREE_SUFFIX) ? { provider: 'openrouter', model } : null
+  if (!OBSERVER_PROVIDERS.includes(provider as ObserverProvider)) return null
   return { provider: provider as ObserverProvider, model }
 }
 
 export function describeInput(input: ObserverSettingsInput): string {
   if (!input.enabled) return 'off (capture only)'
-  return `${input.provider}/${input.model}${input.endpoint === undefined ? '' : ` at ${input.endpoint}`}${input.schedule === 'save' ? ', save mode' : ''}`
+  const save = input.schedule === 'save' ? ', save mode' : ''
+  if (presetOf(input) !== null) return `${observerLabel(input)}${save}`
+  return `${input.provider}/${input.model}${input.endpoint === undefined ? '' : ` at ${input.endpoint}`}${save}`
 }
 
 /**
@@ -164,8 +174,7 @@ export function defaultEndpoint(provider: EndpointProvider, host: string, saved?
   return provider === 'qwen-api' ? DASHSCOPE_DEFAULT_ENDPOINT : LOCAL_ENDPOINT
 }
 
-/** Ollama's address; LM Studio's is http://127.0.0.1:1234/v1. */
-export const LOCAL_ENDPOINT = 'http://127.0.0.1:11434/v1'
+export { LOCAL_ENDPOINT }
 
 const ENDPOINT_RULE: Readonly<Record<EndpointProvider, string>> = {
   'openai-compatible': 'https, or http on this machine',
@@ -182,8 +191,12 @@ export function selfObserverNote(profile: AgentProfile): string | null {
   return 'out' in login ? `${profile.name} cannot summarise through its own CLI: ${login.out}. Any provider below can.` : null
 }
 
+const UNCLEAN_MODEL = /[\p{Cc}\p{Cf}]/u
+const MODEL_NAME_RULE = `a model name is at most ${MAX_MODEL_NAME_CHARS} characters and has no control characters`
+
 /** The rule a model breaks for its provider, or null; only goose-cli has a format of its own. */
 export function modelProblem(provider: ObserverProvider, model: string): string | null {
+  if (model.length > MAX_MODEL_NAME_CHARS || UNCLEAN_MODEL.test(model)) return MODEL_NAME_RULE
   if (provider !== 'goose-cli') return null
   const parsed = parseGooseModel(model)
   return parsed.ok ? null : parsed.error
@@ -197,10 +210,17 @@ export function modelProblem(provider: ObserverProvider, model: string): string 
 export function withObserverEndpoint(flags: readonly ObserverFlag[], endpoint: string | null): Parsed<ObserverFlag[]> {
   const out: ObserverFlag[] = []
   let used = false
+  let sawLocal = false
   for (const flag of flags) {
     const problem = flag.off === true ? null : modelProblem(flag.provider, flag.model)
     if (problem !== null) return { ok: false, error: `--observer ${flag.host}=${flag.provider}:...: ${problem}` }
     if (flag.off === true || !isEndpointProvider(flag.provider)) {
+      out.push(flag)
+      continue
+    }
+    // `local:<model>` came with its own address, which --observer-endpoint does not replace.
+    if (flag.endpoint !== undefined) {
+      sawLocal = true
       out.push(flag)
       continue
     }
@@ -211,6 +231,7 @@ export function withObserverEndpoint(flags: readonly ObserverFlag[], endpoint: s
     if (!checked.ok) return { ok: false, error: `--observer-endpoint: ${checked.error}` }
     out.push({ ...flag, endpoint: checked.value })
   }
+  if (endpoint !== null && !used && sawLocal) return { ok: false, error: '--observer-endpoint does not apply to local:<model>' }
   if (endpoint !== null && !used) return { ok: false, error: `--observer-endpoint is only for an --observer naming ${ENDPOINT_PROVIDERS.join(' or ')}` }
   return { ok: true, value: out }
 }
@@ -305,8 +326,73 @@ function candidateQuestion(host: InstallHost, fallback: ObserverSettingsInput, m
   const bare = listing.length === 0 ? '' : ` (a bare ${listing.join(' or ')} lists that CLI's models)`
   return (
     `Observer for ${host}: default ${describeInput(fallback)}${stale === undefined ? '' : ` (${pickAnother(stale)})`}. Providers: ${providers.join(', ')}.\n` +
+    `Free: local (Ollama on this machine) or openrouter-free (text goes to OpenRouter).\n` +
     `${stale === undefined ? 'Press Enter to keep the default, or type' : 'Type'} provider:model${bare}, or ${OFF_LABEL} > `
   )
+}
+
+export const OLLAMA_NOT_FOUND = 'Ollama not found; install it from ollama.com and run kinfold install again'
+export const OLLAMA_NO_CHAT_MODELS = 'Ollama has no chat models; run ollama pull qwen2.5:7b and run kinfold install again'
+const FREE_ID_RULE = 'a free OpenRouter model id ends in :free'
+
+/** Why a typed OpenRouter free model id cannot be taken, or null. */
+export function freeModelProblem(id: string): string | null {
+  return id.trim().endsWith(FREE_SUFFIX) ? modelProblem('openrouter', id.trim()) : FREE_ID_RULE
+}
+
+/** The saved model of this agent when it already is the given preset, so Enter keeps it. */
+function savedModelOf(options: ChoiceOptions, host: InstallHost, preset: 'local-ollama' | 'openrouter-free'): string | undefined {
+  const row = options.saved?.get(host)
+  return row !== undefined && presetOf(row) === preset ? row.model : undefined
+}
+
+/** A bare `local`: show what Ollama has, then ask which; null when Ollama has nothing to offer (said, and the provider question comes again). */
+async function askLocalModel(env: InstallEnv, host: InstallHost, options: ChoiceOptions): Promise<string | null> {
+  const listed = await listOllamaModels(env.fetch, LOCAL_ENDPOINT)
+  if (!listed.ok) {
+    env.out(OLLAMA_NOT_FOUND)
+    return null
+  }
+  if (listed.models.length === 0) {
+    env.out(OLLAMA_NO_CHAT_MODELS)
+    return null
+  }
+  const shown = listed.models.slice(0, MAX_LISTED_MODELS)
+  env.out(`Ollama models (first ${shown.length}):`)
+  for (const model of shown) env.out(`  ${model.name}${model.sizeBytes === null ? '' : `  ${formatSize(model.sizeBytes)}`}`)
+  const suggested = suggestedLocalModel(listed.models, savedModelOf(options, host, 'local-ollama'))!
+  const name = options.agentName?.(host) ?? host
+  for (let attempt = 0; attempt < MAX_CHOICE_ATTEMPTS; attempt += 1) {
+    const answer = (await env.io.ask(`Local model for ${name} (Enter for ${suggested}) > `)).trim()
+    const model = answer === '' ? suggested : answer
+    const problem = modelProblem('openai-compatible', model)
+    if (problem === null) return model
+    env.out(problem)
+  }
+  throw new ChoiceError(`no local model named for the ${host} observer`)
+}
+
+/** A bare `openrouter-free`: show the current free ids where they can be read, then ask for one ending :free. */
+async function askFreeModel(env: InstallEnv, host: InstallHost, options: ChoiceOptions): Promise<string> {
+  const listed = await listOpenRouterFreeModels(env.fetch)
+  let suggested = OPENROUTER_FREE_DEFAULT_MODEL
+  if (listed.ok && listed.models.length > 0) {
+    const shown = listed.models.slice(0, MAX_LISTED_MODELS)
+    env.out(`OpenRouter free models (first ${shown.length}):`)
+    for (const id of shown) env.out(`  ${id}`)
+    suggested = suggestedFreeModel(listed.models)
+  } else env.out('free model list unavailable; type a model id')
+  const saved = savedModelOf(options, host, 'openrouter-free')
+  if (saved !== undefined && (!listed.ok || listed.models.includes(saved))) suggested = saved
+  const name = options.agentName?.(host) ?? host
+  for (let attempt = 0; attempt < MAX_CHOICE_ATTEMPTS; attempt += 1) {
+    const answer = (await env.io.ask(`OpenRouter free model for ${name} (Enter for ${suggested}) > `)).trim()
+    const id = answer === '' ? suggested : answer
+    const problem = freeModelProblem(id)
+    if (problem === null) return id
+    env.out(problem)
+  }
+  throw new ChoiceError(`no free model named for the ${host} observer`)
 }
 
 /** The address for an endpoint provider, asked until it passes the rules. */
@@ -364,6 +450,16 @@ async function promptProvider(env: InstallEnv, host: InstallHost, options: Choic
     const answer = (await env.io.ask(candidateQuestion(host, fallback, missing))).trim()
     if (answer === '' && stale === undefined) return { input: fallback, origin: 'default' }
     if (answer.toLowerCase() === 'off') return { input: offInput(options.saved?.get(host) ?? fallback), origin: 'prompt' }
+    if (answer.toLowerCase() === 'local') {
+      const model = await askLocalModel(env, host, options)
+      if (model !== null) return { input: settingsInputFor(host, 'openai-compatible', model, LOCAL_ENDPOINT), origin: 'prompt' }
+      continue
+    }
+    if (answer.toLowerCase() === 'openrouter-free') return { input: settingsInputFor(host, 'openrouter', await askFreeModel(env, host, options)), origin: 'prompt' }
+    if (answer.startsWith(FREE_ALIAS) && parseProviderModel(answer) === null) {
+      env.out(FREE_ID_RULE)
+      continue
+    }
     const parsed = parseProviderModel(answer)
     const named = parsed?.provider ?? (isCliLoginProvider(answer) ? answer : null)
     const reason = named === null ? undefined : missing.get(named)
@@ -373,11 +469,12 @@ async function promptProvider(env: InstallEnv, host: InstallHost, options: Choic
     else if (unproven !== null) env.out(`${unproven} cannot be picked: ${UNPROVEN_CLI_PROVIDERS[unproven]}`)
     else if (named !== null && reason !== undefined) env.out(`${named} cannot be picked: ${reason}`)
     else if (problem !== null) env.out(problem)
+    else if (parsed?.endpoint !== undefined) return { input: settingsInputFor(host, parsed.provider, parsed.model, parsed.endpoint), origin: 'prompt' }
     else if (parsed !== null && isEndpointProvider(parsed.provider)) {
       return { input: settingsInputFor(host, parsed.provider, parsed.model, await askEndpoint(env, host, parsed.provider, options)), origin: 'prompt' }
     } else if (parsed !== null) return { input: settingsInputFor(host, parsed.provider, parsed.model), origin: 'prompt' }
     else if (isCliLoginProvider(answer)) return { input: settingsInputFor(host, answer, await askModel(env, host, answer)), origin: 'prompt' }
-    else env.out(`"provider:model" or "off" expected, with provider one of ${OBSERVER_PROVIDERS.join(', ')}`)
+    else env.out(`"provider:model", "local", "openrouter-free" or "off" expected, with provider one of ${OBSERVER_PROVIDERS.join(', ')}`)
   }
   throw new ChoiceError(`no valid observer choice for ${host}`)
 }

@@ -11,6 +11,7 @@ import { readDisplayFile } from '../../resources/context/display-file'
 import { HOLDOUT_HOSTS } from '../../resources/context/holdout'
 import type { EffectiveSettings } from '../daemon/settings-route'
 import { envName, readEnv } from '../../system/env-names'
+import { observerLabel } from '../../resources/observer/free-models'
 import { OPENROUTER_CREDENTIAL_REF, credentialRefFor } from '../../resources/observer/settings'
 import { getObserverSettings, projectMergeLines } from './daemon-client'
 import { dbStatusLines } from './db-encryption'
@@ -98,7 +99,7 @@ function effectiveLine(entry: EffectiveSettings): string {
   // Off runs no model: the agent is still captured, and nothing is summarised.
   if (!enabled) return `  ${entry.host}: off (capture only); source ${source}`
   const ref = credentialRefFor(entry.settings)
-  return `  ${entry.host}: ${provider}/${model}${endpoint === undefined ? '' : ` at ${endpoint}`}${ref === null ? '' : ` key ${ref}`}${entry.settings.schedule === 'save' ? '; save mode' : ''}; source ${source}`
+  return `  ${entry.host}: ${observerLabel({ provider, model, endpoint })}${endpoint === undefined ? '' : ` at ${endpoint}`}${ref === null ? '' : ` key ${ref}`}${entry.settings.schedule === 'save' ? '; save mode' : ''}; source ${source}`
 }
 
 /**

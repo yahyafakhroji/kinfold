@@ -9,7 +9,7 @@ import * as clack from '@clack/prompts'
 import type { Readable, Writable } from 'node:stream'
 import { styleText } from 'node:util'
 import { createBar } from './bar'
-import { PromptCancelled, clean } from './prompts'
+import { PromptCancelled, clean, isOpen } from './prompts'
 import type { Busy, Choice, Mark, Progress, Prompts } from '../../../resources/install-plan/ports'
 
 export interface PromptStreams {
@@ -33,6 +33,8 @@ function answerOf<T>(value: T): Exclude<T, symbol> {
  * the reason it is unticked. A `warn` is always in the label.
  */
 function optionOf<T extends string>(choice: Choice<T>, pinned: boolean): { value: T; label: string; hint?: string; disabled?: boolean } {
+  // A heading is a disabled option with nothing beside it: clack's arrows skip it and it is never returned. Drawn as a bold rule so it does not read as an option that cannot be picked.
+  if (choice.heading === true) return { value: choice.value, label: styleText('bold', `${clack.S_BAR_H.repeat(2)} ${clean(choice.label)} ${clack.S_BAR_H.repeat(2)}`), disabled: true }
   // A caution is part of the label, so it stays on the row when the cursor starts somewhere else.
   const label = choice.warn === undefined ? clean(choice.label) : `${clean(choice.label)} ${styleText('yellow', `(${clean(choice.warn)})`)}`
   if (choice.disabled !== undefined) return { value: choice.value, label, hint: clean(choice.disabled), disabled: true }
@@ -186,11 +188,13 @@ export function createClackPrompts(streams: PromptStreams = { input: process.std
     },
 
     async select(question, choices, initial) {
-      return answerOf(await clack.select({ ...common, message: clean(question), options: choices.map((choice) => optionOf(choice, false)) as never, initialValue: initial as never })) as typeof initial
+      // clack moves a closed initial row forward to the next open one; a heading never starts focused, so it starts on the first open row instead, as the key-driven prompts do.
+      const start = choices.some((choice) => choice.value === initial && choice.heading === true) ? (choices.find(isOpen)?.value ?? initial) : initial
+      return answerOf(await clack.select({ ...common, message: clean(question), options: choices.map((choice) => optionOf(choice, false)) as never, initialValue: start as never })) as typeof initial
     },
 
     async multiSelect(question, choices, initial) {
-      const open = new Set(choices.filter((choice) => choice.disabled === undefined).map((choice) => choice.value))
+      const open = new Set(choices.filter(isOpen).map((choice) => choice.value))
       const picked = answerOf(await clack.multiselect({
         ...common,
         message: clean(question),

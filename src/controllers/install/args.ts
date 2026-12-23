@@ -11,7 +11,7 @@ import { builtProfiles } from '../../plugins/agents/install-profiles'
 import { INSTALL_HOSTS, type InstallHost } from './detect'
 import type { DisplayChange } from '../../resources/store/display-settings'
 import { type EmbeddingSettings, parseEmbeddingSettings } from '../../resources/vectors/embedding-settings'
-import { type ObserverFlag, type ObserverModeFlag, defaultInput, parseProviderModel, withObserverEndpoint } from './observer-choice'
+import { type ObserverFlag, type ObserverModeFlag, defaultInput, freeModelProblem, parseProviderModel, withObserverEndpoint } from './observer-choice'
 import { type UpdateLevel, isUpdateLevel } from '../../resources/install-plan/setup/record'
 import { parseVersion } from '../update/version-order'
 import { MAX_PORT } from '../daemon/port'
@@ -110,7 +110,7 @@ const BOOLEAN_FLAGS: Readonly<Record<string, { key: BooleanFlag; commands: reado
 
 export const USAGE = [
   'usage: kinfold <install|uninstall|status|update|size|retention|scan|findings|purge|dashboard|watch|backup|restore|encrypt|decrypt|rekey|key|central|hook|mcp|daemon|observe> [--data-dir <path>] [--version] [flags]',
-  '  install    [--dry-run] [--yes] [--hosts claude-code,opencode,codex,cursor] [--observer <host>=<provider>:<model>|off]...',
+  '  install    [--dry-run] [--yes] [--hosts claude-code,opencode,codex,cursor] [--observer <host>=<provider>:<model>|local:<model>|openrouter-free:<id>|off]...',
   '             [--observer-mode <host>=default|save|off]... (default: memories after every turn; save: one summary when the session ends;',
   '             off: capture only, no summaries)',
   '             [--observer-endpoint <url>] (the address for qwen-api or openai-compatible: https, or http on this machine)',
@@ -425,7 +425,8 @@ export function parseObserverFlag(value: string): Parsed<ObserverFlag> {
     return { ok: true, value: { host: host as InstallHost, provider: builtIn.provider, model: builtIn.model, off: true } }
   }
   const parsed = parseProviderModel(choice)
-  if (parsed === null) return { ok: false, error: `--observer ${host}=... needs <provider>:<model> with a known provider and a model, or off` }
+  if (parsed === null && choice.startsWith('openrouter-free:')) return { ok: false, error: `--observer ${host}=openrouter-free:...: ${freeModelProblem(choice.slice('openrouter-free:'.length))}` }
+  if (parsed === null) return { ok: false, error: `--observer ${host}=... needs <provider>:<model> with a known provider and a model, local:<model>, openrouter-free:<id> or off` }
   return { ok: true, value: { host: host as InstallHost, ...parsed } }
 }
 

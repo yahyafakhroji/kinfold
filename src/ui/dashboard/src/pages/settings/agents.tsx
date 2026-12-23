@@ -4,7 +4,7 @@
 // answered; no reply text and no key ever reach the page.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Badge } from '../../components/ui/badge'
 import { Button } from '../../components/ui/button'
 import { Input, Select } from '../../components/ui/input'
@@ -32,6 +32,16 @@ export const PROVIDERS: readonly { value: string; label: string }[] = [
   { value: 'openai-compatible', label: 'OpenAI-compatible server' },
 ]
 const CLI_MODEL_LISTS = new Set(['codex-cli', 'opencode-cli'])
+const LOCAL_SERVICE = 'preset:local-ollama'
+const FREE_SERVICE = 'preset:openrouter-free'
+const LOCAL_ENDPOINT = 'http://127.0.0.1:11434/v1'
+const PRESETS: readonly { value: string; label: string }[] = [
+  { value: LOCAL_SERVICE, label: 'Local model (Ollama)' },
+  { value: FREE_SERVICE, label: 'OpenRouter free model' },
+]
+const FREE_NOTE = 'Free. Needs the OpenRouter key. The text goes to OpenRouter, and free models may log it.'
+const NO_OLLAMA_NOTE = 'Ollama not found. Install it from ollama.com, then reload this page.'
+const NO_CHAT_MODELS_NOTE = 'Ollama has no chat models. Run ollama pull qwen2.5:7b, then reload this page.'
 const KEY_ENTRIES: Readonly<Record<string, string>> = { openrouter: 'openrouter', 'anthropic-api': 'anthropic', 'openai-api': 'openai', 'gemini-api': 'gemini', 'qwen-api': 'dashscope', 'openai-compatible': 'none (a local server)' }
 const ENDPOINTS: Readonly<Record<string, string>> = { 'qwen-api': 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', 'openai-compatible': 'http://127.0.0.1:11434/v1' }
 
@@ -54,10 +64,31 @@ export function modeOf(row: { enabled: boolean; schedule?: string }): Mode {
   return !row.enabled ? 'off' : row.schedule === 'save' ? 'save' : 'default'
 }
 
+/** Loopback host (as the daemon reads it) on Ollama's port 11434. Mirrors the daemon's presetOf. */
+function isOllamaEndpoint(endpoint: string): boolean {
+  try {
+    const url = new URL(endpoint)
+    return (url.hostname === 'localhost' || url.hostname === '[::1]' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(url.hostname)) && url.port === '11434'
+  } catch {
+    return false
+  }
+}
+
+/** What the service select shows: a preset when the saved row is one, else the provider. Mirrors the daemon's presetOf. */
+export function serviceOf(row: Pick<AgentForm, 'provider' | 'model'> & Partial<AgentForm>): string {
+  if (row.provider === 'openai-compatible' && row.endpoint !== undefined && isOllamaEndpoint(row.endpoint)) return LOCAL_SERVICE
+  if (row.provider === 'openrouter' && row.model.endsWith(':free')) return FREE_SERVICE
+  return row.provider
+}
+
+function serviceLabel(service: string): string {
+  return [...PRESETS, ...PROVIDERS].find((option) => option.value === service)?.label ?? service
+}
+
 /** The line on a closed card. */
-export function cardLine(row: { enabled: boolean; schedule?: string; provider: string; model: string }): string {
+export function cardLine(row: { enabled: boolean; schedule?: string; provider: string; model: string; endpoint?: string }): string {
   if (!row.enabled) return 'Capture only, no summaries'
-  const service = PROVIDERS.find((provider) => provider.value === row.provider)?.label ?? row.provider
+  const service = serviceLabel(serviceOf(row))
   return `${modeOf(row) === 'save' ? 'Save' : 'Default'} · ${service} · ${row.model}`
 }
 
@@ -100,6 +131,82 @@ export function settingsBodyFor(form: AgentForm, mode: Mode): Record<string, unk
     credentialRef: credentialRef === '' ? null : credentialRef,
     ...(endpoint === '' ? {} : { endpoint }),
   }
+}
+
+/** The form after a pick in the service select. Leaving Local drops its address so the row is not read as Local again. */
+export function formForService(form: AgentForm, service: string): AgentForm {
+  if (service === LOCAL_SERVICE) return { ...form, provider: 'openai-compatible', endpoint: LOCAL_ENDPOINT, credentialRef: '' }
+  const endpoint = isOllamaEndpoint(form.endpoint) ? '' : form.endpoint
+  if (service === FREE_SERVICE) return { ...form, provider: 'openrouter', endpoint, credentialRef: '', model: form.model.endsWith(':free') ? form.model : '' }
+  return { ...form, provider: service, endpoint, model: service === 'openrouter' && form.model.endsWith(':free') ? '' : form.model }
+}
+
+/** The `/observer/models` URL for a service, or null when it has no list. */
+export function modelListQuery(service: string): string | null {
+  if (service === LOCAL_SERVICE) return '/observer/models?preset=local-ollama'
+  if (service === FREE_SERVICE) return '/observer/models?preset=openrouter-free'
+  return CLI_MODEL_LISTS.has(service) ? `/observer/models?provider=${encodeURIComponent(service)}` : null
+}
+
+/**
+ * Whether a service's list is read now. Local's and OpenRouter free's lists are
+ * read only when the person is looking at that card (open) or has just picked
+ * the service (changed), never because a saved row names one and the page loaded.
+ */
+export function modelListEnabled(service: string, gate: { open: boolean; changed: boolean }): boolean {
+  if (modelListQuery(service) === null) return false
+  return service === LOCAL_SERVICE || service === FREE_SERVICE ? gate.open || gate.changed : true
+}
+
+type ModelList = { ok: true; models?: string[] } | { ok: false; errorClass?: string }
+
+/** The names a good answer carries; anything else, including no answer, is none. */
+export function namesFrom(data: ModelList | undefined): string[] {
+  return data?.ok === true ? data.models ?? [] : []
+}
+
+/** Muted text under the model field when Local has no list. */
+export function modelListNote(service: string, data: ModelList | undefined): string | null {
+  if (service !== LOCAL_SERVICE || data === undefined || data.ok) return null
+  if (data.errorClass === 'no_chat_models') return NO_CHAT_MODELS_NOTE
+  return data.errorClass === 'not_found' || data.errorClass === 'bad_answer' ? NO_OLLAMA_NOTE : null
+}
+
+export interface Carry {
+  /** The model that came from another service, so Local may replace it. */
+  carried: string | null
+  /** The model Local held when the person left it. */
+  keptFromLocal: string | null
+}
+
+/** What to remember when the service changes. A model Local held, left and came back to is Local's own, not carried over. */
+export function carryOnSwitch(input: { from: string; to: string; model: string; keptFromLocal: string | null }): Carry {
+  if (input.from === LOCAL_SERVICE) return { carried: null, keptFromLocal: input.model }
+  if (input.to === LOCAL_SERVICE) return { carried: input.model === input.keptFromLocal ? null : input.model, keptFromLocal: null }
+  return { carried: input.model, keptFromLocal: input.keptFromLocal }
+}
+
+/** The model Local should fill in, or null to leave the field alone. Only an empty field or the model carried over from another service is replaced. */
+export function localModelFill(model: string, carried: string | null, listed: readonly string[]): string | null {
+  const suggested = suggestedLocal(listed)
+  if (suggested === null || listed.includes(model)) return null
+  return model.trim() === '' || model === carried ? suggested : null
+}
+
+/** The order install suggests a Local model in (src/resources/observer/free-models.ts), mirrored here since the dashboard does not import from src/resources. */
+const LOCAL_PREFERENCE: readonly string[] = ['qwen2.5:7b', 'llama3.1:8b', 'qwen2.5:3b', 'llama3.2:3b', 'qwen2.5', 'llama3.2']
+
+function suggestedLocal(listed: readonly string[]): string | null {
+  for (const prefix of LOCAL_PREFERENCE) {
+    const match = listed.find((name) => name.startsWith(prefix))
+    if (match !== undefined) return match
+  }
+  return listed[0] ?? null
+}
+
+/** The key name field: shown for a service that uses a saved key. Local saves none. */
+export function keyFieldShown(service: string, provider: string): boolean {
+  return service !== LOCAL_SERVICE && Object.hasOwn(KEY_ENTRIES, provider)
 }
 
 interface Entry {
@@ -147,14 +254,25 @@ function Warnings({ view, provider }: { view: SettingsView; provider: string }) 
   )
 }
 
-function ModelNames({ id, provider }: { id: string; provider: string }) {
+function ModelNames({ id, service, open, changed, onNames }: { id: string; service: string; open: boolean; changed: boolean; onNames: (names: string[]) => void }) {
+  const url = modelListQuery(service)
   const models = useQuery({
-    queryKey: ['/observer/models', provider],
-    queryFn: () => get<{ ok: boolean; models?: string[] }>(`/observer/models?provider=${encodeURIComponent(provider)}`),
-    enabled: CLI_MODEL_LISTS.has(provider),
+    queryKey: ['/observer/models', url],
+    queryFn: () => get<ModelList>(url ?? ''),
+    enabled: modelListEnabled(service, { open, changed }),
     staleTime: 10 * 60_000,
+    retry: false,
   })
-  return <datalist id={id}>{(models.data?.ok === true ? models.data.models ?? [] : []).map((name) => <option key={name} value={name} />)}</datalist>
+  const names = namesFrom(models.data)
+  const note = modelListNote(service, models.data)
+  const key = names.join('\n')
+  useEffect(() => { if (key !== '') onNames(names) }, [key])
+  return (
+    <>
+      <datalist id={id}>{names.map((name) => <option key={name} value={name} />)}</datalist>
+      {note === null ? null : <p className="mt-1 text-xs text-muted">{note}</p>}
+    </>
+  )
 }
 
 function AgentForm({ entry, view, disabled }: { entry: Entry; view: SettingsView; disabled: boolean }) {
@@ -163,13 +281,25 @@ function AgentForm({ entry, view, disabled }: { entry: Entry; view: SettingsView
   const start = entry.choice ?? { provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true }
   const [form, setForm] = useState({ provider: start.provider, model: start.model, credentialRef: start.credentialRef ?? '', endpoint: start.endpoint ?? '' })
   const [mode, setMode] = useState<Mode>(modeOf(start))
+  const [carry, setCarry] = useState<Carry>({ carried: null, keptFromLocal: null })
+  const service = serviceOf(form)
+  const troubled = entry.problem !== null || hasWarning(view, start.provider)
+  // The card's own toggle and a pick in the service select gate the Free lists: a saved Local or OpenRouter free row reads none on page load.
+  const [open, setOpen] = useState(troubled)
+  const [changed, setChanged] = useState(false)
+  const onNames = (names: string[]) => {
+    if (service !== LOCAL_SERVICE) return
+    const fill = localModelFill(form.model, carry.carried, names)
+    if (fill === null) return
+    setCarry({ ...carry, carried: null })
+    setForm({ ...form, model: fill })
+  }
   const body = { host: entry.host, ...settingsBodyFor(form, mode) }
   const save = useMutation({ mutationFn: () => api('PUT', '/observer/settings', body), onSuccess: () => void client.invalidateQueries({ queryKey: ['/observer/settings'] }) })
   const test = useMutation({ mutationFn: () => api<{ ok: boolean; errorClass?: string }>('POST', '/observer/test', body) })
   const title = entry.host === '*' ? 'Default for every other agent' : agentName(entry.host)
-  const troubled = entry.problem !== null || hasWarning(view, start.provider)
   return (
-    <details open={troubled} className="group border-t border-border first:border-0">
+    <details open={troubled} onToggle={(event) => setOpen(event.currentTarget.open)} className="group border-t border-border first:border-0">
       <summary className="flex cursor-pointer list-none flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-3 hover:bg-surface-2/60">
         <span className="font-medium">{title}{modeOf(start) !== 'default' ? <Badge className="ml-2">{modeOf(start) === 'save' ? 'Save' : 'Off'}</Badge> : null}{troubled ? <Badge tone="bad" className="ml-2">Needs a look</Badge> : null}</span>
         <span className="text-sm text-muted">{cardLine(start)}<span className="ml-2 text-xs">{entry.choice === null ? 'built-in default' : SOURCE_SHORT[entry.choice.source ?? 'host'] ?? ''}</span></span>
@@ -184,20 +314,22 @@ function AgentForm({ entry, view, disabled }: { entry: Entry; view: SettingsView
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Model service" htmlFor={`${base}-provider`} help="Where Kinfold sends a finished session to be summarized.">
-          <Select id={`${base}-provider`} className="w-full" value={form.provider} disabled={disabled || mode === 'off'} onChange={(event) => setForm({ ...form, provider: event.target.value })}>
-            {PROVIDERS.map((provider) => <option key={provider.value} value={provider.value}>{provider.label}</option>)}
+          <Select id={`${base}-provider`} className="w-full" value={service} disabled={disabled || mode === 'off'} onChange={(event) => { setChanged(true); setCarry(carryOnSwitch({ from: service, to: event.target.value, model: form.model, keptFromLocal: carry.keptFromLocal })); setForm(formForService(form, event.target.value)) }}>
+            <optgroup label="Free">{PRESETS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</optgroup>
+            <optgroup label="Your plans and keys">{PROVIDERS.map((provider) => <option key={provider.value} value={provider.value}>{provider.label}</option>)}</optgroup>
           </Select>
+          {service === FREE_SERVICE ? <p className="mt-1 text-xs text-muted">{FREE_NOTE}</p> : null}
         </Field>
         <Field label="Model" htmlFor={`${base}-model`} help="The model's name as the service knows it. Small, fast models work well.">
           <Input id={`${base}-model`} list={`${base}-models`} className="font-mono" required maxLength={200} autoComplete="off" spellCheck={false} value={form.model} disabled={disabled || mode === 'off'} onChange={(event) => setForm({ ...form, model: event.target.value })} />
-          <ModelNames id={`${base}-models`} provider={form.provider} />
+          <ModelNames id={`${base}-models`} service={service} open={open} changed={changed} onNames={onNames} />
         </Field>
-        {Object.hasOwn(ENDPOINTS, form.provider) ? (
+        {service !== LOCAL_SERVICE && Object.hasOwn(ENDPOINTS, form.provider) ? (
           <Field label="Address" htmlFor={`${base}-endpoint`} help="The service's address. Leave it empty for the usual one.">
             <Input id={`${base}-endpoint`} className="font-mono" inputMode="url" maxLength={500} placeholder={ENDPOINTS[form.provider]} autoComplete="off" spellCheck={false} value={form.endpoint} disabled={disabled || mode === 'off'} onChange={(event) => setForm({ ...form, endpoint: event.target.value })} />
           </Field>
         ) : null}
-        {Object.hasOwn(KEY_ENTRIES, form.provider) ? (
+        {keyFieldShown(service, form.provider) ? (
           <Field label="Key name in the keychain" htmlFor={`${base}-key`} help="Which saved key to use. Leave it empty for the usual name. The key itself never comes to this page.">
             <Input id={`${base}-key`} className="font-mono" maxLength={64} placeholder={KEY_ENTRIES[form.provider]} autoComplete="off" spellCheck={false} value={form.credentialRef} disabled={disabled || mode === 'off'} onChange={(event) => setForm({ ...form, credentialRef: event.target.value })} />
           </Field>

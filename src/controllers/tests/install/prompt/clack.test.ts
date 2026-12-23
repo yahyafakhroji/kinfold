@@ -303,3 +303,31 @@ test('a terminal that sends Enter as a lone line feed still answers', async () =
   t.type(['\n'])
   expect(await t.ask.select('Observer:', [{ value: 'a', label: 'A' }, { value: 'b', label: 'B' }], 'b')).toBe('b')
 })
+
+const grouped: Choice<string>[] = [
+  { value: 'current', label: 'claude-cli/haiku', hint: 'saved' },
+  { value: 'free', label: 'Free', heading: true },
+  { value: 'local', label: 'Local model (Ollama)', hint: 'free' },
+  { value: 'keys', label: 'Your plans and keys', heading: true },
+  { value: 'openrouter', label: 'openrouter' },
+]
+
+test('a heading row goes to clack as a disabled option with no hint: the arrows skip it and it is never returned', async () => {
+  const s = screen()
+  s.type([DOWN, DOWN, ENTER])
+  expect(await s.ask.select('Observer for codex:', grouped, 'current')).toBe('openrouter')
+  const text = s.text()
+  expect(text).toContain('── Free ──')
+  expect(text).toContain('── Your plans and keys ──')
+  expect(text).not.toContain('Free (')
+  expect(text).not.toContain('Your plans and keys (')
+  const t = screen()
+  t.type([ENTER])
+  expect(await t.ask.select('Observer for codex:', grouped, 'free')).toBe('current')
+})
+
+test('multiSelect on clack never returns a heading row', async () => {
+  const s = screen()
+  s.type([ENTER])
+  expect(await s.ask.multiSelect('Pick:', grouped, ['free', 'local'])).toEqual(['local'])
+})
