@@ -1,18 +1,31 @@
 # Kinfold
 
-Kinfold gives 22 coding agents one memory. It records what each agent did, condenses it into short observations, and hands the relevant ones to the next session in whichever agent you open.
+## Tell one agent. The next one already knows.
 
-The memory is a SQLite file on your machine, encrypted at rest. Kinfold ships as a single program with no runtime to install, and it's open source under Apache-2.0.
+One shared memory for 22 coding agents, encrypted on your own machines.
 
-![Kinfold's setup wizard in a terminal: the list of agents, the setup questions, a progress bar and the summary of what was installed, then kinfold status in sections](assets/demo.gif)
-
-## Install
-
-With Node 18 or later:
+```text
+In Claude Code:  "We pin Bun 1.4.4. Newer versions break the build."
+Later, in Codex:  kinfold · recalled 1 · #12 Bun 1.4.4 is pinned
+```
 
 ```sh
 npx kinfold install
 ```
+
+| Encrypted at rest | Searched on your machine | Synced between your devices |
+| :---: | :---: | :---: |
+| A SQLite file, with its key in your system key store | A bundled local model, free and working offline | One of your machines is the hub, over Tailscale, with no cloud memory service |
+
+Keyword recall on a prompt takes 39 ms at p95 across 30,000 encrypted memories ([how it was measured](docs/performance.md)).
+
+Summaries are written by the model you choose: a login you already have, an API key, or a [local model](docs/observers.md) that keeps session text on your machine.
+
+## Install
+
+![Kinfold's setup wizard in a terminal: the list of agents, the setup questions, a progress bar and the summary of what was installed, then kinfold status in sections](assets/demo.gif)
+
+With Node 18 or later, run `npx kinfold install`. The setup wizard asks which agents to wire and which model summarises each one. Add `--dry-run` to see every change first, or `--yes` to take the defaults. To pin a release or learn what the installer touches, see [Installing Kinfold](docs/install.md).
 
 On macOS or Linux, without Node:
 
@@ -26,8 +39,6 @@ On Windows, in PowerShell:
 irm https://github.com/yahyafakhroji/kinfold/releases/latest/download/install.ps1 | iex
 ```
 
-The setup wizard asks which agents to wire and which model summarises each one. Add `--dry-run` to see every change first, or `--yes` to take the defaults. To pin a release or learn what the installer touches, see [Installing Kinfold](docs/install.md).
-
 | Platform | Program |
 | --- | --- |
 | macOS | arm64 and x64 |
@@ -37,7 +48,33 @@ The setup wizard asks which agents to wire and which model summarises each one. 
 
 Kinfold needs at least one supported coding agent. `kinfold status` lists them and shows which ones it found on your machine. It never asks for admin or root rights.
 
+## How it works
+
+```mermaid
+flowchart LR
+    A[Your agent works] --> B[Secrets redacted]
+    B --> C[Short memories written]
+    C --> D[(Encrypted on disk)]
+    D --> E[Next agent recalls]
+```
+
+It's a single program with no runtime to install, and it's open source under Apache-2.0.
+
+## Everything it does
+
+- **Capture.** Hooks or plugins record prompts, tool calls and results, and secrets are redacted before anything is written.
+- **Observations.** A background observer turns finished turns into short notes that cite their source events.
+- **Context.** Where an agent's hooks allow it, related memory is added at session start, on each prompt, or both.
+- **Search.** An MCP server gives agents `search`, `timeline` and `get_observations`, full-text plus semantic.
+- **Visible recall.** After each prompt you see what was recalled; the model doesn't see that line.
+- **Dashboard.** `kinfold dashboard` opens a local page for sessions, memory, activity and settings.
+- **Data control.** `kinfold retention`, `purge` and `scan` manage what is kept.
+- **One project per repo.** Clones, forks and renamed remotes of a repo share its memory.
+- **Backup, hub and updates.** Back up to one file, share one memory across your devices over Tailscale, and choose how updates arrive.
+
 ## Supported agents
+
+What each agent gets depends on its hooks. Some receive memory in their context automatically, and others, such as OpenCode, find it by searching. `kinfold status` shows which.
 
 What Kinfold wires for each agent on macOS and Linux. **Observer** is `yes` when the agent's own login can run the observer model. **Checked** is `live` when the profile was tested against a real run of the agent, and `docs` when it was built from the agent's docs. **Windows** compares Windows with the other two.
 
@@ -86,20 +123,6 @@ What Kinfold wires for each agent on macOS and Linux. **Observer** is `yes` when
 17. The agent has no hooks; add the MCP entry by hand, no Windows settings path is documented.
 18. The agent has no hooks; search needs the MCP block added to ~/.continue/config.yaml by hand.
 <!-- agents:end -->
-
-## What it does
-
-- **Capture.** Hooks or plugins record prompts, tool calls and results, and secrets are redacted before anything is written.
-- **Observations.** A background observer turns finished turns into short notes that cite their source events.
-- **Context.** Where an agent's hooks allow it, related memory is added at session start, on each prompt, or both.
-- **Search.** An MCP server gives agents `search`, `timeline` and `get_observations`, full-text plus semantic.
-- **Visible recall.** After each prompt you see what was recalled; the model doesn't see that line.
-- **Dashboard.** `kinfold dashboard` opens a local page for sessions, memory, activity and settings.
-- **Data control.** `kinfold retention`, `purge` and `scan` manage what is kept.
-- **One project per repo.** Clones, forks and renamed remotes of a repo share its memory.
-- **Backup, hub and updates.** Back up to one file, share one memory across your devices over Tailscale, and choose how updates arrive.
-
-What each agent can do depends on its hooks, and `kinfold status` shows it.
 
 ## Uninstall
 
