@@ -1,5 +1,52 @@
 # kinfold
 
+## 0.6.3
+
+### Patch Changes
+
+- bf76f3d: `kinfold install` now starts its summary model list with a Free group: "Local model (Ollama)" and "OpenRouter free model", above "Your plans and keys". The Local row says how many models are installed, or that Ollama was not found or has no chat models. Picking it lists the installed models with their sizes and suggests a 7B one when you have it, since smaller models often return summaries Kinfold cannot use. Picking OpenRouter free lists the current `:free` models and asks for your OpenRouter key only when none is stored. Before this, every choice needed a paid plan or key.
+  
+  Local keeps session text on your machine. OpenRouter free sends it to OpenRouter, and free models may log it, so the list says so next to the choice.
+  
+  The plain prompt and the `--observer` flag accept `local:<model>` and `openrouter-free:<id>`, for example `--observer claude-code=local:qwen2.5:7b`. `kinfold status` names these choices for each agent.
+  
+  The dashboard's Agents and summaries section has the same Free group in its model service list, with the model lists and the same notes.
+  
+  Nothing changes for an agent unless you pick one of these. `--yes` never does.
+- 5c78c37: On macOS, Kinfold's keychain items (the database key, the HMAC keys and your provider keys) can now be read without a password only by the installed Kinfold program. Before, any program running as you could print them with `security find-generic-password -w`; now macOS asks for your login password first. `kinfold install` and `kinfold update` move your existing items for you, and `kinfold status` shows how many are locked.
+  
+  Because macOS treats each release as a new program, `kinfold update` now asks for your password once for each keychain item (choose Always Allow) before it changes anything; cancel any of them and the installed version stays as it was. Patch releases no longer install themselves on a Mac with locked items: `kinfold status`, the dashboard and the session notice say to run `kinfold update` in a terminal. A Kinfold keychain dialog at any other time should be denied, and `kinfold status` warns when the program changed outside `kinfold update`.
+  
+  After this update, restart any agent session that was already open. Until then its memory search finds nothing, and macOS may show a keychain dialog for `security`; click Deny. `kinfold install` says so when it moves your items, and each agent shows it once at the start of its next session.
+  
+  `kinfold key show-recovery`, `key recover`, `encrypt`, `decrypt` and `rekey` now ask macOS to confirm it is you (Touch ID or your password) before they show or change the key, and refuse over ssh.
+  
+  Also: macOS release programs run with the hardened runtime, so other code cannot be injected into them with `DYLD_INSERT_LIBRARIES`, and Kinfold refuses a database library in `~/.kinfold/lib` that does not match the one it shipped with.
+- d562a8e: The packages Kinfold bundles are up to date, in the command line, the dashboard and the runtime for the local search model. Search results stay the same, and nothing is indexed again.
+- f6fcf15: `kinfold install` now asks what an agent does when its model is out of usage: "Waits for the reset", a local model, an OpenRouter free model or another model. A fallback writes the agent's summaries while the main model reports a usage limit; a login, key or timeout problem does not start it. Install skips the question for an agent that is off or whose main model runs on this machine. No agent gets a fallback unless you pick one, and `--yes` alone never adds one. It has to use a different service from the main model, Kinfold saves an event's last try for the main model, and a hosted fallback receives your session text.
+  
+  The new flags `--observer-fallback <host>=<provider>:<model>|local:<model>|openrouter-free:<id>|none` and `--observer-fallback-endpoint <url>` set it without the question, for example `--observer-fallback claude-code=local:qwen2.5:7b`.
+  
+  The dashboard's Agents and summaries section has a "When this model is out of usage" choice, with a button to test the fallback. It is hidden for an agent that is off, and for one whose main model runs on this machine until it has a fallback.
+  
+  `kinfold status` names each agent's fallback, and while summaries are going to it, prints an "observer fallback in use" line with the next time Kinfold tries the main model.
+  
+  API observers that answer 429 or 402 now count as out of usage, so their events wait and are summarised later. Before this, Kinfold counted each answer as a failed try and gave up on the events after 3.
+  
+  The dashboard's agent settings no longer write old values back: a part of an agent's form you did not change follows what is saved now, so changing the mode from a page left open keeps a model you set elsewhere.
+  
+  Also: a safety check of Codex, OpenCode or Goose cut short by a timeout or a usage limit is run again on its own, where it used to stop that tool until you pressed Check again; `kinfold install --yes` says when it replaces a saved model on a service it does not know; `kinfold install`, `kinfold update` and `kinfold status` on macOS cover the keychain item of a fallback's key.
+- 42721e6: `kinfold install` now asks "Summaries for <Agent>:" for each agent and offers Default, Save and Off. Default writes memories after every turn and makes about one model call a minute while you work. Save writes one summary when the session ends, which makes the fewest calls. Off captures sessions without summaries, makes no model calls and keeps the saved provider and model, so switching back restores them. Before this, the choice was only on or off.
+  
+  Save costs timing: memories arrive after the session ends, which for OpenCode is about 30 minutes after you stop, because OpenCode sends no end-of-session signal. A long Save session is summarized in batches of 50 events until nothing is left.
+  
+  The new flag `--observer-mode <host>=default|save|off` sets the mode for one agent. `--observer <host>=off` still works and means Off. With `--yes` and no flag, an agent keeps its saved mode, and a new agent gets Default.
+  
+  The dashboard's Agents and summaries section has a Default, Save and Off toggle for each agent, and the closed cards show the current mode. `kinfold status` prints "save mode" next to an agent set to Save.
+  
+  Also: a hub or device on an older Kinfold that saves observer settings without a schedule no longer resets a Save agent to Default; an agent with an invalid observer setup is still reported and skipped as before.
+- d3cd7e6: The claude-cli observer now knows when your Claude plan is out of usage. Claude Code 2.1.341 says "You've hit your weekly limit · resets 3pm" and marks the run with a 429, and Kinfold used to read that as a broken `claude` command. `kinfold status` and the dashboard said "exit_nonzero ... check `claude` works in a terminal", and each failed try counted against the 3 tries a batch gets, so sessions lost their summaries while the limit lasted. The observer now reports it as a usage limit, keeps those events waiting without using up their tries, and picks them up again once the limit resets.
+
 ## 0.6.2
 
 ### Patch Changes
