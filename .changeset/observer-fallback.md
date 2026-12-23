@@ -11,3 +11,7 @@ The dashboard's Agents and summaries section has a "When this model is out of us
 `kinfold status` names each agent's fallback, and while summaries are going to it, prints an "observer fallback in use" line with the next time Kinfold tries the main model.
 
 API observers that answer 429 or 402 now count as out of usage, so their events wait and are summarised later. Before this, Kinfold counted each answer as a failed try and gave up on the events after 3.
+
+The dashboard's agent settings no longer write old values back: a part of an agent's form you did not change follows what is saved now, so changing the mode from a page left open keeps a model you set elsewhere.
+
+Also: a safety check of Codex, OpenCode or Goose cut short by a timeout or a usage limit is run again on its own, where it used to stop that tool until you pressed Check again; `kinfold install --yes` says when it replaces a saved model on a service it does not know; `kinfold install`, `kinfold update` and `kinfold status` on macOS cover the keychain item of a fallback's key.
