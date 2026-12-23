@@ -1,0 +1,56 @@
+# Security and backups
+
+## Security
+
+- **Encrypted at rest.** The store is encrypted with [SQLite3 Multiple Ciphers](https://github.com/utelle/SQLite3MultipleCiphers). The key lives in the macOS Keychain, Windows Credential Manager or libsecret on Linux. On Linux without a working libsecret, Kinfold keeps it in a 0600 file under the XDG config folder, outside the memory folder, so copying or syncing that folder never carries the key.
+- **A recovery code.** Encrypting a store prints a recovery code. It restores the key on another machine, or if the key store loses it. `kinfold key show-recovery` prints it again, `rekey` changes the key and issues a new code, and `decrypt` goes back to plaintext.
+- **Keychain items only Kinfold reads (macOS).** The installed program writes its Keychain items so that only that program reads them without a dialog; any other program, the `security` tool included, gets the macOS password dialog.
+  - Each new release is a new program to macOS, so `kinfold update` asks for your login password once per item (choose Always Allow) before it replaces anything, and patch releases wait for you to run it in a terminal.
+  - A Kinfold keychain dialog at any other time should be denied, and `kinfold status` warns when the program changed outside `kinfold update`.
+  - After the update that first locks the items, restart any agent session that was already open: until then its memory search finds nothing.
+  - `kinfold key show-recovery`, `key recover`, `encrypt`, `decrypt` and `rekey` ask macOS to confirm it is you (Touch ID or your password) first.
+- **Redaction before storage.** API keys, tokens, private keys and similar secrets become typed markers before an event is written. Each marker carries a short reference derived from an HMAC of the value, so two mentions of one secret match without the secret being stored. Redacting an observation later also drops the vector embedded from its old text.
+- **Loopback only.** The daemon listens on 127.0.0.1. Every route except `/health` needs its token, and a Host check blocks DNS rebinding. A hub for [central memory](central-hub.md) also listens on its Tailscale address, where only paired devices of your own Tailscale user get an answer.
+- **No elevation.** Install, update and uninstall run as you.
+- **Two runtime dependencies.** The program bundles [`@clack/prompts`](https://github.com/bombshell-dev/clack) to draw the CLI's output on a terminal, and [`onnxruntime-web`](https://www.npmjs.com/package/onnxruntime-web) to run the local embedding model.
+  - Both are pinned to an exact version.
+  - The hook, the MCP server and the daemon do not load clack, and a test enforces that.
+  - Only the daemon's embedding worker loads ONNX Runtime.
+- **Checked downloads.** The curl and PowerShell installers, `kinfold install` and `kinfold update` refuse a program whose SHA-256 doesn't match the release's `SHA256SUMS`. The npm packages carry the same programs, published from CI with [npm provenance](https://docs.npmjs.com/generating-provenance-statements).
+
+What leaves your machine: session text goes to the observer model you chose (nothing leaves when that model runs on this machine), and observation text goes to OpenRouter for embeddings only if you choose OpenRouter as the embedder. The local model and a local LLM server keep it on this machine.
+
+## Backup and restore
+
+Before you reinstall your operating system or move to another machine, save the memory to a file:
+
+```sh
+kinfold key show-recovery     # write the recovery code down, away from this machine
+kinfold backup ~/kinfold.kfb
+```
+
+The backup is a consistent copy of the store, taken while agents keep working. It stays encrypted with the store's own key, and the file holds no key, recovery code or token. Keep the recovery code somewhere else: restore needs it, and the reinstall wipes the key store that holds the key.
+
+On the new system, install Kinfold, then restore:
+
+```sh
+kinfold install
+kinfold restore ~/kinfold.kfb
+```
+
+- Restore asks for the recovery code and checks that it opens the backup before it changes anything.
+- A wrong code, a damaged file or a backup from a newer Kinfold leaves the current memory as it was.
+- An older backup is migrated forward.
+- The daemon keeps running: it closes the store, swaps in the backup and opens it again.
+
+- **The store that was there.** If it held no memory, as on a fresh install, it is removed. If it held memory, it is kept as `memory.db.kinfold-replaced` with its key under `db-key-replaced`, and `kinfold status` mentions it. Restore replaces the store. It does not merge two memories.
+- **What a backup leaves out.** The OpenRouter key and any other observer key, which you enter again. The key behind redaction markers, so markers written after a restore don't match older markers for the same secret. Nothing old is lost. Records about the machine, such as the install channel and logs, also stay behind.
+- **An unencrypted store** backs up and restores without a code. The file is then readable by anyone who has it.
+- **Switching back.** `kinfold restore --undo` puts the kept store back in use, with no recovery code, and keeps the restored one in its place, so you can switch again. It refuses when nothing is kept, when the kept store's key doesn't open it, or while a backup or restore is running.
+- **If a restore or a switch back is cut short,** `kinfold key resume` finishes it or puts things back as they were.
+
+- The dashboard's Backup page downloads the same file and restores from one: choose the file, check its date and version, type the recovery code and confirm.
+- When a store is kept, the page offers to switch back to it, with the date it was replaced.
+- Once you have made a backup, `kinfold status` shows when.
+
+[Back to the README](../README.md)

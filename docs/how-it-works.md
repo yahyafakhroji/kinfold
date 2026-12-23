@@ -1,0 +1,57 @@
+# How Kinfold works
+
+## Capture
+
+- Hooks or plugins in each agent that has them record prompts, tool calls and their results.
+- Most agents without hooks can still search Kinfold's memory through MCP.
+- Secrets are redacted before anything is written.
+
+## Observations
+
+- A background observer reads finished turns and writes short observations that cite the events they came from: decisions, fixes, gotchas, how things work.
+
+## Context
+
+- Where an agent's hooks allow it, Kinfold adds a small block of related memory to the agent's context at session start, on each prompt, or both.
+- `kinfold status` shows which.
+
+## Search
+
+- An MCP server gives agents `search`, `timeline` and `get_observations`.
+- Goose and Continue need the server added by hand; Warp may need a setting turned on.
+- Search is full-text plus semantic.
+- The vectors for semantic search come from a small model Kinfold carries and runs on your CPU, so it is free, works offline, and no memory text leaves the machine.
+- You can pick OpenRouter or a local LLM server instead.
+- See [Embeddings for semantic search](observers.md#embeddings-for-semantic-search).
+
+## What it recalled, on your screen
+
+- After each prompt your agent shows one line, for example `kinfold · recalled 2 · #28771 Bun 1.4.4 is pinned · #94451 Schema version from MIGRATIONS`, or `kinfold · nothing recalled`.
+- At session start it shows the newest memories it put in context.
+- You see both; the model sees neither.
+- See [Seeing what Kinfold does](recall-and-dashboard.md).
+
+## Data control
+
+- `kinfold retention` sets how long each kind of data is kept, `kinfold purge` removes a session, project or agent, and `kinfold scan` checks the store for secrets that slipped through.
+- Purge shows what it would delete and asks first, and so does `kinfold findings --purge <id>`, which shows the finding and never the secret.
+- A script passes `--yes`.
+- Without a terminal or `--yes`, neither deletes anything.
+
+## One project per repo
+
+- Kinfold names a project by its git remote, then its repo root, then its folder.
+- It also keeps each repo's first commit, which stays the same through a renamed remote, in a fork and in a clone with no remote.
+- When a key turns up whose first commit another project has, the two merge into the newest key that has a remote, and `kinfold status`, `kinfold watch` and the install output say so once: `merged shared-agent-memory into kinfold (same repo)`.
+- An upgraded store does this once for the projects it already holds.
+- `kinfold project list` shows each key with its memory and session counts, `kinfold project split <key>` puts a merge back the way it was and keeps that key apart from then on, and `kinfold project merge <old> <into>` joins a folder git cannot match, such as a parent folder with no repo.
+- Merge and split show what would move and change nothing without `--yes`.
+- On a central device, run them on the hub.
+
+## Backup and restore
+
+- `kinfold backup <file>` writes the whole memory to one file while capture keeps running, and `kinfold restore <file>` brings it back on a fresh system.
+- The dashboard's Backup page does both in the browser.
+- See [Backup and restore](security-and-backups.md#backup-and-restore).
+
+[Back to the README](../README.md)

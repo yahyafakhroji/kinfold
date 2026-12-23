@@ -1,0 +1,71 @@
+# Contributing to Kinfold
+
+## Build from source
+
+- Kinfold is open source, so you can run it from a checkout, change it, and build your own program.
+- You need git, [Bun](https://bun.sh) 1.4.4 (the version in `.bun-version`) and a C compiler (`xcode-select --install` on macOS, `build-essential` on Debian or Ubuntu), because Kinfold builds its encryption library from pinned source.
+
+```sh
+git clone https://github.com/yahyafakhroji/kinfold.git
+cd kinfold
+bun install
+bun tools/build-sqlite3mc.ts   # builds the pinned sqlite3mc into .cache
+bun tools/fetch-vec0.ts        # downloads the pinned sqlite-vec build for semantic search
+bun tools/fetch-model.ts       # downloads the pinned embedding model and checks every file
+bun run dashboard:build        # builds the dashboard (src/ui/dashboard) the daemon serves
+```
+
+Run the tests and the type check:
+
+```sh
+bun test
+bun run typecheck
+```
+
+- Run any command from source with `bun src/controllers/cli/kinfold.ts`, for example `bun src/controllers/cli/kinfold.ts install --dry-run`.
+- A source run reports version `0.0.0-dev` and skips the release checksum check.
+- It wires your real agents and service the same way a release does, so try changes with `--dry-run` first, or give the run a throwaway home: `HOME=$(mktemp -d) bun src/controllers/cli/kinfold.ts install --dry-run`.
+
+To build a single program for this machine, pick its target (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64` or `windows-x64`) and a version:
+
+```sh
+bun tools/build-release.ts darwin-arm64 0.1.0-local.1
+./dist/kinfold-darwin-arm64 --version
+```
+
+- The build embeds the sqlite3mc, sqlite-vec and embedding model files from `.cache`, so build on the platform you target.
+- `./dist/kinfold-<target> embed-check` loads the bundled model and embeds three fixed texts, which shows the program carries a working model.
+- `.github/workflows/release-build.yml` shows the same steps CI runs for each target.
+
+## Changes and releases
+
+Every pull request that changes what users get (anything under `src/`, `scripts/`, `tools/` or `npm/`, or the packaging files) adds a changeset, and CI fails one that doesn't:
+
+```sh
+bunx changeset          # pick patch, minor or major, then write the changelog line
+bunx changeset --empty  # a docs or tests change with no release note
+```
+
+Start the line with `BREAKING:` for any change a script or user could notice, in 0.x too. `.changeset/README.md` has the details.
+
+Releases come from those files:
+
+1. Each merge to main opens or updates one pull request named `Version x.y.z`. It runs `changeset version`, which sets the version in `package.json` and writes `CHANGELOG.md`.
+2. The maintainer merges that pull request, and the merge tags `vx.y.z`. The release workflow builds every program, smoke-tests them on each OS against a GitHub prerelease, then promotes the Release and publishes to npm. The Release notes carry that version's `CHANGELOG.md` section.
+
+- Nothing is published without the maintainer's approval.
+- The jobs that create the GitHub Release, promote it and publish to npm run in the `release` environment, which has the maintainer as its required reviewer.
+- A release pauses at each of those jobs until the maintainer clicks "Approve and deploy" on the run; the builds and the smoke run without waiting. npm's trusted publisher for each package is pinned to the `release` environment, so a publish from outside it is refused.
+- Only admins and GitHub Actions can create `v*` tags, and no one can move or delete one.
+
+- Betas come from the `beta` branch in changesets pre mode (`bunx changeset pre enter beta` there).
+- Its versions look like `0.6.0-beta.1` and publish as GitHub prereleases and under npm's `next` tag.
+- Main never enters pre mode, so patches keep shipping from main while a beta runs.
+- A push to `beta` can publish a prerelease, so give `beta` the same ruleset as main before you create it.
+- To end a beta, run `bunx changeset pre exit` on `beta` and merge it into main; its changesets then go into main's next Version PR.
+
+If a release never started after its tag was pushed, the next push to main starts it, or you can start it yourself with `gh workflow run release.yml --ref v<version>`.
+
+- The version workflow uses the workflow's own token, so the repository needs "Allow GitHub Actions to create and approve pull requests" turned on (Settings, Actions, General).
+- A pull request opened by that token gets no CI run of its own.
+- The version pull request changes only `package.json`, `CHANGELOG.md` and `.changeset/`, and it needs the maintainer's merge.

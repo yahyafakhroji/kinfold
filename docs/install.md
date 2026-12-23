@@ -1,0 +1,38 @@
+# Installing Kinfold
+
+## What the installer does
+
+- To install a specific release, run `npx kinfold@<version> install`, or set `KINFOLD_VERSION` for the script: `curl … | KINFOLD_VERSION=<version> sh`, or `$env:KINFOLD_VERSION = '<version>'` before `irm`.
+- The curl and PowerShell installers download the program for your machine and check it against the release's `SHA256SUMS` before they run it.
+- A program installed through npm checks its own bytes against the same list before `install` changes anything.
+- The setup wizard asks where to keep the memory, which agents to wire, which model observes each one, whether to encrypt the store, which port the daemon uses, how to handle updates (off, tell you, or install patch releases and download larger ones for your yes) and whether to offer betas, what makes the vectors for semantic search, and whether to put `kinfold` on your `PATH`.
+- The agent list shows all 22 supported agents: you can tick the ones it found, and it shows the rest as not installed.
+- Add `--dry-run` to see every change first, or `--yes` to take the defaults.
+
+- On a terminal the install runs behind one progress bar and ends with a short summary.
+- The full list of steps, with paths and backups, is in `~/.kinfold/logs/install.log`, and `--verbose` shows it on screen as it runs.
+- When the output is not a terminal (a pipe, a script, CI) or under `--yes`, install prints that list as plain text and asks nothing.
+
+Install copies the program to the `bin` folder of the memory folder (`~/.kinfold/bin` by default) and starts the daemon as a user service: a LaunchAgent on macOS, a systemd user unit on Linux, a scheduled task on Windows.
+
+## The `kinfold` command
+
+On macOS and Linux, install links `~/.local/bin/kinfold` to the installed program. If `~/.local/bin` is not on your `PATH`, the wizard asks before it adds one marked block to your shell's startup file, after backing the file up:
+
+| Shell | File |
+| --- | --- |
+| zsh | `~/.zshrc`, or `$ZDOTDIR/.zshrc` |
+| bash | `~/.bashrc`, and also `~/.bash_profile` when that file exists, since a login shell reads it instead |
+| fish | `~/.config/fish/conf.d/kinfold.fish`, a file of its own |
+
+For any other shell, install prints the line to add. On Windows it adds `~\.kinfold\bin` to your user `PATH`, with no admin rights. The command works in terminals you open afterwards, and the summary gives the one line that makes it work in the current one.
+
+- `--path` adds it without asking. `--no-path` adds nothing, and removes the link and the block if an earlier install added them.
+- Install records your answer and follows it on later runs. It does not repeat a change you declined or restore a block you deleted.
+- Install leaves an existing `~/.local/bin/kinfold` alone unless it is Kinfold's own link.
+- An install in a folder other than `~/.kinfold` gets no link. Run it as `<folder>/bin/kinfold --data-dir <folder>`.
+- If you installed before this step existed, an automatic update does not add the command. Run `~/.kinfold/bin/kinfold install` in a terminal and the wizard asks.
+
+`kinfold status` shows whether `kinfold` resolves on your `PATH` and to which program. The docs say `kinfold`.
+
+[Back to the README](../README.md)
