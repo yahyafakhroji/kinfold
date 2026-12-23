@@ -208,12 +208,26 @@ export function observerSettingsView(db: Database, probe: readonly ProbeFailure[
   return { rows, safety, probe: probe.map(({ provider, errorClass }) => ({ provider, errorClass })), backoff, fallbacks, effective, claudeAuth }
 }
 
+/**
+ * The default's fallback, for an agent about to get its first row: without it
+ * the new row would drop the one the agent has used so far. Left out when it
+ * cannot be used, or not next to this main model.
+ */
+function inheritedFallback(db: Database, input: ObserverSettingsInput): ObserverFallback | undefined {
+  const current = effectiveFor(db, input.host)
+  if (!('settings' in current) || current.settings.source !== 'default-row') return undefined
+  const { fallback } = current.settings
+  return fallback === undefined || sameService(input, fallback) ? undefined : fallback
+}
+
 /** One transaction: a body that names no fallback keeps the stored one, so the pair is checked against the row it replaces. */
 function saveSettings(db: Database, input: ObserverSettingsInput, now: number): Parsed<ObserverSettingsRow> {
   return db.transaction((): Parsed<ObserverSettingsRow> => {
-    const fallback = input.fallback === undefined ? listObserverSettings(db).find((row) => row.host === input.host)?.fallback : input.fallback
+    const stored = listObserverSettings(db).find((row) => row.host === input.host)
+    const inherited = input.fallback === undefined && stored === undefined ? inheritedFallback(db, input) : undefined
+    const fallback = input.fallback === undefined ? stored?.fallback : input.fallback
     if (fallback && sameService(input, fallback)) return { ok: false, error: SAME_SERVICE_FALLBACK }
-    return { ok: true, value: upsertObserverSettings(db, input, now) }
+    return { ok: true, value: upsertObserverSettings(db, inherited === undefined ? input : { ...input, fallback: inherited }, now) }
   })()
 }
 

@@ -30,10 +30,17 @@ export interface FallbackInUse {
   line: string
 }
 
+interface SafetyRow {
+  provider: string
+  status: string
+  errorClass: string | null
+  checkedAt?: number
+}
+
 export interface SettingsView {
   rows: (Choice & { host: string })[]
   effective: ({ host: string; settings: Choice } | { host: string; error: string })[]
-  safety?: { provider: string; status: string; errorClass: string | null }[]
+  safety?: SafetyRow[]
   probe?: { provider: string; errorClass: string }[]
   backoff?: { provider: string; errorClass?: string; line: string }[]
   /** Agents whose summaries go to their fallback now. Absent from a daemon that has no fallbacks. */
@@ -53,9 +60,19 @@ function mainBackoff(view: SettingsView, host: string, provider: string) {
   return backoff?.errorClass === 'rate_limited' && fallbackInUse(view, host)?.main === provider ? null : backoff
 }
 
+/** The failed check of the version in use: the newest row, a failed one winning a tie, as the daemon reads it (latestSafety). */
+function failedSafety(view: SettingsView, provider: string): SafetyRow | null {
+  const rows = (view.safety ?? []).filter((row) => row.provider === provider)
+  const newest = Math.max(...rows.map((row) => row.checkedAt ?? 0))
+  return rows.find((row) => row.status === 'failed' && (row.checkedAt ?? 0) === newest) ?? null
+}
+
+/** Failures that cut the safety check short; the daemon runs it again on its own. */
+const UNFINISHED_CHECK: ReadonlySet<string> = new Set(['timeout', 'rate_limited'])
+
 /** The tool could not be started, or its safety check failed: it runs nothing until that is fixed. */
 export function isStopped(view: SettingsView, provider: string): boolean {
-  return (view.safety ?? []).some((row) => row.provider === provider && row.status === 'failed') || (view.probe ?? []).some((row) => row.provider === provider)
+  return failedSafety(view, provider) !== null || (view.probe ?? []).some((row) => row.provider === provider)
 }
 
 export function hasWarning(view: SettingsView, host: string, provider: string): boolean {
@@ -70,13 +87,15 @@ const WORDS = {
 export function Warnings({ view, host, provider, part }: { view: SettingsView; host: string; provider: string; part: 'main' | 'fallback' }) {
   const client = useQueryClient()
   const words = WORDS[part]
-  const stopped = view.safety?.find((row) => row.provider === provider && row.status === 'failed') ?? null
+  const stopped = failedSafety(view, provider)
   const unprobed = view.probe?.find((row) => row.provider === provider) ?? null
   const backoff = part === 'main' ? mainBackoff(view, host, provider) : view.backoff?.find((row) => row.provider === provider) ?? null
   const recheck = useMutation({ mutationFn: () => api('POST', '/observer/recheck', { provider }), onSuccess: () => void client.invalidateQueries({ queryKey: ['/observer/settings'] }) })
   return (
     <>
-      {unprobed !== null ? <Notice tone="bad">{words.unprobed}: Kinfold could not start this tool ({problemText(unprobed.errorClass)}). Install it or sign in to it; Kinfold tries again on its own.</Notice> : null}
+      {unprobed === null ? null : UNFINISHED_CHECK.has(unprobed.errorClass)
+        ? <Notice tone="bad">{words.unprobed}: Kinfold's check of this tool did not finish ({problemText(unprobed.errorClass)}). Kinfold tries it again on its own, within ten minutes.</Notice>
+        : <Notice tone="bad">{words.unprobed}: Kinfold could not start this tool ({problemText(unprobed.errorClass)}). Install it or sign in to it; Kinfold tries again on its own.</Notice>}
       {backoff !== null ? <Notice tone="bad">{words.failing} and Kinfold is waiting before it tries again. {backoff.line}</Notice> : null}
       {stopped !== null ? (
         <Notice tone="bad">

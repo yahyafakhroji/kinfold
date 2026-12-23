@@ -20,46 +20,55 @@ export interface FallbackDraft {
   touched: boolean
   /** A change of the main service cleared it. */
   dropped: boolean
+  /** The draft that change cleared. */
+  before?: FallbackDraft
 }
 
-/** Off runs no model. A server on this machine rarely has a usage limit, but one that proxies a hosted service can, so a fallback the agent has stays in sight. */
+/** Mirrors install's wantsFallback (src/controllers/install/observer-fallback.ts). */
+function runsHere(form: AgentForm): boolean {
+  return form.provider === 'goose-cli' ? form.model.trim().startsWith('ollama/') : form.provider === 'openai-compatible' && isLoopbackEndpoint(form.endpoint)
+}
+
+/** Off runs no model. A model on this machine rarely has a usage limit, but one that proxies a hosted service can, so a fallback the agent has stays in sight. */
 export function fallbackShown(form: AgentForm, mode: Mode, hasFallback = false): boolean {
-  return mode !== 'off' && (hasFallback || !(form.provider === 'openai-compatible' && isLoopbackEndpoint(form.endpoint)))
+  return mode !== 'off' && (hasFallback || !runsHere(form))
 }
 
 export function fallbackAfterMain(fallback: FallbackForm, mainProvider: string): { fallback: FallbackForm; dropped: boolean } {
   return fallback?.provider === mainProvider ? { fallback: null, dropped: true } : { fallback, dropped: false }
 }
 
-/** The draft after the main service changed. A stored fallback that cannot be used is not in the draft, yet it is dropped the same way. */
-export function draftAfterMain(draft: FallbackDraft, stored: ModelChoice | null, mainProvider: string): FallbackDraft {
+/**
+ * The draft after the main service changed. A stored fallback that cannot be
+ * used is not in the draft, yet it is dropped the same way. A dropped one
+ * comes back when the main model moves on to another service.
+ */
+export function draftAfterMain(current: FallbackDraft, stored: ModelChoice | null, mainProvider: string): FallbackDraft {
+  const draft = current.dropped && current.before !== undefined ? current.before : current
   const held = draft.form ?? (draft.touched || stored === null ? null : formOf(stored))
-  return fallbackAfterMain(held, mainProvider).dropped ? { form: null, touched: draft.touched, dropped: true } : draft
-}
-
-/** Off names none, so the saved one stays, unless that one was dropped: the daemon refuses it next to the new main model. */
-export function fallbackBody(fallback: FallbackForm, mode: Mode, dropped = false): { fallback?: Record<string, unknown> | null } {
-  if (mode === 'off' && !dropped) return {}
-  return { fallback: fallback === null ? null : choiceBody(fallback) }
+  return fallbackAfterMain(held, mainProvider).dropped ? { form: null, touched: draft.touched, dropped: true, before: draft } : draft
 }
 
 export interface SavedWith {
   main: AgentForm
-  mode: Mode
   /** The stored fallback's provider, usable or not. */
   stored: string | null
-  /** The usable fallback an agent with no row of its own gets from the default; its new row must name it to keep it. */
-  inherited: FallbackForm
   /** Whether the page shows the fallback's fields. */
   shown: boolean
 }
 
-/** What a save says about the fallback. Naming none keeps the stored one, which may be newer than the page. */
-export function fallbackFields(draft: FallbackDraft, { main, mode, stored, inherited, shown }: SavedWith): { fallback?: Record<string, unknown> | null } {
+export interface FallbackToSend {
+  body: { fallback?: Record<string, unknown> | null }
+  /** The person's change is not in the body, because it is unfinished and its fields are hidden. */
+  leftOut: boolean
+}
+
+/** What a save says about the fallback. Naming none keeps the stored one, which may be newer than the page; an agent with no row of its own then keeps the default's. */
+export function fallbackToSend(draft: FallbackDraft, { main, stored, shown }: SavedWith): FallbackToSend {
   const dropped = draft.dropped || (draft.touched && stored === main.provider)
-  const isUnfinished = !shown && draft.form !== null && !isComplete(draft.form)
-  if (!dropped && (!draft.touched || isUnfinished || mode === 'off')) return inherited === null ? {} : { fallback: choiceBody(inherited) }
-  return fallbackBody(isUnfinished ? null : draft.form, mode, dropped)
+  if (!dropped && !draft.touched) return { body: {}, leftOut: false }
+  if (!shown && draft.form !== null && !isComplete(draft.form)) return { body: dropped ? { fallback: null } : {}, leftOut: true }
+  return { body: { fallback: draft.form === null ? null : choiceBody(draft.form) }, leftOut: false }
 }
 
 const WAIT = { value: 'wait', label: 'Wait for the reset' }

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { type FallbackDraft, type SavedWith, fallbackAfterMain, fallbackBody, fallbackFields, fallbackShown } from '../../../../../dashboard/src/pages/settings/fallback'
+import { type FallbackDraft, type SavedWith, draftAfterMain, fallbackAfterMain, fallbackShown, fallbackToSend } from '../../../../../dashboard/src/pages/settings/fallback'
 
 const LOCAL = 'http://127.0.0.1:11434/v1'
 const main = { provider: 'claude-cli', model: 'haiku', credentialRef: '', endpoint: '' }
@@ -20,6 +20,9 @@ test('the section shows unless the agent is off, or runs on this machine with no
   }
   expect(fallbackShown({ ...local, endpoint: 'https://gpu.example.com/v1' }, 'default')).toBe(true)
   expect(fallbackShown({ ...local, endpoint: '' }, 'default')).toBe(true)
+  expect(fallbackShown({ ...main, provider: 'goose-cli', model: 'ollama/qwen2.5:7b' }, 'default')).toBe(false)
+  expect(fallbackShown({ ...main, provider: 'goose-cli', model: 'ollama/qwen2.5:7b' }, 'default', true)).toBe(true)
+  expect(fallbackShown({ ...main, provider: 'goose-cli', model: 'openai/x' }, 'default')).toBe(true)
   // Only the main model's own server counts: Qwen is a hosted service.
   expect(fallbackShown({ ...main, provider: 'qwen-api', endpoint: LOCAL }, 'default')).toBe(true)
 })
@@ -30,54 +33,44 @@ test('a main model on the fallback\'s service clears the fallback, and any other
   expect(fallbackAfterMain(null, 'openrouter')).toEqual({ fallback: null, dropped: false })
 })
 
-test('the body names the fallback, or null for waiting', () => {
-  expect(fallbackBody(local, 'default')).toEqual({ fallback: localBody })
-  expect(fallbackBody(free, 'save')).toEqual({ fallback: freeBody })
-  expect(fallbackBody(null, 'default')).toEqual({ fallback: null })
-})
-
-test('Off leaves the saved fallback alone, unless the main change dropped it', () => {
-  expect(fallbackBody(local, 'off')).toEqual({})
-  expect(fallbackBody(null, 'off')).toEqual({})
-  expect(fallbackBody(null, 'off', true)).toEqual({ fallback: null })
-  expect(fallbackBody(free, 'off', true)).toEqual({ fallback: freeBody })
-})
-
 const untouched: FallbackDraft = { form: null, touched: false, dropped: false }
-const saved: SavedWith = { main, mode: 'default', stored: null, inherited: null, shown: true }
+const picked = (form: FallbackDraft['form']): FallbackDraft => ({ form, touched: true, dropped: false })
+const saved: SavedWith = { main, stored: null, shown: true }
 
 test('a fallback the person did not change is left out, whatever the form holds', () => {
-  expect(fallbackFields(untouched, saved)).toEqual({})
-  expect(fallbackFields({ ...untouched, form: free }, { ...saved, stored: 'openrouter' })).toEqual({})
-  expect(fallbackFields({ ...untouched, touched: true }, saved)).toEqual({ fallback: null })
-  expect(fallbackFields({ form: free, touched: true, dropped: false }, saved)).toEqual({ fallback: freeBody })
-  expect(fallbackFields({ ...untouched, dropped: true }, saved)).toEqual({ fallback: null })
+  expect(fallbackToSend(untouched, saved)).toEqual({ body: {}, leftOut: false })
+  expect(fallbackToSend({ ...untouched, form: free }, { ...saved, stored: 'openrouter' })).toEqual({ body: {}, leftOut: false })
 })
 
-test('an agent with no row of its own copies the fallback it inherits, Off included', () => {
-  const inheriting = { ...saved, stored: 'openrouter', inherited: free }
-  expect(fallbackFields({ ...untouched, form: free }, inheriting)).toEqual({ fallback: freeBody })
-  expect(fallbackFields({ ...untouched, form: free }, { ...inheriting, mode: 'off', shown: false })).toEqual({ fallback: freeBody })
-  expect(fallbackFields({ ...untouched, dropped: true }, { ...inheriting, mode: 'off', shown: false })).toEqual({ fallback: null })
-  expect(fallbackFields({ ...untouched, touched: true }, inheriting)).toEqual({ fallback: null })
+test('a changed or dropped fallback is sent, or null for waiting', () => {
+  expect(fallbackToSend(picked(null), saved)).toEqual({ body: { fallback: null }, leftOut: false })
+  expect(fallbackToSend(picked(free), saved)).toEqual({ body: { fallback: freeBody }, leftOut: false })
+  expect(fallbackToSend({ ...untouched, dropped: true }, saved)).toEqual({ body: { fallback: null }, leftOut: false })
 })
 
-test('Off never keeps a stored fallback on the new main model\'s service', () => {
-  const onOpenRouter: SavedWith = { ...saved, main: { ...free, model: 'a/b' }, mode: 'off', stored: 'openrouter', shown: false }
-  expect(fallbackFields({ ...untouched, dropped: true }, onOpenRouter)).toEqual({ fallback: null })
-  // The fallback was changed first, so the main change dropped nothing the page showed.
-  expect(fallbackFields({ form: local, touched: true, dropped: false }, onOpenRouter)).toEqual({ fallback: localBody })
-  expect(fallbackFields({ form: local, touched: true, dropped: false }, { ...onOpenRouter, main })).toEqual({})
+test('a change made before the section was hidden, as for Off, is saved too', () => {
+  expect(fallbackToSend(picked(local), { ...saved, shown: false })).toEqual({ body: { fallback: localBody }, leftOut: false })
+  expect(fallbackToSend(picked(null), { ...saved, shown: false })).toEqual({ body: { fallback: null }, leftOut: false })
 })
 
-test('an unfinished fallback the page no longer shows does not block saving', () => {
+test('an unfinished fallback the page no longer shows does not block saving, and is reported left out', () => {
   const hidden = { ...saved, main: local, shown: false }
-  const draft = (form: typeof free): FallbackDraft => ({ form, touched: true, dropped: false })
   const noAddress = { provider: 'qwen-api', model: 'qwen3.8-flash', credentialRef: '', endpoint: ' ' }
-  expect(fallbackFields(draft({ ...free, model: '' }), hidden)).toEqual({})
-  expect(fallbackFields(draft(noAddress), hidden)).toEqual({})
-  expect(fallbackFields(draft(noAddress), { ...hidden, stored: 'openrouter', inherited: free })).toEqual({ fallback: freeBody })
-  expect(fallbackFields(draft(free), hidden)).toEqual({ fallback: freeBody })
+  expect(fallbackToSend(picked({ ...free, model: '' }), hidden)).toEqual({ body: {}, leftOut: true })
+  expect(fallbackToSend(picked(noAddress), hidden)).toEqual({ body: {}, leftOut: true })
+  // The stored one cannot stay next to a main model on its service.
+  expect(fallbackToSend(picked(noAddress), { ...hidden, stored: 'openai-compatible' })).toEqual({ body: { fallback: null }, leftOut: true })
   // On the page, the daemon's answer says what is missing.
-  expect(fallbackFields(draft(noAddress), saved)).toHaveProperty('fallback')
+  expect(fallbackToSend(picked(noAddress), saved).body).toHaveProperty('fallback')
+})
+
+test('moving the main service through the fallback\'s and on brings the fallback back', () => {
+  const start: FallbackDraft = { form: free, touched: false, dropped: false }
+  const dropped = draftAfterMain(start, free, 'openrouter')
+  expect(dropped).toMatchObject({ form: null, dropped: true })
+  expect(draftAfterMain(dropped, free, 'claude-cli')).toEqual(start)
+  // Still on that service: still dropped.
+  expect(draftAfterMain(dropped, free, 'openrouter')).toMatchObject({ form: null, dropped: true })
+  const edited = draftAfterMain(picked(local), free, 'openai-compatible')
+  expect(draftAfterMain(edited, free, 'openai-api')).toEqual(picked(local))
 })

@@ -237,16 +237,79 @@ test('a refusal over a fallback the page did not know about is shown', async () 
   expect(await card.findByText(SAME_SERVICE)).toBeDefined()
 })
 
-test('an agent on the default keeps the inherited fallback in its own Off row, unless the main change dropped it', async () => {
+test('an agent on the default leaves its inherited fallback to the daemon, unless the main change dropped it', async () => {
   const kept = await open(view({ source: 'default-row', fallback: FREE }))
   kept.click('radio', 'Off')
-  expect(await kept.save()).toMatchObject({ enabled: false, fallback: FREE })
+  expect(await kept.save()).not.toHaveProperty('fallback')
   const { cleanup } = await import('@testing-library/react/pure')
   cleanup()
   const dropped = await open(view({ source: 'default-row', fallback: FREE }))
   dropped.pick('Model service', 'openrouter')
   dropped.click('radio', 'Off')
   expect(await dropped.save()).toMatchObject({ enabled: false, fallback: null })
+})
+
+test('trying the fallback\'s service for the main model and going back keeps the fallback', async () => {
+  const { card, pick, save } = await open(view({ fallback: FREE }))
+  pick('Model service', 'openrouter')
+  expect(card.getByText(CLEARED)).toBeDefined()
+  pick('Model service', 'claude-cli')
+  expect(card.queryByText(CLEARED)).toBeNull()
+  expect(selected(card.getByLabelText('Fallback service'))).toBe('OpenRouter free model')
+  expect(await save()).not.toHaveProperty('fallback')
+})
+
+test('a fallback picked before switching to Off is saved with it', async () => {
+  const { pick, save, click } = await open(view({}))
+  pick('Fallback service', 'openai-api')
+  pick('Fallback model', 'gpt-6-luna')
+  click('radio', 'Off')
+  expect(await save()).toMatchObject({ enabled: false, fallback: { provider: 'openai-api', model: 'gpt-6-luna' } })
+})
+
+test('an unfinished fallback left out of a save is said so and stays on the page', async () => {
+  const { card, pick, save, click } = await open(view({}))
+  pick('Fallback service', 'openai-api')
+  pick('Fallback model', '')
+  click('radio', 'Off')
+  expect(await save()).not.toHaveProperty('fallback')
+  expect(await card.findByText(/Saved without the fallback, which is not finished/)).toBeDefined()
+  click('radio', 'Default')
+  expect(selected(card.getByLabelText('Fallback service'))).toBe('OpenAI API')
+})
+
+test('a main model changed elsewhere is not overwritten by a save that changed only the mode', async () => {
+  let answer = view({})
+  const { card, click, save } = await open(() => answer)
+  answer = view({ model: 'sonnet' })
+  click('radio', 'Save')
+  await save()
+  await card.findByDisplayValue('sonnet')
+  answer = view({ model: 'sonnet', schedule: 'save' })
+  click('radio', 'Default')
+  expect(await save()).toMatchObject({ model: 'sonnet', schedule: 'default' })
+})
+
+test('a refresh does not undo a main model the person is changing', async () => {
+  let answer = view({ fallback: FREE }, { safety: [{ provider: 'openrouter', status: 'failed', errorClass: 'timeout' }] })
+  const { card, pick, click, sent } = await open(() => answer)
+  pick('Model', 'opus')
+  answer = view({ model: 'sonnet', fallback: LOCAL })
+  click('button', 'Check again')
+  await sent('POST', '/observer/recheck')
+  await card.findByDisplayValue('qwen2.5:7b')
+  expect((card.getByLabelText('Model') as HTMLInputElement).value).toBe('opus')
+})
+
+test('a failed check of a version no longer in use stops nothing, and one cut short says Kinfold tries again', async () => {
+  const codex = { provider: 'codex-cli', model: 'gpt-5-mini', credentialRef: null }
+  const old = await open(view(codex, { safety: [{ provider: 'codex-cli', status: 'failed', errorClass: 'tool_attempt', checkedAt: 1 }, { provider: 'codex-cli', status: 'passed', errorClass: null, checkedAt: 2 }] }))
+  expect(old.card.queryByRole('alert')).toBeNull()
+  const { cleanup } = await import('@testing-library/react/pure')
+  cleanup()
+  const cut = await open(view(codex, { probe: [{ provider: 'codex-cli', errorClass: 'rate_limited' }] }))
+  expect(cut.card.getByRole('alert').textContent).toContain('check of this tool did not finish')
+  expect(cut.card.getByRole('alert').textContent).not.toContain('could not start this tool')
 })
 
 test('the address help does not offer an empty address the daemon refuses', async () => {

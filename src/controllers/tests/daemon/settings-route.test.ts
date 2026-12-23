@@ -390,3 +390,24 @@ test('a save clears the failed safety check of a fallback CLI, named in the body
     temp.cleanup()
   }
 })
+
+test('the first row of an agent on the default copies the default\'s fallback when the body names none', () => {
+  const temp = openTempStore('kinfold-inherited-fallback-')
+  const { db } = temp.store
+  const handlers = settingsHandlers(db, () => T0, () => {})
+  const free = { provider: 'openrouter' as const, model: 'a/b:free', credentialRef: null }
+  const main = { provider: 'claude-cli' as const, model: 'haiku', credentialRef: null, enabled: true }
+  expect(handlers.put({ host: '*', ...main, fallback: free }).ok).toBe(true)
+  const put = (host: string, change: object = {}) => {
+    const saved = handlers.put({ host, ...main, ...change })
+    return saved.ok ? saved.value.fallback ?? null : saved.error
+  }
+  expect(put('codex', { enabled: false })).toEqual(free)
+  // Its own row now: what that row holds stays.
+  expect(put('codex', { fallback: null })).toBeNull()
+  expect(put('codex')).toBeNull()
+  expect(put('claude-code', { fallback: null })).toBeNull()
+  // A main model on that service cannot have it, and that is no reason to refuse the save.
+  expect(put('opencode', { provider: 'openrouter', model: 'x/y' })).toBeNull()
+  temp.cleanup()
+})

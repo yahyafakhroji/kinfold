@@ -14,7 +14,7 @@ import { api, errorText, get } from '../../lib/api'
 import { agentName } from '../../lib/format'
 import { useHubOnly } from '../../lib/queries'
 import { ClaudeToken, showsClaudeToken } from './claude-token'
-import { type FallbackDraft, FallbackSection, draftAfterMain, fallbackFields, fallbackShown } from './fallback'
+import { type FallbackDraft, FallbackSection, draftAfterMain, fallbackShown, fallbackToSend } from './fallback'
 import { type AgentForm, ModelFields, type TestResult, TestAnswer, choiceBody, formOf, modelLabel } from './model-fields'
 import { HubOnlyNote, Section } from './section'
 import { type Choice, type SettingsView, Warnings, fallbackInUse, hasWarning, isStopped } from './warnings'
@@ -74,20 +74,37 @@ export function hostEntries(view: SettingsView): Entry[] {
 const SOURCE_SHORT: Readonly<Record<string, string>> = { host: 'set for this agent', 'default-row': 'from the default', 'built-in': 'built-in default' }
 const BUILT_IN: Choice = { provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true }
 
+/** What the person changed and has not saved. Null follows the daemon, so an untouched part never writes an old value back. */
+interface Edits {
+  form: AgentForm | null
+  mode: Mode | null
+  fallback: FallbackDraft | null
+}
+
+const NO_EDITS: Edits = { form: null, mode: null, fallback: null }
+
+/** The edits a save leaves: a change made while it ran is not saved yet. */
+function afterSave(current: Edits, sent: Edits, fallbackLeftOut: boolean): Edits {
+  return {
+    form: current.form === sent.form ? null : current.form,
+    mode: current.mode === sent.mode ? null : current.mode,
+    fallback: current.fallback === sent.fallback && !fallbackLeftOut ? null : current.fallback,
+  }
+}
+
 function AgentCard({ entry, view, disabled }: { entry: Entry; view: SettingsView; disabled: boolean }) {
   const base = useId()
   const client = useQueryClient()
   const { host } = entry
   const start = entry.choice ?? BUILT_IN
-  const [form, setForm] = useState<AgentForm>(formOf(start))
-  const [mode, setMode] = useState<Mode>(modeOf(start))
-  // Null until the person changes the fallback, so an untouched section follows what the daemon has.
-  const [edit, setEdit] = useState<FallbackDraft | null>(null)
+  const [edits, setEdits] = useState<Edits>(NO_EDITS)
+  const change = (part: Partial<Edits>) => setEdits((current) => ({ ...current, ...part }))
+  const form = edits.form ?? formOf(start)
+  const mode = edits.mode ?? modeOf(start)
   const savedForm = start.fallback === undefined ? null : formOf(start.fallback)
-  const draft = edit ?? { form: savedForm, touched: false, dropped: false }
+  const draft = edits.fallback ?? { form: savedForm, touched: false, dropped: false }
   const ownRow = view.rows.find((row) => row.host === host)
   const stored = ownRow?.fallback ?? start.fallback ?? null
-  const inherited = ownRow === undefined && start.source === 'default-row' ? savedForm : null
   const inUse = fallbackInUse(view, host)
   const hasFallbacks = view.fallbacks !== undefined
   const problem = hasFallbacks ? start.fallbackProblem : undefined
@@ -97,19 +114,17 @@ function AgentCard({ entry, view, disabled }: { entry: Entry; view: SettingsView
   // The card's own toggle gates the Free lists: a saved Local or OpenRouter free row reads none on page load.
   const [open, setOpen] = useState(troubled)
   const changeMain = (next: AgentForm) => {
-    setForm(next)
-    if (next.provider === form.provider) return
+    if (next.provider === form.provider) return change({ form: next })
     const after = draftAfterMain(draft, stored, next.provider)
-    if (after.dropped) setEdit(after)
+    change({ form: next, fallback: after.touched || after.dropped ? after : null })
   }
   const main = { host, ...settingsBodyFor(form, mode) }
-  const body = hasFallbacks ? { ...main, ...fallbackFields(draft, { main: form, mode, stored: stored?.provider ?? null, inherited, shown }) } : main
+  const { body: fallbackBody, leftOut } = hasFallbacks ? fallbackToSend(draft, { main: form, stored: stored?.provider ?? null, shown }) : { body: {}, leftOut: false }
   const save = useMutation({
-    mutationFn: (_edit: FallbackDraft | null) => api('PUT', '/observer/settings', body),
+    mutationFn: ({ body }: { body: Record<string, unknown>; edits: Edits; leftOut: boolean }) => api('PUT', '/observer/settings', body),
     onSuccess: async (_saved, sent) => {
       await client.invalidateQueries({ queryKey: ['/observer/settings'] })
-      // A change made while this was saving is not saved yet.
-      setEdit((current) => (current === sent ? null : current))
+      setEdits((current) => afterSave(current, sent.edits, sent.leftOut))
     },
   })
   const test = useMutation({ mutationFn: () => api<TestResult>('POST', '/observer/test', main) })
@@ -120,22 +135,23 @@ function AgentCard({ entry, view, disabled }: { entry: Entry; view: SettingsView
         <span className="font-medium">{title}{modeOf(start) !== 'default' ? <Badge className="ml-2">{modeOf(start) === 'save' ? 'Save' : 'Off'}</Badge> : null}{inUse !== null ? <Badge className="ml-2">Using fallback</Badge> : null}{troubled ? <Badge tone="bad" className="ml-2">Needs a look</Badge> : null}</span>
         <span className="text-sm text-muted">{cardLine(start)}<span className="ml-2 text-xs">{entry.choice === null ? 'built-in default' : SOURCE_SHORT[entry.choice.source ?? 'host'] ?? ''}</span></span>
       </summary>
-    <form className="space-y-4 pb-5" onSubmit={(event) => { event.preventDefault(); save.mutate(edit) }}>
+    <form className="space-y-4 pb-5" onSubmit={(event) => { event.preventDefault(); save.mutate({ body: { ...main, ...fallbackBody }, edits, leftOut }) }}>
       {entry.problem !== null ? <Notice tone="bad">This agent's setting cannot be used: {entry.problem}</Notice> : null}
       {inUse !== null ? <Notice>{inUse.line}</Notice> : null}
       <Warnings view={view} host={host} provider={form.provider} part="main" />
       <div className="space-y-1">
         <span id={`${base}-mode-label`} className="block text-sm font-medium">Summaries</span>
-        <Segmented aria-labelledby={`${base}-mode-label`} aria-describedby={`${base}-mode-help`} value={mode} options={MODE_OPTIONS} onChange={setMode} disabled={disabled} />
+        <Segmented aria-labelledby={`${base}-mode-label`} aria-describedby={`${base}-mode-help`} value={mode} options={MODE_OPTIONS} onChange={(next) => change({ mode: next })} disabled={disabled} />
         <p id={`${base}-mode-help`} className="text-xs leading-relaxed text-muted">{MODE_HELP[mode]}</p>
       </div>
       <ModelFields base={base} form={form} onChange={changeMain} disabled={disabled || mode === 'off'} open={open} help="Where Kinfold sends a finished session to be summarized." />
-      {hasFallbacks ? <FallbackSection view={view} host={host} draft={draft} onChange={setEdit} mainProvider={form.provider} problem={problem} shown={shown} disabled={disabled} open={open} /> : null}
+      {hasFallbacks ? <FallbackSection view={view} host={host} draft={draft} onChange={(next) => change({ fallback: next })} mainProvider={form.provider} problem={problem} shown={shown} disabled={disabled} open={open} /> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button type="submit" variant="primary" size="sm" disabled={disabled || save.isPending}>Save</Button>
         <Button size="sm" disabled={disabled || test.isPending} onClick={() => test.mutate()}>{test.isPending ? 'Testing…' : 'Test this model'}</Button>
         <span aria-live="polite" className="text-sm">
-          {save.isSuccess ? <span className="text-good">Saved. It applies from the next session summary.</span> : null}
+          {save.isSuccess && save.variables.leftOut ? <span>Saved without the fallback, which is not finished. To complete it, choose Default or Save and a main model that does not run on this machine.</span> : null}
+          {save.isSuccess && !save.variables.leftOut ? <span className="text-good">Saved. It applies from the next session summary.</span> : null}
           <TestAnswer result={test.data} />
         </span>
       </div>
