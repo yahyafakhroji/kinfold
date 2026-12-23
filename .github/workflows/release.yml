@@ -120,8 +120,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash tools/install-bun.sh
 
-      # The notes leave dist/ so that only programs, SHA256SUMS and the install
-      # scripts are uploaded as release assets.
+      # The notes leave dist/ so that only programs, SHA256SUMS, the install
+      # scripts and the license files are uploaded as release assets.
       - name: Write the release notes
         shell: bash
         run: |
@@ -131,6 +131,10 @@ jobs:
       - name: Add the install scripts
         shell: bash
         run: cp scripts/install.sh scripts/install.ps1 dist/
+
+      - name: Add the license files
+        shell: bash
+        run: cp LICENSE NOTICE THIRD_PARTY_NOTICES.md dist/
 
       - name: Create the release
         shell: bash

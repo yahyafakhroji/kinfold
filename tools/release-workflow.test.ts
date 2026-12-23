@@ -109,6 +109,13 @@ describe('release workflow', () => {
     expect(job(text, 'npm-publish')).toContain('needs: [check, build, promote]')
   })
 
+  test('release.yml uploads the license files with the programs', () => {
+    const github = job(release(), 'github-release')
+    const copy = github.indexOf('cp LICENSE NOTICE THIRD_PARTY_NOTICES.md dist/')
+    expect(copy).toBeGreaterThan(-1)
+    expect(copy).toBeLessThan(github.indexOf('gh release create'))
+  })
+
   test('release.yml publishes the five cli packages before the launcher', () => {
     const npm = job(release(), 'npm-publish')
     expect(npm).toContain('sha256sum --check SHA256SUMS')

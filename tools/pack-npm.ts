@@ -32,6 +32,11 @@ export const NPM_TARGETS: readonly NpmTarget[] = [
   { target: 'windows-x64', packageName: '@kinfold/cli-windows-x64', dir: 'cli-windows-x64', os: 'win32', cpu: 'x64', program: 'kinfold-windows-x64.exe', file: 'kinfold.exe' },
 ]
 
+/** Kinfold's own license travels in every package (Apache-2.0 section 4). */
+const OWN_LICENSE_FILES = ['LICENSE', 'NOTICE'] as const
+/** A platform package also carries a program, so it credits what is compiled into it. */
+const PROGRAM_LICENSE_FILES = [...OWN_LICENSE_FILES, 'THIRD_PARTY_NOTICES.md'] as const
+
 export interface PackSummary {
   target: string
   packageName: string
@@ -79,8 +84,10 @@ export function packNpm(distDir: string, version: string, root = join(import.met
   const out = join(distDir, 'npm')
   mkdirSync(join(out, 'kinfold', 'bin'), { recursive: true, mode: 0o755 })
   copyFileSync(join(templateDir, 'bin', 'kinfold.js'), join(out, 'kinfold', 'bin', 'kinfold.js'))
+  for (const file of OWN_LICENSE_FILES) copyFileSync(join(root, file), join(out, 'kinfold', file))
   const launcher = {
     ...template,
+    files: [...(template.files as string[]), ...OWN_LICENSE_FILES],
     version,
     optionalDependencies: Object.fromEntries(NPM_TARGETS.map((target) => [target.packageName, version])),
   }
@@ -92,6 +99,7 @@ export function packNpm(distDir: string, version: string, root = join(import.met
     mkdirSync(packageDir, { recursive: true, mode: 0o755 })
     const program = join(packageDir, target.file)
     copyFileSync(path, program)
+    for (const file of PROGRAM_LICENSE_FILES) copyFileSync(join(root, file), join(packageDir, file))
     // npm keeps the executable bit it is given, and the launcher spawns the
     // program directly.
     if (target.os !== 'win32') chmodSync(program, 0o755)
@@ -109,7 +117,7 @@ export function packNpm(distDir: string, version: string, root = join(import.met
           cpu: [target.cpu],
           // The Linux programs are built for glibc; npm 9.6.5 and later skips them on musl.
           ...(target.os === 'linux' ? { libc: ['glibc'] } : {}),
-          files: [target.file],
+          files: [target.file, ...PROGRAM_LICENSE_FILES],
           // A scoped package is private by default; these must install for anyone.
           publishConfig: { access: 'public' },
         },

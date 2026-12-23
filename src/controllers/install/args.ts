@@ -116,7 +116,7 @@ const BOOLEAN_FLAGS: Readonly<Record<string, { key: BooleanFlag; commands: reado
 
 export const USAGE = [
   'usage: kinfold <install|uninstall|status|update|size|retention|scan|findings|purge|dashboard|watch|backup|restore|encrypt|decrypt|rekey|key|central|hook|mcp|daemon|observe> [--data-dir <path>] [--version] [flags]',
-  '  install    [--dry-run] [--yes] [--hosts claude-code,opencode,codex,cursor] [--observer <host>=<provider>:<model>|local:<model>|openrouter-free:<id>|off]...',
+  '  install    [--dry-run] [--yes] [--hosts <host>,<host>,...] [--observer <host>=<provider>:<model>|local:<model>|openrouter-free:<id>|off]...',
   '             [--observer-mode <host>=default|save|off]... (default: memories after every turn; save: one summary when the session ends;',
   '             off: capture only, no summaries)',
   '             [--observer-endpoint <url>] (the address for qwen-api or openai-compatible: https, or http on this machine)',
