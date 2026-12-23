@@ -42,8 +42,7 @@ runs:
     # The model, its vocabulary and the runtime's wasm, each checked against
     # its pin; gen-embedded refuses a build whose added size passes 60 MB.
     - name: Fetch the pinned embedding model
-      shell: bash
-      run: bun tools/fetch-model.ts
+      uses: ./.github/actions/fetch-model
 
     - name: Build the program
       shell: bash

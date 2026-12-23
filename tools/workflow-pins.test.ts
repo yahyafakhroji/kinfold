@@ -23,7 +23,7 @@ describe('workflow pins', () => {
     const uses = files().flatMap((file) => [...file.text.matchAll(/^\s*(?:- )?uses: (\S+)(.*)$/gm)].map((match) => ({ file: file.name, target: match[1]!, rest: match[2]! })))
     const remote = uses.filter((use) => !use.target.startsWith('./'))
     expect(remote.length).toBeGreaterThan(10)
-    for (const use of remote) expect(`${use.file}: ${use.target}${use.rest}`).toMatch(/: [\w.-]+\/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/)
+    for (const use of remote) expect(`${use.file}: ${use.target}${use.rest}`).toMatch(/: [\w.-]+(?:\/[\w.-]+)+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/)
   })
 
   test('a checkout keeps its credentials only in a workflow that pushes', () => {
