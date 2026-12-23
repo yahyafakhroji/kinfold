@@ -1,0 +1,35 @@
+name: Fetch the pinned embedding model
+description: Restores the model and vocabulary from the Actions cache, or downloads them with retries and saves them. Needs Bun and node_modules.
+
+# tools/fetch-model.ts reuses a restored file only when its size and sha256
+# match the pin in local-model.ts, so a wrong cache entry is downloaded again.
+runs:
+  using: composite
+  steps:
+    # The files are the same on every OS, so one entry serves all runners.
+    - name: Restore the model
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          .cache/embed-model/model_quantized.onnx
+          .cache/embed-model/vocab.txt
+        key: embed-model-${{ hashFiles('src/resources/vectors/local-model.ts') }}
+        enableCrossOsArchive: true
+
+    - name: Check or download the model
+      shell: bash
+      run: bash .github/actions/fetch-model/fetch.sh
+
+    # Saved here and not when the job ends, because the build deletes the
+    # folder to prove that the program carries its own copy.
+    - name: Save the model
+      if: steps.cache.outputs.cache-hit != 'true'
+      continue-on-error: true
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          .cache/embed-model/model_quantized.onnx
+          .cache/embed-model/vocab.txt
+        key: embed-model-${{ hashFiles('src/resources/vectors/local-model.ts') }}
+        enableCrossOsArchive: true

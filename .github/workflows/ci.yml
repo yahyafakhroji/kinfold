@@ -16,8 +16,32 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Puts the model in the cache first, so the other jobs do not each depend on
+  # Hugging Face. If the download fails here, each of them tries it again.
+  model:
+    name: cache the model
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install development dependencies
+        timeout-minutes: 5
+        run: bun install --frozen-lockfile
+
+      - name: Fetch the pinned embedding model
+        continue-on-error: true
+        uses: ./.github/actions/fetch-model
+
   test:
     name: test (${{ matrix.os }})
+    needs: model
     runs-on: ${{ matrix.os }}
     # A job that reaches its own timeout is cancelled, and continue-on-error
     # does not absorb a cancelled job, so the job limit only backstops the
@@ -84,8 +108,8 @@ jobs:
       # Exports KINFOLD_TEST_MODEL_DIR, so the tokenizer, model and embed
       # worker tests run the real bundled model instead of skipping.
       - name: Fetch the pinned embedding model
-        timeout-minutes: 5
-        run: bun tools/fetch-model.ts
+        timeout-minutes: 8
+        uses: ./.github/actions/fetch-model
 
       # 20 s per test: the 5 s default trips timing-sensitive daemon tests on
       # shared runners. Windows never delivers the 5 ms abort that
@@ -173,6 +197,7 @@ jobs:
   # request never waits for it.
   bench:
     name: bench (${{ matrix.os }})
+    needs: model
     if: github.event_name == 'push'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -217,8 +242,8 @@ jobs:
         run: bun tools/fetch-vec0.ts
 
       - name: Fetch the pinned embedding model
-        timeout-minutes: 5
-        run: bun tools/fetch-model.ts
+        timeout-minutes: 8
+        uses: ./.github/actions/fetch-model
 
       # Without ./ Bun reads the argument as a filter on file paths, so every
       # file ending in .bench.test.ts runs and no list needs keeping.

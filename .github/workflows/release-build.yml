@@ -27,8 +27,34 @@ permissions:
   contents: read
 
 jobs:
+  # Puts the model in the cache first, so the other jobs do not each depend on
+  # Hugging Face. If the download fails here, each of them tries it again.
+  model:
+    name: cache the model
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Bun
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/install-bun.sh
+
+      - name: Install development dependencies
+        timeout-minutes: 5
+        run: bun install --frozen-lockfile
+
+      - name: Fetch the pinned embedding model
+        continue-on-error: true
+        uses: ./.github/actions/fetch-model
+
   build:
     name: build (${{ matrix.target }})
+    needs: model
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
