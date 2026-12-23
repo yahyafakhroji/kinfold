@@ -1,6 +1,6 @@
-// The program behind the README recording (assets/demo.tape). It is a small
-// shell that understands `kinfold install`, `kinfold status` and `clear`, and
-// runs them in this process over the installer's test world: a temp HOME and
+// The program behind the terminal recordings (assets/*.tape). It is a small
+// shell that understands `kinfold install`, `status`, `key show-recovery`,
+// `backup <file>`, `restore <file>` and `clear`, and runs them in this process over the installer's test world: a temp HOME and
 // data folder, a scripted launchctl, an in-memory keychain, scripted `claude`
 // and `opencode` commands, and a daemon started in this process on a free
 // loopback port. A real install would load a LaunchAgent, write Keychain
@@ -13,14 +13,18 @@
 // architecture and the pinned sqlite-vec build from .cache/vec0 (put there by
 // `bun tools/fetch-vec0.ts`), so status reads as it does on a real machine.
 //
-// Three things are for the camera, and nothing else differs from a real run:
+// Two commands are the recording's own: `setup` installs off camera and puts
+// three invented memories in the store, and `new-mac` swaps in a second, freshly installed world that has
+// only the backup file from the first.
+//
+// Some things are for the camera, and nothing else differs from a real run:
 // the version is stamped from KINFOLD_DEMO_VERSION the way a release build
 // stamps it; each step of the plan is held for a moment, so the bar can be
-// seen on a machine where the fakes answer at once; and the last two groups
-// of the recovery code are typed by this program, since a tape cannot read
-// the code off the screen.
+// seen on a machine where the fakes answer at once; the recovery code is typed
+// by this program, since a tape cannot read it off the screen; and the
+// throwaway folder is shown as `~`.
 
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { PassThrough } from 'node:stream'
@@ -40,6 +44,13 @@ if (VERSION_PATTERN.test(version)) {
 const STEP_HOLD_MS = 110
 const TYPE_DELAY_MS = 1_400
 const KEY_INTERVAL_MS = 90
+const CODE_KEY_INTERVAL_MS = 25
+const DEMO_PROJECT = 'github.com/example/shop'
+const DEMO_MEMORIES = [
+  'Bun 1.4.4 is pinned; newer versions break the build',
+  'Deploys go to the staging tag before production',
+  'The payments API allows 60 requests a minute',
+]
 const CODE = /(?:[0-9A-Z]{5}-){10}[0-9A-Z]{5}/
 const PLUGIN_BUNDLE = '// Kinfold OpenCode plugin (recording stand-in)\nexport default {}\n'
 
@@ -62,6 +73,8 @@ if (root === '' || !resolve(root).includes('kinfold-demo')) fail('KINFOLD_DEMO_R
 process.env.TMPDIR = root
 // The daemon runs in this process and would ask GitHub for the newest release once it has a real version; a recording reaches no network.
 process.env.KINFOLD_NO_UPDATE_CHECK = '1'
+// The daemon opens the encrypted store through test/preload's library override, which is read only under NODE_ENV=test.
+process.env.NODE_ENV = 'test'
 
 const { createWorld } = await import('../src/controllers/tests/install/test-support')
 const { install } = await import('../src/controllers/install/install')
@@ -72,48 +85,24 @@ const { createClackPrompts } = await import('../src/controllers/install/prompt/c
 const { fakeTerminal } = await import('../src/controllers/tests/install/prompt/fake-terminal')
 const { vec0Path } = await import('../src/resources/vectors/extension')
 const { vec0AssetFor } = await import('../src/resources/vectors/vec0-release')
+const { runBackupCommand } = await import('../src/controllers/install/backup-cli')
+const { runKeyCommand } = await import('../src/controllers/install/encrypt')
+const { keyStoreOf } = await import('../src/controllers/install/key-store-choice')
+const { openStore } = await import('../src/resources/store/db')
+const { dbKeyStoreOf } = await import('../src/resources/sqlite/keys')
+const { seedMcpObservation, seedMcpSession } = await import('../src/controllers/tests/mcp/test-support')
 
-const port = freePort()
-let home = ''
-const world = createWorld({
-  claudeVersion: '2.1.325 (Claude Code)',
-  opencodeVersion: 'opencode v2.2.5',
-  keychainRefs: ['openrouter'],
-  daemonPort: port,
-  daemonVectors: true,
-  // `claude mcp add-json` writes the entry into ~/.claude.json, as the real command does.
-  commandOverride: (argv) => {
-    // The disk check is a per-machine fact the world has no answer for; the recording says what most Macs say.
-    if (argv[0] === '/usr/bin/fdesetup') return { exitCode: 0, stdout: 'FileVault is On.\n' }
-    if (argv[0] !== 'claude' || argv[1] !== 'mcp' || argv[2] !== 'add-json') return undefined
-    writeFileSync(join(home, '.claude.json'), `${JSON.stringify({ mcpServers: { [argv[5] as string]: JSON.parse(argv[6] as string) } }, null, 2)}\n`)
-    return { exitCode: 0, stdout: '' }
-  },
-})
-home = world.home
-if (!resolve(home).startsWith(resolve(root)) || !home.includes('sam-install-')) fail(`${home} is not under the throwaway folder; nothing was run`)
-
-// The program is in place already, as it is when an installed kinfold runs install.
-const program = join(world.root, 'kinfold-build')
-const binPath = installedProgramPath(world.dataDir, world.env.platform)
-writeFileSync(program, 'kinfold program\n', { mode: 0o755 })
-mkdirSync(dirname(binPath), { recursive: true, mode: 0o700 })
-writeFileSync(binPath, 'kinfold program\n', { mode: 0o755 })
-writeFileSync(join(home, '.zshrc'), 'export EDITOR=vim\n')
-
-// The world is this machine's own platform and architecture, so status reads as it does on a real one. Its
-// sqlite-vec build is the pinned one, put in place from .cache the way a release build carries it, so the
-// install downloads nothing and the daemon loads it.
-const vec0 = vec0AssetFor(world.env.platform, process.arch)
-const cachedVec0 = vec0 === null ? null : join(import.meta.dir, '..', '.cache', 'vec0', vec0.member)
-if (cachedVec0 === null || !existsSync(cachedVec0)) fail('the pinned sqlite-vec build is not in .cache/vec0; run `bun tools/fetch-vec0.ts` first')
-mkdirSync(dirname(vec0Path(world.dataDir, world.env.platform)), { recursive: true, mode: 0o700 })
-copyFileSync(cachedVec0, vec0Path(world.dataDir, world.env.platform))
+/** The newest recovery code shown, kept across machines: the second one is asked for the first one's. */
+let code = ''
 
 /** The real renderer, with the two things a recording needs: a bar that can be seen, and the code's tail typed. */
 function recordingPrompts() {
   const real = createClackPrompts()
-  let code = ''
+  const typed = (text: string, interval: number) => {
+    const input = new PassThrough()
+    ;[...text, '\r'].forEach((key, index) => setTimeout(() => input.write(key), TYPE_DELAY_MS + index * interval))
+    return createClackPrompts({ input, output: process.stdout })
+  }
   return {
     ...real,
     say(line: string) {
@@ -122,29 +111,17 @@ function recordingPrompts() {
     },
     text(question: string, initial: string, validate?: (value: string) => string | null) {
       if (!question.startsWith('Type the last two groups') || code === '') return real.text(question, initial, validate)
-      const input = new PassThrough()
-      const keys = [...code.split('-').slice(-2).join('-'), '\r']
-      keys.forEach((key, index) => setTimeout(() => input.write(key), TYPE_DELAY_MS + index * KEY_INTERVAL_MS))
-      return createClackPrompts({ input, output: process.stdout }).text(question, initial, validate)
+      return typed(code.split('-').slice(-2).join('-'), KEY_INTERVAL_MS).text(question, initial, validate)
+    },
+    password(question: string) {
+      if (!question.startsWith('Recovery code') || code === '') return real.password(question)
+      return typed(code, CODE_KEY_INTERVAL_MS).password(question)
     },
     progress(total: number) {
       const bar = real.progress(total)
       return { ...bar, step: (label: string) => (bar.step(label), Bun.sleepSync(STEP_HOLD_MS)) }
     },
   }
-}
-
-let env = {
-  ...world.env,
-  mode: { kind: 'program' as const, binPath },
-  arch: process.arch,
-  pathEnv: '/usr/bin:/bin',
-  envVars: { SHELL: '/bin/zsh' },
-  portFree: async () => true,
-  terminal: fakeTerminal([]),
-  promptsFor: recordingPrompts,
-  io: { ...world.env.io, interactive: true, printsToTerminal: true },
-  out: (line: string) => void process.stdout.write(`${line}\n`),
 }
 
 const assets = {
@@ -155,29 +132,148 @@ const assets = {
   kiloPlugin: async () => PLUGIN_BUNDLE,
 }
 
+/** One fake Mac with Kinfold's program already in place, as it is when an installed kinfold runs install. */
+function createMachine() {
+  const port = freePort()
+  let home = ''
+  const world = createWorld({
+    claudeVersion: '2.1.325 (Claude Code)',
+    opencodeVersion: 'opencode v2.2.5',
+    keychainRefs: ['openrouter'],
+    daemonPort: port,
+    daemonVectors: true,
+    // `claude mcp add-json` writes the entry into ~/.claude.json, as the real command does.
+    commandOverride: (argv) => {
+      // The disk check is a per-machine fact the world has no answer for; the recording says what most Macs say.
+      if (argv[0] === '/usr/bin/fdesetup') return { exitCode: 0, stdout: 'FileVault is On.\n' }
+      if (argv[0] !== 'claude' || argv[1] !== 'mcp' || argv[2] !== 'add-json') return undefined
+      writeFileSync(join(home, '.claude.json'), `${JSON.stringify({ mcpServers: { [argv[5] as string]: JSON.parse(argv[6] as string) } }, null, 2)}\n`)
+      return { exitCode: 0, stdout: '' }
+    },
+  })
+  home = world.home
+  if (!resolve(home).startsWith(resolve(root)) || !home.includes('sam-install-')) fail(`${home} is not under the throwaway folder; nothing was run`)
+
+  const program = join(world.root, 'kinfold-build')
+  const binPath = installedProgramPath(world.dataDir, world.env.platform)
+  writeFileSync(program, 'kinfold program\n', { mode: 0o755 })
+  mkdirSync(dirname(binPath), { recursive: true, mode: 0o700 })
+  writeFileSync(binPath, 'kinfold program\n', { mode: 0o755 })
+  writeFileSync(join(home, '.zshrc'), 'export EDITOR=vim\n')
+
+  // The world is this machine's own platform and architecture, so status reads as it does on a real one. Its
+  // sqlite-vec build is the pinned one, put in place from .cache the way a release build carries it, so the
+  // install downloads nothing and the daemon loads it.
+  const vec0 = vec0AssetFor(world.env.platform, process.arch)
+  const cachedVec0 = vec0 === null ? null : join(import.meta.dir, '..', '.cache', 'vec0', vec0.member)
+  if (cachedVec0 === null || !existsSync(cachedVec0)) fail('the pinned sqlite-vec build is not in .cache/vec0; run `bun tools/fetch-vec0.ts` first')
+  mkdirSync(dirname(vec0Path(world.dataDir, world.env.platform)), { recursive: true, mode: 0o700 })
+  copyFileSync(cachedVec0, vec0Path(world.dataDir, world.env.platform))
+
+  const env = {
+    ...world.env,
+    mode: { kind: 'program' as const, binPath },
+    arch: process.arch,
+    pathEnv: '/usr/bin:/bin',
+    envVars: { SHELL: '/bin/zsh' },
+    portFree: async () => true,
+    terminal: fakeTerminal([]),
+    promptsFor: recordingPrompts,
+    io: { ...world.env.io, interactive: true, printsToTerminal: true },
+    out: (line: string) => void process.stdout.write(`${line}\n`),
+  }
+  return { world, env, port, program }
+}
+
+let machine = createMachine()
+let prompt = '$ '
+
+/** The throwaway folders are shown as `~`: their names are noise, and they differ on every take. */
+const write = process.stdout.write.bind(process.stdout)
+process.stdout.write = ((chunk: string | Uint8Array, ...rest: never[]) => {
+  if (typeof chunk !== 'string') return write(chunk, ...rest)
+  const folders = [machine.world.cwd, machine.world.home].flatMap((folder) => [realpathSync.native(folder), folder])
+  return write(folders.reduce((text, folder) => text.replaceAll(folder, '~'), chunk), ...rest)
+}) as typeof process.stdout.write
+
+function installFlags(current: typeof machine, yes: boolean) {
+  return { yes, dryRun: false, skipCheck: false, replaceCredential: false, credentialStdin: false, flags: [], hosts: null, takeover: false, port: current.port, programSource: current.program, opencodeAssets: assets }
+}
+
+/** A terminal opened after the install has ~/.local/bin on PATH; the next command runs in one. */
+function withLocalBin(current: typeof machine): void {
+  current.env = { ...current.env, pathEnv: `${current.env.pathEnv}:${join(current.world.home, '.local', 'bin')}` }
+}
+
+function seed(): void {
+  const { env } = machine
+  const store = openStore(env.dataDir, { keys: dbKeyStoreOf(keyStoreOf(env)) })
+  try {
+    const session = seedMcpSession(store, DEMO_PROJECT, 'claude-code', 'demo-session')
+    DEMO_MEMORIES.forEach((title, index) => seedMcpObservation(store, { projectKey: DEMO_PROJECT, sessionId: session, title, at: Date.now() - index * 60_000 }))
+  } finally {
+    store.db.close()
+  }
+}
+
+/** The env of a command run off camera: nothing is drawn, and each line goes to `out`. */
+function quietly(current: typeof machine, out: (line: string) => void) {
+  return { ...current.env, out, io: { ...current.env.io, interactive: false, printsToTerminal: false } }
+}
+
+async function quietInstall(current: typeof machine): Promise<void> {
+  const lines: string[] = []
+  if ((await install(quietly(current, (line) => void lines.push(line)), installFlags(current, true))) !== 0) fail(`the quiet install failed:\n${lines.join('\n')}`)
+  withLocalBin(current)
+}
+
+/** A Mac in use, ready off camera: installed, with memories, and `code` holding its recovery code. */
+async function setup(): Promise<void> {
+  await quietInstall(machine)
+  // It prints a secret, so it wants a terminal: the machine's own env, with the output captured.
+  await runKeyCommand({ ...machine.env, out: (line: string) => void (code = CODE.exec(line)?.[0] ?? code) }, 'show-recovery')
+  if (code === '') fail('no recovery code was shown, so there is nothing to type at restore')
+  seed()
+}
+
+/** The new Mac: only the backup files come across, and Kinfold is installed with the defaults before the shell returns. */
+async function newMac(): Promise<void> {
+  const old = machine
+  const backups = readdirSync(old.world.cwd).filter((name) => name.endsWith('.kfb')).map((name) => ({ name, bytes: readFileSync(join(old.world.cwd, name)) }))
+  await old.world.cleanup()
+  const next = createMachine()
+  for (const { name, bytes } of backups) writeFileSync(join(next.world.cwd, name), bytes, { mode: 0o600 })
+  await quietInstall(next)
+  machine = next
+  prompt = 'new-mac $ '
+}
+
 async function run(command: string): Promise<void> {
+  const [name, verb, argument] = command.split(' ')
   if (command === 'clear') {
     process.stdout.write('\u001b[2J\u001b[3J\u001b[H')
-    return
+  } else if (command === 'setup') {
+    await setup()
+  } else if (command === 'new-mac') {
+    await newMac()
+  } else if (command === 'kinfold install') {
+    if ((await install(machine.env, installFlags(machine, false))) === 0) withLocalBin(machine)
+  } else if (command === 'kinfold status') {
+    await runFramed(machine.env, 'status', (framed) => status(framed))
+  } else if (command === 'kinfold key show-recovery') {
+    await runFramed(machine.env, 'key show-recovery', (framed) => runKeyCommand(framed, 'show-recovery'))
+  } else if (name === 'kinfold' && (verb === 'backup' || verb === 'restore') && argument !== undefined) {
+    await runFramed(machine.env, verb, (framed) => runBackupCommand(framed, { command: verb, file: argument }))
+  } else if (command !== '' && !command.startsWith('#')) {
+    process.stdout.write('demo: this recording runs kinfold install, status, key show-recovery, backup, restore and clear\n')
   }
-  if (command === 'kinfold install') {
-    const code = await install(env, { yes: false, dryRun: false, skipCheck: false, replaceCredential: false, credentialStdin: false, flags: [], hosts: null, takeover: false, port, programSource: program, opencodeAssets: assets })
-    // A terminal opened after the install has ~/.local/bin on PATH; the next command runs in one.
-    if (code === 0) env = { ...env, pathEnv: `${env.pathEnv}:${join(home, '.local', 'bin')}` }
-    return
-  }
-  if (command === 'kinfold status') {
-    await runFramed(env, 'status', (framed) => status(framed))
-    return
-  }
-  if (command !== '') process.stdout.write('demo: this recording runs kinfold install, kinfold status and clear\n')
 }
 
 function readLine(): Promise<string | null> {
   return new Promise((done) => {
     const reader = createInterface({ input: process.stdin, output: process.stdout, terminal: true })
     let answered = false
-    reader.question('$ ', (line) => {
+    reader.question(prompt, (line) => {
       answered = true
       reader.close()
       done(line.trim())
@@ -193,5 +289,5 @@ for (;;) {
   if (line === null || line === 'exit') break
   await run(line)
 }
-await world.cleanup()
+await machine.world.cleanup()
 process.exit(0)
