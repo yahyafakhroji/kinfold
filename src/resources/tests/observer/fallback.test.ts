@@ -79,3 +79,25 @@ test('a fallback CLI whose probe failed is not said to be writing summaries', ()
   expect(probe('codex-cli')).toBeNull()
   expect(probe('goose-cli')?.fallback).toBe('codex-cli/gpt-5-mini')
 })
+
+/** One run of the fallback in place of claude-cli, for the given agent. */
+function stoodIn(error: string | null, at: number, host = 'claude-code'): void {
+  const session = seedSession(temp.store, host, `in-${at}-${host}`)
+  const id = startRun(temp.store.db, { sessionId: session, host, provider: 'openai-compatible', model: 'm', eventCount: 1, startedAt: at, fallbackFor: 'claude-cli' })
+  finishRun(temp.store.db, id, error === null ? 'succeeded' : 'failed', error, at)
+}
+
+test('a fallback whose last reply could not be used is not said to be getting the summaries written', () => {
+  failed('claude-cli')
+  stoodIn('bad_output: not json', AT)
+  expect(inUse()?.line).toBe('claude-cli is out of usage (rate_limited); Kinfold tries it again at 2026-12-22 15:00. Local model (Ollama) · qwen2.5:7b stands in, but its last reply could not be used (bad_output); what it cannot summarize waits for claude-cli')
+  stoodIn(null, AT + 1)
+  expect(inUse()?.line).toEndWith('summaries go to Local model (Ollama) · qwen2.5:7b')
+})
+
+test('another agent\'s bad reply, or one from before this wait, does not change the line', () => {
+  stoodIn('bad_output: not json', T0 - 1)
+  failed('claude-cli')
+  stoodIn('bad_output: not json', AT, 'codex')
+  expect(inUse()?.line).toEndWith('summaries go to Local model (Ollama) · qwen2.5:7b')
+})

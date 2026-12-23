@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { getSafety, listSafety, recordSafety } from '../../store/observer-safety-store'
+import { getSafety, latestSafety, listSafety, recordSafety } from '../../store/observer-safety-store'
 import { finishRun, markFailed, startRun } from '../../store/observer-store'
 import type { PlantedCheckResult } from '../../observer/planted-check'
 import type { CliObserverRunner, CliProbe } from '../../observer/runners/cli-core'
@@ -29,7 +29,7 @@ interface Harness {
 }
 
 /** A fake CLI runner whose probe answers `probe()` and whose model calls are only counted. */
-function harness(probe: () => CliProbe | Promise<CliProbe>, verdict: () => PlantedCheckResult | Promise<PlantedCheckResult>) {
+function harness(probe: () => CliProbe | Promise<CliProbe>, verdict: () => PlantedCheckResult | Promise<PlantedCheckResult>, now: () => number = () => 500) {
   const h: Harness = { probes: 0, runs: 0, checks: 0, built: [] }
   const runner: CliObserverRunner = {
     run: async () => { h.runs += 1; return { text: 'OK', model: 'm' } },
@@ -41,7 +41,7 @@ function harness(probe: () => CliProbe | Promise<CliProbe>, verdict: () => Plant
     db: temp.store.db,
     cliRunnerFor: (s) => { h.built.push(s.provider); return runner },
     plantedCheck: async () => { h.checks += 1; return verdict() },
-    now: () => 500,
+    now,
     log: (line) => logs.push(line),
   })
   return { h, gate }
@@ -176,4 +176,47 @@ test('probeFailures lists the last probe failure per provider and drops it once 
   failing = false
   expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true })
   expect(gate.probeFailures()).toEqual([])
+})
+
+test('a passed version in use again after a newer one failed is the newest row, and the failed row stays', async () => {
+  recordSafety(temp.store.db, KEY, 'passed', null, 1)
+  recordSafety(temp.store.db, { ...KEY, cliVersion: '0.51.0' }, 'failed', 'tool_attempt', 2)
+  const { h, gate } = harness(probeOk, () => ({ ok: true }))
+  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true })
+  expect(h.checks).toBe(0)
+  expect(latestSafety(temp.store.db, 'codex-cli')).toMatchObject({ cliVersion: KEY.cliVersion, status: 'passed' })
+  expect(getSafety(temp.store.db, { ...KEY, cliVersion: '0.51.0' })?.status).toBe('failed')
+})
+
+for (const errorClass of ['timeout', 'rate_limited'] as const) {
+  test(`a check cut short by ${errorClass} records no verdict, waits, and is tried again`, async () => {
+    let now = 1_000
+    let verdict: PlantedCheckResult = { ok: false, errorClass }
+    const { h, gate } = harness(probeOk, () => verdict, () => now)
+    expect(await gate.check(settings('codex-cli'))).toEqual({ ok: false, errorClass })
+    expect(listSafety(temp.store.db)).toEqual([])
+    expect(gate.probeFailures()).toEqual([{ provider: 'codex-cli', errorClass }])
+    // Batches in the wait cost no model call.
+    expect(await gate.check(settings('codex-cli'))).toEqual({ ok: false, errorClass })
+    expect(h.checks).toBe(1)
+    now += 60_000
+    verdict = { ok: true }
+    expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true })
+    expect(h.checks).toBe(2)
+    expect(gate.probeFailures()).toEqual([])
+  })
+}
+
+test('the wait between unfinished checks doubles up to ten minutes', async () => {
+  let now = 0
+  const { h, gate } = harness(probeOk, () => ({ ok: false, errorClass: 'timeout' }), () => now)
+  for (const wait of [60_000, 120_000, 240_000, 480_000, 600_000, 600_000]) {
+    await gate.check(settings('codex-cli'))
+    const checks = h.checks
+    now += wait - 1
+    await gate.check(settings('codex-cli'))
+    expect(h.checks).toBe(checks)
+    now += 1
+  }
+  expect(h.checks).toBe(6)
 })

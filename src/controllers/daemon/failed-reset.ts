@@ -11,7 +11,7 @@
 // before the migration, the master after) is re-baselined, not a change.
 
 import { clearBackoff, providerBackoffs } from '../../resources/observer/backoff'
-import { credentialRefFor, resolveObserverSettings, settingsFingerprint } from '../../resources/observer/settings'
+import { credentialRefFor, fallbackSettings, resolveObserverSettings, settingsFingerprint } from '../../resources/observer/settings'
 import type { ObserverSettings } from '../../resources/observer/types'
 import { type CredentialProvider, isSystemCredentialRef } from '../../resources/secrets/credentials'
 import { type FingerprintKey, NO_CREDENTIAL_NEEDED, credentialFingerprint, fingerprintScheme } from '../../resources/secrets/fingerprint'
@@ -67,6 +67,10 @@ export function currentFingerprints(deps: FailedResetDeps, host: string): Finger
     // config_invalid: fingerprint it as such, so fixing the row reads as a change.
     return { ok: true, fingerprints: { settings: INVALID_SETTINGS, credential: NO_CREDENTIAL_NEEDED } }
   }
+  return fingerprintsOf(deps, settings)
+}
+
+function fingerprintsOf(deps: FailedResetDeps, settings: ObserverSettings): FingerprintRead {
   const ref = credentialRefFor(settings)
   if (ref === null) return { ok: true, fingerprints: { settings: settingsFingerprint(settings), credential: NO_CREDENTIAL_NEEDED } }
   if (isSystemCredentialRef(ref)) return { ok: false, skipped: 'credential ref names a system key' }
@@ -125,6 +129,36 @@ function checkHost(deps: FailedResetDeps, host: string, now: number): ResetOutco
   })()
 }
 
+/** Its own row beside the host's; '#' is in no host name, and a build without fallbacks never reads it. */
+const fallbackRow = (host: string): string => `${host}#fallback`
+
+/**
+ * A new key for the fallback alone ends its provider's wait. A change of the
+ * fallback itself needs nothing here, since the backoff reads when the
+ * settings were saved. An unknown is not a change, as for the main model.
+ */
+function checkFallbackKey(deps: FailedResetDeps, host: string, now: number): void {
+  let fallback: ObserverSettings | null
+  try {
+    fallback = fallbackSettings(resolveObserverSettings(deps.db, host))
+  } catch {
+    return
+  }
+  if (fallback === null) return
+  const read = fingerprintsOf(deps, fallback)
+  if (!read.ok) return
+  const row = fallbackRow(host)
+  const before = readFingerprints(deps.db, row)
+  if (before !== null && before.settings === read.fingerprints.settings && before.credential === read.fingerprints.credential) return
+  const { provider } = fallback
+  const isNewKey = before !== null && before.settings === read.fingerprints.settings && credentialChanged(before.credential, read.fingerprints.credential)
+  deps.db.transaction(() => {
+    writeFingerprints(deps.db, row, read.fingerprints, now)
+    if (isNewKey) clearBackoff(deps.db, provider, now)
+  })()
+  if (isNewKey) deps.log?.(`observer fallback key changed host=${host} provider=${provider}`)
+}
+
 /** A new credential may be the fix the backoff line asked for; settings changes are already read by the backoff itself. */
 function clearHostBackoff(db: Database, host: string, now: number): void {
   try {
@@ -146,7 +180,9 @@ function hostsToCheck(db: Database, now: number): string[] {
 /** One pass over hosts with failed events. Returns the hosts whose settings or credential changed. */
 export function checkFailedResets(deps: FailedResetDeps): ResetOutcome[] {
   const now = (deps.now ?? Date.now)()
-  const outcomes = hostsToCheck(deps.db, now)
+  const hosts = hostsToCheck(deps.db, now)
+  for (const host of hosts) checkFallbackKey(deps, host, now)
+  const outcomes = hosts
     .map((host) => checkHost(deps, host, now))
     .filter((outcome): outcome is ResetOutcome => outcome !== null)
   for (const outcome of outcomes) deps.log?.(`observer reset host=${outcome.host} reason=${outcome.reason} events=${outcome.events}`)

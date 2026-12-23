@@ -484,7 +484,7 @@ export async function buildPlan(
   const { hosts, detections, situation } = prepared
   const choices = answers.observers
   const dropped = state.wiredHosts.filter((host) => !hosts.includes(host))
-  const locks = keychainLockActions(env, keychainAccounts([...state.observers.values(), ...choices.map((choice) => choice.input)].map((input) => input.credentialRef)))
+  const locks = keychainLockActions(env, keychainAccounts([...state.observers.values(), ...choices.map((choice) => choice.input)].flatMap((input) => [input.credentialRef, input.fallback?.credentialRef ?? null])))
   const hmac = hmacMigrationActions(env)
   const sqlite3mc = sqlite3mcInstallActions(env)
   const vec0 = vec0InstallActions(env, situation.health)

@@ -3,8 +3,10 @@ import { randomBytes } from 'node:crypto'
 import { ITEM_NOT_FOUND_EXIT, type SecurityRunner } from '../../../resources/secrets/stores/keychain'
 import { type FakeKeychain, fakeKeychainApi, itemKey } from '../../../resources/tests/secrets/stores/fake-keychain.test-support'
 import { EXIT_OK, install } from '../../install/install'
+import { putObserverSettings } from '../../install/daemon-client'
 import { keychainAccounts, keychainLockStatusLines } from '../../install/keychain-lock'
 import { status } from '../../install/status'
+import { keychainApprovals } from '../../update/keychain-approve'
 import { RESTART_SESSIONS } from '../../update/keychain-text'
 import { readInstallRecord } from '../../../resources/install-plan/setup/record'
 import { type FakeWorld, YES, createWorld, snapshotTree } from './test-support'
@@ -126,4 +128,17 @@ test('the accounts are Kinfold keys, provider defaults and refs observers name, 
   expect(accounts.slice(0, 5)).toEqual(['hmac-master', 'hmac-legacy', 'db-key', 'db-key-next', 'db-key-replaced'])
   expect(accounts).toContain('my-key')
   expect(accounts.filter((account) => account === 'openrouter')).toHaveLength(1)
+})
+
+posixOnly('POSIX paths')('the key a saved fallback names is locked by install and approved by update', async () => {
+  const { w, keychain } = lockingWorld()
+  expect(await install(w.env, YES)).toBe(EXIT_OK)
+  keychain.items.set(itemKey('kinfold', 'my-backup-key'), { value: OPENROUTER, locked: false })
+  await putObserverSettings(w.env, { host: 'claude-code', provider: 'claude-cli', model: 'haiku', credentialRef: null, enabled: true, fallback: { provider: 'openrouter', model: 'a/b', credentialRef: 'my-backup-key' } })
+  w.out.length = 0
+  await status(w.env)
+  expect(w.out).toContain('keychain: my-backup-key not locked yet (run kinfold install)')
+  expect(await install(w.env, YES)).toBe(EXIT_OK)
+  expect(keychain.items.get(itemKey('kinfold', 'my-backup-key'))).toEqual({ value: OPENROUTER, locked: true })
+  expect(await keychainApprovals(w.env)).toContain('my-backup-key')
 })

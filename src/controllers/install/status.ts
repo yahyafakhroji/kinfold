@@ -413,7 +413,7 @@ export async function status(env: InstallEnv, running: string = VERSION, profile
   const keys = [
     ...credentials,
     ...hmacStatusLines(env),
-    ...keychainLockStatusLines(env, keychainAccounts(observer.refs)),
+    ...keychainLockStatusLines(env, keychainAccounts(observer.needs.map((need) => need.ref))),
     ...(await programChangedLines(env)),
     ...(await dataDirAccessFor(env).statusLines(env.dataDir)),
     ...[backupLine(env), keptStoreLine(env)].filter((line) => line !== null),

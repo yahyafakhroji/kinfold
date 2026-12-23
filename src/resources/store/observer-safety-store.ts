@@ -47,6 +47,14 @@ function upsert(db: Database, key: SafetyKey, status: SafetyStatus, errorClass: 
   ).run({ ...key, status, errorClass, now })
 }
 
+/** Makes a passed row the provider's newest one: its version is the one in use again, after another one failed. */
+export function markSafetyInUse(db: Database, key: SafetyKey, now: number): void {
+  db.query(
+    `UPDATE observer_safety SET checked_at = $now
+     WHERE provider = $provider AND cli_version = $cliVersion AND binary_path = $binaryPath AND status = 'passed'`,
+  ).run({ ...key, now })
+}
+
 /** Forgets a provider's failed rows (a re-saved choice or a Re-check), so its next batch tests again. Returns the count. */
 export function clearFailedSafety(db: Database, provider: CliLoginProvider): number {
   return db.query("DELETE FROM observer_safety WHERE provider = $provider AND status = 'failed'").run({ provider }).changes
