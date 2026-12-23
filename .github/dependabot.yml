@@ -12,3 +12,11 @@ updates:
       interval: weekly
     commit-message:
       prefix: chore
+    ignore:
+      # 1.27.0 and later change the search vectors, so an update means a new
+      # index for every store.
+      - dependency-name: onnxruntime-web
+        versions:
+          - '>=1.27.0'
+      # Its version follows .bun-version; change the two together.
+      - dependency-name: '@types/bun'
