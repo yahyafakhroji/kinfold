@@ -22,7 +22,9 @@
 // stamps it; each step of the plan is held for a moment, so the bar can be
 // seen on a machine where the fakes answer at once; the recovery code is typed
 // by this program, since a tape cannot read it off the screen; and the
-// throwaway folder is shown as `~`.
+// throwaway folder is shown as `~`; and `status` reports the keychain items as
+// locked to Kinfold, as an installed program locks them, since bun run from a
+// checkout cannot.
 
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -259,7 +261,8 @@ async function run(command: string): Promise<void> {
   } else if (command === 'kinfold install') {
     if ((await install(machine.env, installFlags(machine, false))) === 0) withLocalBin(machine)
   } else if (command === 'kinfold status') {
-    await runFramed(machine.env, 'status', (framed) => status(framed))
+    const keychain = { ...machine.env.keychain, locks: true, setInteraction: () => {}, trustsOnlySelf: () => true }
+    await runFramed({ ...machine.env, keychain }, 'status', (framed) => status(framed))
   } else if (command === 'kinfold key show-recovery') {
     await runFramed(machine.env, 'key show-recovery', (framed) => runKeyCommand(framed, 'show-recovery'))
   } else if (name === 'kinfold' && (verb === 'backup' || verb === 'restore') && argument !== undefined) {
