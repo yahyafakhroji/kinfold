@@ -8,20 +8,41 @@ set -eo pipefail
 # shellcheck source=.github/smoke/claude-code.sh
 source "$(dirname "${BASH_SOURCE[0]}")/claude-code.sh"
 
+OPENCODE_VERSION=2.6.7
+
 install_claude_code() {
   npm_install_retrying --global "$CLAUDE_CODE_PACKAGE"
   echo "$(npm prefix --global)/bin" >> "$GITHUB_PATH"
   check_claude_runs "$(npm prefix --global)/bin/claude" "$(npm root --global)/@anthropic-ai/claude-code"
 }
 
-# npm's opencode-ai reports 1.x, and Kinfold refuses anything below 2.0.
-# The author runs the v2 formula from this tap; homebrew-core's opencode
-# formula is older on some runners.
+# npm's opencode-ai reports 1.x, and Kinfold refuses anything below 2.0. These
+# are the archives and sums the author's tap formula pins for 2.6.7. Homebrew
+# has no bottles for Intel Macs, so there the formula builds LLVM and Rust.
 install_opencode() {
-  export HOMEBREW_NO_AUTO_UPDATE=1
-  brew install anomalyco/tap/opencode-v2
-  echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
-  "$(brew --prefix)/bin/opencode" --version | tee "$RUNNER_TEMP/opencode-version.txt"
+  local asset sum dir
+  case "${RUNNER_ARCH:-}" in
+    X64)
+      asset=opencode-darwin-x64-baseline.zip
+      sum=f903b6fc3554c1531b8425da925681b14f29a489ca35858851731ed85d7754f1
+      ;;
+    ARM64)
+      asset=opencode-darwin-arm64.zip
+      sum=d9e33dc8611784f98bfdf290a43fa3cd08c6c3da81e241bea583fe09c728ce51
+      ;;
+    *)
+      echo "no OpenCode archive for RUNNER_ARCH=${RUNNER_ARCH:-unset}"
+      exit 1
+      ;;
+  esac
+  dir="$RUNNER_TEMP/opencode"
+  mkdir -p "$dir/bin"
+  curl -fsSL --retry 3 -o "$dir/$asset" "https://opencode.ai/files/bin/$OPENCODE_VERSION/$asset"
+  (cd "$dir" && echo "$sum  $asset" | shasum -a 256 --check --strict)
+  unzip -q "$dir/$asset" -d "$dir/bin"
+  chmod +x "$dir/bin/opencode"
+  echo "$dir/bin" >> "$GITHUB_PATH"
+  "$dir/bin/opencode" --version | tee "$RUNNER_TEMP/opencode-version.txt"
 }
 
 check_agent_clis() {
