@@ -23,6 +23,7 @@ import { keyStoreStatusLine, noStoreWord, readKeyStore } from './key-store-choic
 import { type DaemonSituation, EXIT_OK, daemonSituation } from './install'
 import { managedServiceOf, serviceOf } from './service/control'
 import { hmacStatusLines } from './hmac-migration'
+import { keychainAccounts, keychainLockStatusLines, programChangedLines } from './keychain-lock'
 import { mcpStatusLines } from '../../resources/install-plan/mcp-wiring'
 import type { Mark, Row } from '../../resources/install-plan/ports'
 import { commandStatusLine, loginShellNote } from './path-setup'
@@ -276,6 +277,8 @@ const MARK_RULES: readonly (readonly [RegExp, Mark])[] = [
   // A line that calls itself a warning is one, whatever else it names.
   [/^warning: /, 'warn'],
   [/^observer backing off: /, 'warn'],
+  [/^keychain: \d+ items locked to this program$/, 'ok'],
+  [/^keychain: (needs approval|.* not locked yet)\b/, 'warn'],
   [/^daemon \/health: up\b/, 'ok'],
   [/^daemon \/health: down\b/, 'fail'],
   [/^service \(.*running: yes/, 'ok'],
@@ -381,6 +384,8 @@ export async function status(env: InstallEnv, running: string = VERSION, profile
   const keys = [
     ...credentials,
     ...hmacStatusLines(env),
+    ...keychainLockStatusLines(env, keychainAccounts(observer.refs)),
+    ...(await programChangedLines(env)),
     ...(await dataDirAccessFor(env).statusLines(env.dataDir)),
     ...[backupLine(env), keptStoreLine(env)].filter((line) => line !== null),
   ]

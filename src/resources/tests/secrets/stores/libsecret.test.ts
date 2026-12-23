@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 import type { KeyStoreDeps } from '../../../secrets/key-store'
 import { runKeyStoreContract } from '../../../secrets/stores/contract'
+import { forbiddenKeychainApi } from './fake-keychain.test-support'
 import {
   type BindingLoader,
   type SecretCollectionState,
@@ -62,6 +63,7 @@ function linuxDeps(envVars: Record<string, string | undefined> = BUS, extra: Par
     homeDir: '/home/test',
     dataDir: '/home/test/.kinfold',
     envVars,
+    keychain: forbiddenKeychainApi(),
     security: () => {
       throw new Error('a libsecret store must never run security')
     },

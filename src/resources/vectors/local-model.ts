@@ -5,6 +5,11 @@
 // and onnxruntime-web's npm package; a release build checks each against these
 // hashes, and the program checks them again before loading, because loading a
 // model runs its graph and loading the wasm runs its code.
+//
+// onnxruntime-web stays at 1.26.0: from 1.27.0 on it computes different vectors
+// for this model (cosine down to 0.988 against test/minilm-reference.json), and
+// stored memories keep the vectors they were indexed with. Moving past it means
+// indexing every store again.
 
 export const LOCAL_MODEL_ID = 'local/all-MiniLM-L6-v2'
 export const LOCAL_MODEL_DIMS = 384
@@ -30,7 +35,7 @@ const hf = (path: string): string => `https://huggingface.co/${MODEL_REPO}/resol
 export const LOCAL_MODEL_FILES: Readonly<Record<LocalModelFile, PinnedFile>> = {
   model: { name: 'model_quantized.onnx', sha256: 'afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1', bytes: 22_972_370, url: hf('onnx/model_quantized.onnx') },
   vocab: { name: 'vocab.txt', sha256: '07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3', bytes: 231_508, url: hf('vocab.txt') },
-  wasm: { name: 'ort-wasm-simd-threaded.wasm', sha256: 'be0e129949062ad50290ef94683fac8be5bb6156f709e030b7a5f1661a2f6c17', bytes: 12_361_745 },
+  wasm: { name: 'ort-wasm-simd-threaded.wasm', sha256: '040d52ce5066707a10d45cb9500c35e70a9c2fb33c4fb63428da9ae45b956b97', bytes: 13_022_405 },
 }
 
 /** The added install size a release may not pass: model, vocab, wasm and the runtime's JS together. */

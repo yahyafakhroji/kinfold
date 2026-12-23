@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
-import { SmokeError, childEnvironment, descendantsOf, ensurePortFree, homeForSmoke, smoke } from './smoke'
+import { OWNER_REFUSAL, SmokeError, childEnvironment, descendantsOf, ensurePortFree, homeForSmoke, smoke } from './smoke'
 import type { SmokeDeps } from './smoke'
 import { smokePlatform as macos } from './smoke/macos'
 import { loadSmokePlatform } from './smoke/platform'
@@ -270,7 +270,7 @@ function recordingDaemon(recorder: Recorder): NonNullable<SmokePlatform['foregro
  * A temp home, a stand-in program and a stand-in claude, with port 0 for the
  * port guard, so the run never meets the real home, port 37811 or CLI.
  */
-async function runSmoke(platform: SmokePlatform, deps: { kinfold: Kinfold; runConversion: Conversion }): Promise<void> {
+async function runSmoke(platform: SmokePlatform, deps: { kinfold: Kinfold; runConversion: Conversion; runOwnerRefusal?: SmokeDeps['runOwnerRefusal'] }): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), 'kinfold-smoke-order-'))
   try {
     const program = join(root, 'kinfold')
@@ -353,6 +353,19 @@ describe('smoke order', () => {
     await runSmoke(fakePlatform(), recordingDeps(recorder))
     expect(withoutSearches(recorder.calls)).toEqual(SERVICE_ORDER)
     expect(recorder.shimSeenAtInstall).toBe(true)
+  })
+
+  test('where key commands ask the person at the machine, the smoke checks the refusal over ssh and leaves the conversions to the other systems', async () => {
+    const recorder = newRecorder()
+    const refusals: string[] = []
+    const deps = { ...recordingDeps(recorder), runOwnerRefusal: async () => (refusals.push('decrypt'), ok(`kinfold decrypt: ${OWNER_REFUSAL}\n`)) }
+    await runSmoke(fakePlatform({ confirmsOwner: true }), deps)
+    expect(refusals).toEqual(['decrypt'])
+    expect(withoutSearches(recorder.calls)).toEqual(['--version', 'probe:status', 'install', 'status', 'hook', 'uninstall'])
+    const silent = newRecorder()
+    const error = await rejection(runSmoke(fakePlatform({ confirmsOwner: true }), { ...recordingDeps(silent), runOwnerRefusal: async () => ok('memory.db is plaintext.\n') }))
+    expect((error as SmokeError).step).toBe('owner check')
+    expect(macos.confirmsOwner).toBe(true)
   })
 
   test("a platform's observer shim replaces the sh one", async () => {

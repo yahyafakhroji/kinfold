@@ -20,6 +20,8 @@ export interface ReleasePaths {
   generated: string
   versionFile: string
   dist: string
+  /** The hardened runtime's exceptions for a macOS program: Bun's JIT, and loading Kinfold's own unsigned libraries. */
+  entitlements: string
 }
 
 export interface Host {
@@ -32,6 +34,10 @@ export interface BuildToolchain {
   generate(paths: ReleasePaths, target: string): void
   /** Compiles the entry into the output and returns the exit code. */
   compile(paths: ReleasePaths, bunTarget: string, output: string): number
+  /** macOS: re-signs the program ad hoc with the hardened runtime and the entitlements; returns the exit code. */
+  sign(output: string, entitlements: string): number
+  /** macOS: what `codesign -dv` says about the program, or null when it cannot say. */
+  describeSignature(output: string): string | null
 }
 
 export interface BuildSummary {
@@ -74,7 +80,18 @@ export function releasePaths(root: string): ReleasePaths {
     generated: join(root, 'src', 'system', 'runtime', 'embedded.generated.ts'),
     versionFile: join(root, 'src', 'system', 'version.ts'),
     dist: join(root, 'dist'),
+    entitlements: join(root, 'tools', 'entitlements.plist'),
   }
+}
+
+/**
+ * The hardened runtime refuses DYLD_INSERT_LIBRARIES and similar injection
+ * into the program the Keychain items trust. `codesign -dv` lists it among the
+ * code directory flags, as in `flags=0x10002(adhoc,runtime)`.
+ */
+export function hasHardenedRuntime(signature: string): boolean {
+  const flags = /flags=0x[0-9a-f]+\(([^)]*)\)/.exec(signature)?.[1]
+  return flags !== undefined && flags.split(',').includes('runtime')
 }
 
 export function programName(target: string): string {
@@ -152,6 +169,11 @@ export async function buildRelease(
     const output = join(paths.dist, program)
     const exitCode = toolchain.compile(paths, target.bun, output)
     if (exitCode !== 0) throw new BuildError(`compile exited ${exitCode}`)
+    if (target.platform === 'darwin') {
+      const signed = toolchain.sign(output, paths.entitlements)
+      if (signed !== 0) throw new BuildError(`codesign exited ${signed}`)
+      if (!hasHardenedRuntime(toolchain.describeSignature(output) ?? '')) throw new BuildError(`codesign -dv does not show the hardened runtime on ${program}`)
+    }
     const { size } = statSync(output)
     return { program, path: output, size, sha256: await sha256(output) }
   } finally {
@@ -172,6 +194,15 @@ const nativeToolchain: BuildToolchain = {
       { cwd: paths.root, stdout: 'inherit', stderr: 'inherit' },
     )
     return result.exitCode ?? 1
+  },
+  sign(output, entitlements) {
+    const result = Bun.spawnSync(['/usr/bin/codesign', '--force', '--sign', '-', '--options', 'runtime', '--entitlements', entitlements, output], { stdout: 'inherit', stderr: 'inherit' })
+    return result.exitCode ?? 1
+  },
+  describeSignature(output) {
+    // codesign writes the description to stderr.
+    const result = Bun.spawnSync(['/usr/bin/codesign', '-dv', output], { stdout: 'pipe', stderr: 'pipe' })
+    return result.exitCode === 0 ? `${result.stdout.toString()}${result.stderr.toString()}` : null
   },
 }
 

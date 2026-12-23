@@ -8,6 +8,7 @@ import { posixOnly } from '../../../../test/platform-guards'
 import { runUpdateCheck } from '../../update/check'
 import { mergeAutoState, readAutoState } from '../../update/auto-state'
 import { STALE_ATTEMPT_MS, availableMessage, bannerNotice, peekNotice, pendingNotice, takeNotice, updateCommand, userMessage } from '../../update/notice'
+import { RESTART_SESSIONS } from '../../update/keychain-text'
 import { UPDATE_STATE_FILE, markNotified, readUpdateState, writeUpdateState } from '../../update/state'
 
 let dir: string
@@ -307,4 +308,23 @@ test('the command path crosses the wire only as a plain path', () => {
   }
   // An available release never carries it.
   expect(parseContextResult({ ...base, updateNotice: { version: '0.3.0', channel: 'npx', addCommand: '~/.kinfold/bin/kinfold' } })?.updateNotice).toEqual({ version: '0.3.0', channel: 'npx' })
+})
+
+test('after the keychain items moved, each host is told once to restart its open sessions, before any other notice', () => {
+  const moved: InstallRecord = { ...record('curl'), keychainMovedAt: 1_000 }
+  writeRecord(moved)
+  writeUpdateState(dir, state('0.3.0'))
+  const at = { capable: false, now: 2_000 }
+  const notice = takeNotice(dir, 'claude-code', '0.2.0', {}, at)
+  expect(notice).toEqual({ kind: 'restart-sessions', version: '0.2.0', channel: 'curl' })
+  expect(userMessage(notice!)).toBe(RESTART_SESSIONS)
+  expect(parseContextResult({ text: '', observationIds: [], tokens: 0, selfNotice: notice })?.updateNotice).toEqual(notice!)
+  expect(takeNotice(dir, 'claude-code', '0.2.0', {}, at)).toMatchObject({ version: '0.3.0' })
+  expect(takeNotice(dir, 'opencode', '0.2.0', {}, at)?.kind).toBe('restart-sessions')
+})
+
+test('the restart notice shows with update checks off, and stops a week after the move', () => {
+  writeRecord({ ...record('curl', false), keychainMovedAt: 1_000 })
+  expect(peekNotice(dir, 'codex', '0.2.0', {}, { capable: false, now: 2_000 })?.kind).toBe('restart-sessions')
+  expect(peekNotice(dir, 'codex', '0.2.0', {}, { capable: false, now: 1_000 + 7 * 86_400_000 + 1 })).toBeNull()
 })

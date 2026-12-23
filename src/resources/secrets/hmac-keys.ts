@@ -72,11 +72,18 @@ export type MasterRead =
   /** Locked, denied, timed out or malformed: the master may exist, so nothing may be re-keyed. */
   | { state: 'unavailable'; errorClass: string }
 
-/** "exit_51" for a failed `security` lookup (its messages carry the exit code only), else the error's name. */
+/**
+ * "exit_51" for a failed `security` lookup, "code_-25291" for a failed
+ * Keychain call (their messages carry the code only), "needs_approval" for a
+ * read macOS wants the user to allow, else the error's name.
+ */
 export function errorClassOf(error: unknown): string {
   if (!(error instanceof Error)) return 'unknown'
-  const code = /\(exit (-?\d+)\)/.exec(error.message)?.[1]
-  return code !== undefined ? `exit_${code}` : error.name
+  if (error.name === 'KeychainApprovalError') return 'needs_approval'
+  const exit = /\(exit (-?\d+)\)/.exec(error.message)?.[1]
+  if (exit !== undefined) return `exit_${exit}`
+  const code = /\(code (-?\d+)\)/.exec(error.message)?.[1]
+  return code !== undefined ? `code_${code}` : error.name
 }
 
 /** Never throws, and the error class is all a caller may log. */

@@ -16,6 +16,7 @@ import { KEY_STORE_FILE, keyStoreRecordContent, resolveKeyStore } from '../../..
 import { KEY_FILE_NOTES, keyFileDir, keyFileModule } from '../../../../resources/secrets/stores/key-file'
 import { type BindingLoader, type SecretCollectionState, type SecretServiceBinding, createLibsecretModule } from '../../../../resources/secrets/stores/libsecret'
 import { KEY_STORE_MODULES, chooseKeyStore } from '../../../../resources/secrets/stores/select'
+import { forbiddenKeychainApi } from '../../../../resources/tests/secrets/stores/fake-keychain.test-support'
 
 type ModuleTable = Readonly<Record<KeyStoreKind, KeyStoreModule>>
 
@@ -66,6 +67,7 @@ function depsAt(root: string, envVars: Record<string, string | undefined>): KeyS
     homeDir,
     dataDir: join(homeDir, '.kinfold'),
     envVars,
+    keychain: forbiddenKeychainApi(),
     security: () => {
       throw new Error('a Linux store must never run security')
     },

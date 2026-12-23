@@ -3,6 +3,7 @@ import type { PlatformInfo } from '../../../../system/platform/platform'
 import { NO_DB_KEYS, dbKeyStoreOf } from '../../../sqlite/keys'
 import { type KeyStoreDeps, type KeyStoreKind, type KeyStoreModule, credentialProviderOf } from '../../../secrets/key-store'
 import { KEY_STORE_MODULES, candidateKeyStores, chooseKeyStore, openKeyStore, probeKeyStores } from '../../../secrets/stores/select'
+import { forbiddenKeychainApi } from './fake-keychain.test-support'
 
 const MAC: PlatformInfo = { os: 'macos', wsl: false, node: 'darwin' }
 const LINUX: PlatformInfo = { os: 'linux', wsl: false, node: 'linux' }
@@ -15,6 +16,7 @@ function depsOn(platform: PlatformInfo): KeyStoreDeps {
     homeDir: '/home/test',
     dataDir: '/home/test/.kinfold',
     envVars: {},
+    keychain: forbiddenKeychainApi(),
     security: () => {
       throw new Error('selection must never run security')
     },

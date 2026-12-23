@@ -7,7 +7,7 @@ import { COMPILED_WORKER_PATH } from '../src/resources/vectors/vector-worker'
 import { COMPILED_EMBED_WORKER_PATH } from '../src/resources/vectors/local-embedder'
 import { COMPILED_STORE_READER_PATH } from '../src/resources/workers/store-reader'
 import { COMPILED_CHECKPOINT_WORKER_PATH } from '../src/resources/workers/checkpointer'
-import { type BuildToolchain, type Host, type ReleasePaths, buildRelease, programName, releasePaths } from './build-release'
+import { type BuildToolchain, type Host, type ReleasePaths, buildRelease, hasHardenedRuntime, programName, releasePaths } from './build-release'
 import { posixOnly } from '../test/platform-guards'
 
 const REPO = join(import.meta.dir, '..')
@@ -42,6 +42,12 @@ function toolchain(overrides: Partial<BuildToolchain> = {}): BuildToolchain {
     compile(paths, _bunTarget, output) {
       writeFileSync(output, 'kinfold program\n', { mode: 0o755 })
       return 0
+    },
+    sign() {
+      throw new Error('only a macOS target is signed')
+    },
+    describeSignature() {
+      throw new Error('only a macOS target is signed')
     },
     ...overrides,
   }
@@ -148,4 +154,42 @@ test('the release build checks the stubs it restores, by paths that exist', () =
 test('the Windows program carries the .exe suffix', () => {
   expect(programName('windows-x64')).toBe('kinfold-windows-x64.exe')
   expect(programName('linux-arm64')).toBe('kinfold-linux-arm64')
+})
+
+const DARWIN_ARM64 = { platform: 'darwin' as const, arch: 'arm64' }
+const SIGNED = 'Executable=/x/kinfold-darwin-arm64\nIdentifier=a.out\nFormat=Mach-O thin (arm64)\nCodeDirectory v=20500 size=1 flags=0x10002(adhoc,runtime) hashes=1+0 location=embedded\nSignature=adhoc\n'
+
+test('a macOS build is re-signed with the hardened runtime and the entitlements before it is hashed', async () => {
+  const paths = workspace()
+  const calls: string[] = []
+  const summary = await buildRelease(paths, 'darwin-arm64', '0.2.0', toolchain({
+    sign(output, entitlements) {
+      calls.push(`sign ${output} ${entitlements}`)
+      writeFileSync(output, 'kinfold program, signed\n')
+      return 0
+    },
+    describeSignature: (output) => (calls.push(`describe ${output}`), SIGNED),
+  }), DARWIN_ARM64)
+  expect(calls).toEqual([`sign ${summary.path} ${paths.entitlements}`, `describe ${summary.path}`])
+  expect(paths.entitlements).toEndWith(join('tools', 'entitlements.plist'))
+  expect(summary.size).toBe('kinfold program, signed\n'.length)
+})
+
+test('a macOS build fails when codesign fails or the signature lacks the hardened runtime, and restores the stubs', async () => {
+  const paths = workspace()
+  await expect(buildRelease(paths, 'darwin-arm64', '0.2.0', toolchain({ sign: () => 1, describeSignature: () => SIGNED }), DARWIN_ARM64)).rejects.toThrow('codesign exited 1')
+  const plain = SIGNED.replace('flags=0x10002(adhoc,runtime)', 'flags=0x2(adhoc)')
+  await expect(buildRelease(paths, 'darwin-arm64', '0.2.0', toolchain({ sign: () => 0, describeSignature: () => plain }), DARWIN_ARM64)).rejects.toThrow('codesign -dv does not show the hardened runtime on kinfold-darwin-arm64')
+  expect(readFileSync(paths.versionFile).equals(VERSION_STUB)).toBe(true)
+  expect(hasHardenedRuntime(SIGNED)).toBe(true)
+  expect(hasHardenedRuntime('flags=0x20002(adhoc,linker-signed)')).toBe(false)
+})
+
+test('the entitlements are exactly the JIT, unsigned executable memory and library validation exceptions', () => {
+  const text = readFileSync(join(import.meta.dir, 'entitlements.plist'), 'utf8')
+  expect([...text.matchAll(/<key>([^<]+)<\/key>/g)].map((match) => match[1])).toEqual([
+    'com.apple.security.cs.allow-jit',
+    'com.apple.security.cs.allow-unsigned-executable-memory',
+    'com.apple.security.cs.disable-library-validation',
+  ])
 })

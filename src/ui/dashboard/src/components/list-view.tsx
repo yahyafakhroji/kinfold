@@ -5,7 +5,7 @@
 // the URL, so links and Back keep working.
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { type ColumnDef, flexRender, getCoreRowModel, useReactTable } from '@tanstack/react-table'
+import { type ColumnDef, type RowData, flexRender, tableFeatures, useTable } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react'
 import { type ReactNode, useEffect, useId, useState } from 'react'
 import { errorText, get, queryString } from '../lib/api'
@@ -55,6 +55,10 @@ export interface ListViewProps<T> {
 
 const DEBOUNCE_MS = 300
 
+// Core rows and columns only: the daemon sorts, filters and pages.
+const FEATURES = tableFeatures({})
+const NO_ROWS: never[] = []
+
 function SearchBox({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   const [text, setText] = useState(value)
   const id = useId()
@@ -88,7 +92,7 @@ function Pager({ page, pageSize, total, noun, onPage }: { page: number; pageSize
   )
 }
 
-export function ListView<T>(props: ListViewProps<T>) {
+export function ListView<T extends RowData>(props: ListViewProps<T>) {
   const { search, onSearch, columns, endpoint, noun } = props
   const params = apiParams(search)
   const query = useQuery({
@@ -98,8 +102,8 @@ export function ListView<T>(props: ListViewProps<T>) {
   })
   const sort = search.sort ?? props.defaultSort
   const dir = search.dir ?? props.defaultDir
-  const tableColumns: ColumnDef<T>[] = columns.map((column) => ({ id: column.id, header: column.header, cell: (info) => column.cell(info.row.original) }))
-  const table = useReactTable({ data: query.data?.rows ?? [], columns: tableColumns, getCoreRowModel: getCoreRowModel(), manualSorting: true, manualPagination: true })
+  const tableColumns: ColumnDef<typeof FEATURES, T>[] = columns.map((column) => ({ id: column.id, header: column.header, cell: (info) => column.cell(info.row.original) }))
+  const table = useTable({ features: FEATURES, data: query.data?.rows ?? NO_ROWS, columns: tableColumns })
   const byId = new Map(columns.map((column) => [column.id, column]))
 
   const sortBy = (key: string): void => {
@@ -154,7 +158,7 @@ export function ListView<T>(props: ListViewProps<T>) {
                     onClick={() => openRow(id)}
                     className={cn('cursor-pointer border-b border-border/60 transition-colors last:border-0 hover:bg-surface-2', active && 'bg-accent-soft hover:bg-accent-soft')}
                   >
-                    {row.getVisibleCells().map((cell, index) => {
+                    {row.getAllCells().map((cell, index) => {
                       const column = byId.get(cell.column.id)
                       const content = flexRender(cell.column.columnDef.cell, cell.getContext())
                       return (

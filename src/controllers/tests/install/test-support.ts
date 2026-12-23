@@ -22,7 +22,7 @@ import { DB_KEY_REF } from '../../../resources/secrets/credentials'
 import { epochAt, previousEpoch } from '../../../resources/secrets/hmac-keys'
 import type { KeyStore } from '../../../resources/secrets/key-store'
 import { credentialProviderOf } from '../../../resources/secrets/key-store'
-import { ITEM_NOT_FOUND_EXIT, type SecurityInvocation, type SecurityRunner, createKeychainStore } from '../../../resources/secrets/stores/keychain'
+import { ITEM_NOT_FOUND_EXIT, type SecurityInvocation, type SecurityRunner, createKeychainStore, securityCliApi } from '../../../resources/secrets/stores/keychain'
 import { credentialDbKeyStore } from '../../../resources/sqlite/keys'
 import { libDir, libraryFileName, manifestPath } from '../../../resources/sqlite/library'
 import { SQLITE3MC_ZIP_SHA256 } from '../../../resources/sqlite/release'
@@ -75,6 +75,8 @@ export interface FakeWorld {
   out: string[]
   commands: CommandRequest[]
   securityCalls: SecurityInvocation[]
+  /** The reasons each owner check was asked with; the world's check always confirms. */
+  ownerChecks: string[]
   keychain: Set<string>
   /** Values stored through `security -i`, by ref. */
   keychainValues: Map<string, string>
@@ -150,7 +152,7 @@ export function fakeSecurity(kinfold: FakeKeychain, legacy: FakeKeychain, calls:
 export function startWorldDaemon(world: FakeWorld, dataDir: string): RunningDaemon {
   // The daemon's reads go through the same fake as the installer's writes, or through the injected store.
   const injected = world.env.keyStore
-  const store = injected ?? createKeychainStore((invocation) => world.env.security(invocation))
+  const store = injected ?? createKeychainStore(world.env.keychain, (invocation) => world.env.security(invocation))
   const keychain = credentialProviderOf(store)
   const dbKeys = injected === undefined || injected === null
     ? credentialDbKeyStore('keychain', keychain, () => world.keychain.has(DB_KEY_REF) || world.legacyKeychain.has(DB_KEY_REF))
@@ -261,7 +263,7 @@ export function createWorld(options: WorldOptions = {}): FakeWorld {
   let clock = WORLD_CLOCK_START
   const world = {
     root, home, cwd, dataDir: join(home, DATA_DIR_NAME), projectRoot: join(root, 'checkout'),
-    out: [], commands: [], securityCalls: [], keychain: new Set(options.keychainRefs ?? []), keychainValues: new Map<string, string>(),
+    out: [], commands: [], securityCalls: [], ownerChecks: [], keychain: new Set(options.keychainRefs ?? []), keychainValues: new Map<string, string>(),
     legacyKeychain: new Set(options.legacyKeychainRefs ?? []), legacyKeychainValues: new Map<string, string>(), checks: [],
     launchd: { loaded: false, daemon: null, busyAfterBootout: 0, busy: 0, legacyLoaded: false, legacyDaemon: null }, allowedPorts: new Set<number>(), daemonPort: options.daemonPort ?? 0, daemonVectors: options.daemonVectors ?? false, fetches: [],
   } as unknown as FakeWorld
@@ -270,6 +272,9 @@ export function createWorld(options: WorldOptions = {}): FakeWorld {
     homeDir: home, dataDir: world.dataDir, platform: options.platform ?? 'darwin', arch: 'test-arch', projectRoot: world.projectRoot, cwd, uid: UID,
     mode: { kind: 'checkout', bunPath: BUN, projectRoot: world.projectRoot },
     pathEnv: '/opt/fake/bin:relative/bin:/usr/bin', run: fakeRun(world, options), security: fakeSecurity({ refs: world.keychain, values: world.keychainValues }, { refs: world.legacyKeychain, values: world.legacyKeychainValues }, world.securityCalls),
+    // Through world.env, so a test that swaps env.security swaps the Keychain's way too.
+    keychain: securityCliApi((invocation) => world.env.security(invocation)),
+    ownerCheck: async (reason) => (world.ownerChecks.push(reason), 'confirmed'),
     now: () => (clock += 100), sleep: async () => {}, fetch: guardedFetch(world.allowedPorts, world.fetches), out: (line) => world.out.push(line),
     io: {
       interactive: options.interactive ?? false,
