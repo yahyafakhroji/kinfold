@@ -80,7 +80,7 @@ test('the Local note says why there is no list', () => {
   const notFound = 'Ollama not found. Install it from ollama.com, then reload this page.'
   expect(modelListNote('preset:local-ollama', { ok: false, errorClass: 'not_found' })).toBe(notFound)
   expect(modelListNote('preset:local-ollama', { ok: false, errorClass: 'bad_answer' })).toBe(notFound)
-  expect(modelListNote('preset:local-ollama', { ok: false, errorClass: 'no_chat_models' })).toBe('Ollama has no chat models. Run ollama pull qwen2.5:3b, then reload this page.')
+  expect(modelListNote('preset:local-ollama', { ok: false, errorClass: 'no_chat_models' })).toBe('Ollama has no chat models. Run ollama pull qwen2.5:7b, then reload this page.')
   expect(modelListNote('preset:local-ollama', { ok: true, models: ['a'] })).toBeNull()
   expect(modelListNote('preset:openrouter-free', { ok: false, errorClass: 'unreachable' })).toBeNull()
 })
@@ -140,7 +140,8 @@ test('a service with no list is never read, and a CLI list is not held back by t
 })
 
 test('Local fills the model install would suggest, not just the first listed', () => {
-  expect(localModelFill('', null, ['mistral', 'llama3.2:3b-instruct', 'qwen2.5:7b'])).toBe('llama3.2:3b-instruct')
+  expect(localModelFill('', null, ['mistral', 'qwen2.5:3b', 'qwen2.5:7b-instruct'])).toBe('qwen2.5:7b-instruct')
+  expect(localModelFill('', null, ['qwen2.5:3b', 'llama3.1:8b'])).toBe('llama3.1:8b')
   expect(localModelFill('', null, ['mistral', 'llama3.2:1b', 'qwen2.5:7b'])).toBe('qwen2.5:7b')
   expect(localModelFill('', null, ['mistral', 'qwen2.5:3b-instruct', 'llama3.2:3b'])).toBe('qwen2.5:3b-instruct')
   expect(localModelFill('', null, ['mistral', 'llama3.2:1b'])).toBe('llama3.2:1b')

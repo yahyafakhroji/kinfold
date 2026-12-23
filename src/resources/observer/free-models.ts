@@ -25,7 +25,8 @@ const MAX_NAME_CHARS = 200
 const MAX_MODELS = 200
 const UNCLEAN = /[\p{Cc}\p{Cf}]/u
 const EMBEDDING_NAME = /embed/i
-const LOCAL_PREFERENCE: readonly string[] = ['qwen2.5:3b', 'llama3.2:3b', 'qwen2.5', 'llama3.2']
+/** 7B and up first: smaller models often leave out a field the observer needs. */
+const LOCAL_PREFERENCE: readonly string[] = ['qwen2.5:7b', 'llama3.1:8b', 'qwen2.5:3b', 'llama3.2:3b', 'qwen2.5', 'llama3.2']
 
 interface Row {
   provider: string

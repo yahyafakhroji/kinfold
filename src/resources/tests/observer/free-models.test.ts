@@ -119,7 +119,9 @@ describe('listOpenRouterFreeModels', () => {
 
 describe('suggestions and sizes', () => {
   test('suggested models follow the preference order', () => {
-    expect(suggestedLocalModel([{ name: 'qwen2.5:7b', sizeBytes: null }, { name: 'llama3.2:3b', sizeBytes: null }])).toBe('llama3.2:3b')
+    expect(suggestedLocalModel([{ name: 'qwen2.5:7b', sizeBytes: null }, { name: 'qwen2.5:3b', sizeBytes: null }])).toBe('qwen2.5:7b')
+    expect(suggestedLocalModel([{ name: 'qwen2.5:3b', sizeBytes: null }, { name: 'llama3.1:8b', sizeBytes: null }])).toBe('llama3.1:8b')
+    expect(suggestedLocalModel([{ name: 'mistral', sizeBytes: null }, { name: 'llama3.2:3b', sizeBytes: null }])).toBe('llama3.2:3b')
     expect(suggestedLocalModel([{ name: 'phi4', sizeBytes: null }], 'phi4')).toBe('phi4')
     expect(suggestedLocalModel([{ name: 'phi4', sizeBytes: null }, { name: 'gemma', sizeBytes: null }])).toBe('phi4')
     expect(suggestedLocalModel([])).toBeNull()

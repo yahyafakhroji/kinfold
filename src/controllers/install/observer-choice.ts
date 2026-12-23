@@ -332,7 +332,7 @@ function candidateQuestion(host: InstallHost, fallback: ObserverSettingsInput, m
 }
 
 export const OLLAMA_NOT_FOUND = 'Ollama not found; install it from ollama.com and run kinfold install again'
-export const OLLAMA_NO_CHAT_MODELS = 'Ollama has no chat models; run ollama pull qwen2.5:3b and run kinfold install again'
+export const OLLAMA_NO_CHAT_MODELS = 'Ollama has no chat models; run ollama pull qwen2.5:7b and run kinfold install again'
 const FREE_ID_RULE = 'a free OpenRouter model id ends in :free'
 
 /** Why a typed OpenRouter free model id cannot be taken, or null. */
