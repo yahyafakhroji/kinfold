@@ -5,6 +5,7 @@
 // because silently dropping some would read as "not found".
 
 import { isRecord } from '../../system/contract/event'
+import { evidenceLabel, storedEvidence } from '../../system/evidence'
 
 export const SEARCH_LIMIT_MAX = 20
 export const SEARCH_LIMIT_DEFAULT = 10
@@ -12,7 +13,10 @@ export const SEARCH_OFFSET_MAX = 1000
 export const TIMELINE_DEPTH_MAX = 10
 export const TIMELINE_DEPTH_DEFAULT = 3
 export const IDS_MAX = 20
+/** By stored name, as the dashboard's API takes them. */
 export const EVIDENCE_FILTERS = ['tool-verified', 'interpretation', 'user-stated', 'contradicted'] as const
+/** By the name agents read. */
+export const EVIDENCE_FILTER_LABELS: readonly string[] = EVIDENCE_FILTERS.map(evidenceLabel)
 /** `project: "*"` widens a tool to every project. */
 export const ALL_PROJECTS = '*'
 
@@ -66,6 +70,20 @@ function optionalName(value: unknown, name: string): Field<string | null> {
   return typeof value === 'string' && NAME_PATTERN.test(value) ? ok(value) : fail(`${name} must be a short lowercase name`)
 }
 
+function evidenceFilter(value: unknown): Field<string | null> {
+  if (value === undefined || value === null) return ok(null)
+  const stored = typeof value === 'string' ? storedEvidence(value) : null
+  return stored !== null && (EVIDENCE_FILTERS as readonly string[]).includes(stored) ? ok(stored) : fail(`evidence must be one of ${EVIDENCE_FILTER_LABELS.join(', ')}`)
+}
+
+/**
+ * The arguments with the evidence filter under its stored name. A hub may run
+ * an older version that knows only that one.
+ */
+export function withStoredEvidence(args: unknown): unknown {
+  return isRecord(args) && typeof args.evidence === 'string' ? { ...args, evidence: storedEvidence(args.evidence) } : args
+}
+
 /** An integer in [min, ∞), clamped to max; the default when absent. */
 function clampedInt(value: unknown, name: string, min: number, max: number, fallback: number): Field<number> {
   if (value === undefined || value === null) return ok(fallback)
@@ -95,17 +113,12 @@ export function parseSearchArgs(raw: unknown): Parsed<SearchArgs> {
   if (!args.ok) return args
   const { query, evidence } = args.value
   if (typeof query !== 'string') return fail('query is required and must be a string')
-  const evidenceField: Field<string | null> = evidence === undefined || evidence === null
-    ? ok(null)
-    : EVIDENCE_FILTERS.includes(evidence as (typeof EVIDENCE_FILTERS)[number])
-      ? ok(evidence as string)
-      : fail(`evidence must be one of ${EVIDENCE_FILTERS.join(', ')}`)
   return collect<SearchArgs>({
     project: projectArg(args.value.project),
     query: ok(query),
     type: optionalName(args.value.type, 'type'),
     host: optionalName(args.value.host, 'host'),
-    evidence: evidenceField,
+    evidence: evidenceFilter(evidence),
     limit: clampedInt(args.value.limit, 'limit', 1, SEARCH_LIMIT_MAX, SEARCH_LIMIT_DEFAULT),
     offset: clampedInt(args.value.offset, 'offset', 0, SEARCH_OFFSET_MAX, 0),
   })

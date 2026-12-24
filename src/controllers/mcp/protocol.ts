@@ -13,6 +13,7 @@ import { MCP_READ_STATUSES, MCP_TOOLS, type McpReadStatus, type McpTool } from '
 import type { ReadReporter } from '../../resources/reads/read-reporter'
 import { TOOL_DEFINITIONS, type ToolCaller, type ToolContext, type ToolOutcome, callTool } from './tools'
 import { VERSION } from '../../system/version'
+import { withStoredEvidence } from './args'
 
 /** Newest first; an unknown requested version gets the newest. */
 export const PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const
@@ -85,7 +86,7 @@ function initializeResult(params: unknown): Record<string, unknown> {
 
 async function runTool(name: string, args: unknown, deps: ProtocolDeps): Promise<ToolOutcome | null> {
   try {
-    return await (deps.call ?? ((tool, input) => callTool(tool, input, deps.tools)))(name, args)
+    return await (deps.call ?? ((tool, input) => callTool(tool, input, deps.tools)))(name, withStoredEvidence(args))
   } catch (error: unknown) {
     // A database error mid-read: say so without its message, which can quote SQL or paths.
     deps.log(`tool=${name} status=internal_error class=${error instanceof Error ? error.name : typeof error}`)

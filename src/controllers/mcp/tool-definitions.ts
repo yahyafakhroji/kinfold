@@ -2,7 +2,7 @@
 // how to recall (search first, then fetch by id), and JSON Schemas whose caps
 // match src/controllers/mcp/args.ts. All three tools are read-only.
 
-import { EVIDENCE_FILTERS, IDS_MAX, SEARCH_LIMIT_DEFAULT, SEARCH_LIMIT_MAX, TIMELINE_DEPTH_DEFAULT, TIMELINE_DEPTH_MAX } from './args'
+import { EVIDENCE_FILTER_LABELS, IDS_MAX, SEARCH_LIMIT_DEFAULT, SEARCH_LIMIT_MAX, TIMELINE_DEPTH_DEFAULT, TIMELINE_DEPTH_MAX } from './args'
 
 export interface ToolDefinition {
   name: string
@@ -33,7 +33,10 @@ export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
         query: { type: 'string', description: 'Words to look for. Every word must match; if nothing does, any word may.' },
         type: { type: 'string', description: 'Observation type: discovery, decision, change, bugfix, feature, refactor or problem.' },
         host: { type: 'string', description: 'Only observations written by this agent, e.g. claude-code or opencode.' },
-        evidence: { type: 'string', enum: [...EVIDENCE_FILTERS], description: 'Only this evidence strength, or contradicted rows.' },
+        evidence: {
+          type: 'string', enum: [...EVIDENCE_FILTER_LABELS],
+          description: 'Only this evidence strength, or contradicted rows. tool-backed: a tool\'s output was cited for it; nobody checked the claim against that output.',
+        },
         limit: { type: 'integer', minimum: 1, maximum: SEARCH_LIMIT_MAX, default: SEARCH_LIMIT_DEFAULT },
         offset: { type: 'integer', minimum: 0, default: 0 },
         project: PROJECT,

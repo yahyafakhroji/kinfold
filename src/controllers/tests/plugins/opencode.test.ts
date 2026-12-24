@@ -255,7 +255,7 @@ test('end to end with a daemon: the stored pack lands in the request and the inj
     createOpenCodePlugin({ dataDir: () => dataDir, log: (line) => logs.push(line), sessionOwners: new Map() }).setup({ ...ctx, location: { directory: root } })
     const event = contextEvent('ses_live')
     await handlers.get('session.context')!(event)
-    expect(event.system.at(-1)!.text).toContain('[claude-code · 1m · tool-verified] Plugin reads the shared pack (#1)')
+    expect(event.system.at(-1)!.text).toContain('[claude-code · 1m · tool-backed] Plugin reads the shared pack (#1)')
 
     const reader = openStore(dataDir)
     try {

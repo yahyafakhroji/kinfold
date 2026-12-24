@@ -16,6 +16,7 @@ import type { FullObservation, IndexRow, MemoryReader, SearchFilters, SummaryIte
 import type { SemanticClient } from './semantic-client'
 import { MAX_K, type SemanticAnswer } from '../../resources/vectors/search'
 import { TOOL_DEFINITIONS } from './tool-definitions'
+import { evidenceLabel } from '../../system/evidence'
 
 export { TOOL_DEFINITIONS }
 
@@ -88,7 +89,7 @@ function prepare<T extends { project: ProjectArg }>(parsed: Parsed<T>, ctx: Tool
 }
 
 function indexJson(row: IndexRow, now: number): Record<string, unknown> {
-  return { ...row, title: oneLine(row.title, MAX_TITLE_CHARS), ageMs: Math.max(0, now - row.occurredAt) }
+  return { ...row, evidence: evidenceLabel(row.evidence), title: oneLine(row.title, MAX_TITLE_CHARS), ageMs: Math.max(0, now - row.occurredAt) }
 }
 
 function summaryJson(row: SummaryItem): Record<string, unknown> {

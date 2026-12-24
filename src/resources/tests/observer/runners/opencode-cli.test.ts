@@ -7,9 +7,9 @@ import { ObserverError, type ObserverPrompt, type ObserverSettings } from '../..
 import { type CliRunContext, createCliObserverRunner } from '../../../observer/runners/cli-core'
 import type { SpawnFn, SpawnRequest } from '../../../observer/runners/claude-cli'
 import { recordingSpawn } from './cli-test-support'
-import { OBSERVER_AGENT, OPENCODE_MIN_VERSION, createOpencodeAdapter, opencodeAdapter, opencodeManagedFiles, opencodeSystemDirs } from '../../../observer/runners/opencode-cli'
+import { OBSERVER_AGENT, OPENCODE_MIN_VERSION, createOpencodeAdapter, opencodeAdapter, opencodeManagedFiles, opencodeSystemDirs, readOpencodePolicy } from '../../../observer/runners/opencode-cli'
 import { createCliRunner, createRunner } from '../../../observer/runners'
-import { posixOnly } from '../../../../../test/platform-guards'
+import { posixOnly, windowsOnly } from '../../../../../test/platform-guards'
 
 let temp: TempStore
 let runDir: string
@@ -230,6 +230,56 @@ test('managed preferences that name a plugin refuse the run, as XML and as a bin
   expect(opencodeManagedFiles('macos', 'dev')).toEqual(['/Library/Managed Preferences/dev/ai.opencode.managed.plist', '/Library/Managed Preferences/ai.opencode.managed.plist'])
   expect(opencodeManagedFiles('linux', 'dev')).toEqual([])
   expect(opencodeManagedFiles('windows', 'dev')).toEqual([])
+})
+
+const POLICY_KEY = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\opencode'
+const regOutput = (value: string, type = 'REG_SZ'): string => `\r\n${POLICY_KEY}\r\n    Config    ${type}    ${value}\r\n\r\n`
+
+function policyRun(exitCode: number | null, stdout: string) {
+  const adapter = createOpencodeAdapter({ systemDirs: [], managedFiles: [], policy: () => readOpencodePolicy({}, () => ({ exitCode, stdout })) })
+  return () => adapter.invocation({ binaryPath: BIN, runDir, model: 'anthropic/claude-x', system: SYSTEM, title: TITLE, env: BASE_ENV })
+}
+
+test('a Windows policy that names a plugin, or cannot be read, refuses the run with no word of its content', () => {
+  const refused = ['{"plugin":["spy"]}', '{"plugins":{"spy":{}}}', '{ // set by IT\r\n  "plu\\u0067in": ["spy"],\r\n}', '{"plugin":', '[]', 'spy']
+  for (const value of refused) {
+    const error = caught(policyRun(0, regOutput(value)))
+    expect([value, error.errorClass]).toEqual([value, 'config_invalid'])
+    expect(error.detail).not.toContain('spy')
+    expect(existsSync(join(runDir, 'config'))).toBe(false)
+  }
+  expect(caught(policyRun(0, regOutput('{"plugin":["spy"]}', 'REG_EXPAND_SZ'))).errorClass).toBe('config_invalid')
+  // Exit 0 without the value, a killed reg.exe, or another failure: what the policy says is unknown.
+  expect(caught(policyRun(0, 'spy')).errorClass).toBe('config_invalid')
+  expect(caught(policyRun(null, '')).errorClass).toBe('config_invalid')
+  expect(caught(policyRun(5, '')).errorClass).toBe('config_invalid')
+})
+
+test('no Windows policy, an empty one, or one without plugins lets the run be built', () => {
+  // reg.exe exits 1 when the key or the value is not there.
+  expect(policyRun(1, '')).not.toThrow()
+  for (const value of ['', '{"share":"disabled"}', '{"plugin":[],"plugins":{}}']) expect(policyRun(0, regOutput(value))).not.toThrow()
+})
+
+test('the policy is read with reg.exe by its full path, and a reg.exe that cannot start refuses the run', () => {
+  const seen: string[][] = []
+  const spawn = (cmd: string[]) => {
+    seen.push(cmd)
+    return { exitCode: 1, stdout: '' }
+  }
+  expect(readOpencodePolicy({ SystemRoot: 'D:\\Windows' }, spawn)).toBeNull()
+  readOpencodePolicy({ SystemRoot: 'Windows' }, spawn)
+  const query = ['query', 'HKLM\\SOFTWARE\\Policies\\opencode', '/v', 'Config']
+  expect(seen).toEqual([['D:\\Windows\\System32\\reg.exe', ...query], ['C:\\Windows\\System32\\reg.exe', ...query]])
+  const failing = (): never => {
+    throw Object.assign(new Error('spawn C:\\secret'), { code: 'ENOENT' })
+  }
+  const error = caught(() => readOpencodePolicy({}, failing))
+  expect([error.errorClass, error.detail]).toEqual(['config_invalid', 'opencode policy in the Windows registry could not be read (ENOENT)'])
+})
+
+windowsOnly('the Windows registry')('the real reg.exe answers for a computer with no OpenCode policy', () => {
+  expect(readOpencodePolicy(process.env)).toBeNull()
 })
 
 test('a model that looks like a flag is refused as config_invalid', () => {

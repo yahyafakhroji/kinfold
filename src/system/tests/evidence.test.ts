@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { resolveEvidenceStrength, type SourceEvent } from '../evidence'
+import { evidenceLabel, resolveEvidenceStrength, storedEvidence, type SourceEvent } from '../evidence'
 
 const toolResult = (exitCode: number | undefined, outputChars: number): SourceEvent => ({
   eventId: `tool-${exitCode}-${outputChars}`,
@@ -49,4 +49,11 @@ describe('resolveEvidenceStrength', () => {
     expect(resolveEvidenceStrength({ strength: 'interpretation', sourceEventIds: [] }, [toolResult(0, 50)]))
       .toBe('interpretation')
   })
+})
+
+test('tool-verified is shown as tool-backed, and read back as the stored name; every other value stays', () => {
+  expect(evidenceLabel('tool-verified')).toBe('tool-backed')
+  expect(storedEvidence('tool-backed')).toBe('tool-verified')
+  for (const value of ['interpretation', 'user-stated', 'contradicted']) expect([evidenceLabel(value), storedEvidence(value)]).toEqual([value, value])
+  expect(storedEvidence('tool-verified')).toBe('tool-verified')
 })
