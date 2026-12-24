@@ -98,7 +98,8 @@ test('update collects every approval from the downloaded program before it stops
   expect(dirname(approved!.program)).toBe(dirname(binPath))
   expect([...approved!.accounts].sort()).toEqual([...LOCKED].sort())
   expect(w.out).toContain(`kinfold update: ${approvalNotice(LOCKED.length)}`)
-  expect(approvalNotice(7)).toBe("macOS will ask for your password for each of Kinfold's 7 keychain items; choose Always Allow")
+  expect(approvalNotice(7)).toBe("macOS will ask for your password at least once for each of Kinfold's 7 keychain items, and may ask again while the new version locks them; choose Always Allow each time")
+  expect(approvalNotice(1)).toContain("at least once for Kinfold's keychain item, and may ask again while the new version locks it")
 })
 
 test('a cancelled dialog on the third item stops the update: nothing stopped, nothing replaced', async () => {

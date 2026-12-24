@@ -21,6 +21,7 @@ import { dirname, resolve } from 'node:path'
 import { parsePort, startDaemon } from './daemon'
 import { SHUTDOWN_SIGNALS, parseDaemonArgs } from './daemon-args'
 import { applyServicePath } from '../install/service/service-path'
+import { requireDirect } from '../../system/http/direct'
 import { currentPlatform, osOf } from '../../system/platform/platform'
 import { installedProgramPath, isCompiledProgram } from '../../resources/install-plan/entry'
 import { logLine } from './log-line'
@@ -228,6 +229,7 @@ export async function runDaemon(argv: readonly string[]): Promise<void> {
 }
 
 if (import.meta.main) {
+  requireDirect()
   await runDaemon(process.argv.slice(2))
   process.exit(0)
 }

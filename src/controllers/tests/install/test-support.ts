@@ -31,6 +31,7 @@ import type { ObserverRunner, ObserverSettings } from '../../../resources/observ
 import type { CommandRequest, CommandResult, InstallEnv } from '../../../resources/install-plan/env'
 import { LAUNCHCTL } from '../../install/launch-agent'
 import { currentPlatform } from '../../../system/platform/platform'
+import { removeAfterTests } from '../../../system/tests/fs/temp-folders.test-support'
 
 export interface WorldOptions {
   claudeVersion?: string | null
@@ -253,7 +254,7 @@ export function worldSubKeyEpochs(now: number = Date.now()): number[] {
 }
 
 export function createWorld(options: WorldOptions = {}): FakeWorld {
-  const root = mkdtempSync(join(tmpdir(), 'sam-install-'))
+  const root = removeAfterTests(mkdtempSync(join(tmpdir(), 'sam-install-')))
   const home = join(root, 'home')
   const cwd = join(root, 'cwd')
   mkdirSync(home)
