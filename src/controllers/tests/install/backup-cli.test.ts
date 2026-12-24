@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { readArchive } from '../../../resources/backup/archive'
 import { inspectBackup, applyRestore, replacedPath, stageSnapshot } from '../../../resources/backup/restore'
 import { templateStore } from '../../../resources/tests/backup/store-templates.test-support'
+import { SNAPSHOT_TIMEOUT_MS } from '../../../resources/backup/snapshot'
 import { applyUndo } from '../../../resources/backup/undo'
 import { PROJECT_A, seedMcpObservation, seedMcpSession } from '../mcp/test-support'
 import { DB_KEY_NEXT_REF, DB_KEY_REF, DB_KEY_REPLACED_REF } from '../../../resources/secrets/credentials'
@@ -315,6 +316,25 @@ test('with the daemon running, backup comes from GET /backup and restore goes th
   expect(text).not.toContain(code)
   // The daemon still serves, on the restored store.
   expect((await fresh.env.fetch(calls.urls[0]!.replace(/\/[^/]*$/, '/health'), {})).status).toBe(200)
+})
+
+test('the command waits for the daemon to copy or check a large store as long as the copy may take', async () => {
+  const m = machine({ titles: ['one'], code: encodeRecoveryCode(newDbKey()) })
+  const file = await backupOf(m)
+  withDaemon(m)
+  const through = m.env.fetch
+  const waits = new Map<string, Parameters<typeof through>[1]>()
+  m.env.fetch = (url, init) => {
+    waits.set(new URL(url).pathname, init)
+    return through(url, init)
+  }
+  await runBackupCommand(m.env, { command: 'backup', file: join(m.w.root, 'again.kfb') })
+  await runBackupCommand(m.env, { command: 'restore', file })
+  for (const path of ['/backup', '/restore']) {
+    // Bun gives up on a quiet request after 5 minutes unless told otherwise.
+    expect(waits.get(path)?.timeout).toBeGreaterThan(SNAPSHOT_TIMEOUT_MS)
+    expect(waits.get(path)?.signal ?? null).toBeNull()
+  }
 })
 
 test('with the daemon running, a wrong code fails the command and the store stays', async () => {

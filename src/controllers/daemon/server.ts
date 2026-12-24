@@ -47,6 +47,8 @@ export interface ServerDeps {
   port: number
   /** Times each request's synchronous part under `route <path>` for the stall watch; default runs it as is. */
   step?: <T>(label: string, fn: () => T) => T
+  /** Seconds without a byte before a connection is dropped; default SERVER_IDLE_TIMEOUT_S. */
+  idleTimeoutS?: number
   token: string
   version: string
   schemaVersion: number
@@ -151,9 +153,10 @@ export function hasToken(header: string | null, token: string): boolean {
 export const MAX_BODY_BYTES = 16_384
 /** The most the restore upload may ever take, and so the server-wide cap; the route lowers it to what the disk can hold. */
 export const MAX_UPLOAD_BYTES = 8 * 1024 ** 3
+const BACKUP_PATH = '/backup'
 const UPLOAD_PATH = '/restore/upload'
 const UNDO_PATH = '/restore/undo'
-const BACKUP_PATHS: ReadonlySet<string> = new Set(['/backup', '/restore', UPLOAD_PATH, UNDO_PATH, '/restore/status'])
+const BACKUP_PATHS: ReadonlySet<string> = new Set([BACKUP_PATH, '/restore', UPLOAD_PATH, UNDO_PATH, '/restore/status'])
 
 async function readJson(request: Request): Promise<Parsed<unknown>> {
   // Counted in bytes before decoding: a body of multi-byte characters is several times its length in characters.
@@ -288,7 +291,7 @@ async function backupRoute(request: Request, path: string, deps: ServerDeps): Pr
   const routes = deps.backup
   if (routes === undefined) return json(404, { error: 'not found' })
   const wrongMethod = json(405, { error: 'method not allowed' })
-  if (path === '/backup') return request.method === 'GET' ? routes.download() : wrongMethod
+  if (path === BACKUP_PATH) return request.method === 'GET' ? routes.download() : wrongMethod
   const answered = (answer: RouteAnswer): Response => json(answer.status, answer.body)
   if (path === '/restore/status') return request.method === 'GET' ? answered(routes.status()) : wrongMethod
   if (request.method !== 'POST') return wrongMethod
@@ -510,27 +513,39 @@ export async function handleRequest(request: Request, port: number, deps: Server
 /** Seconds a request may go without a byte either way before the server drops it. */
 export const SERVER_IDLE_TIMEOUT_S = 30
 
+/** Null when the request line and Host header do not make a URL. */
+function pathOf(requestUrl: string): string | null {
+  return URL.canParse(requestUrl) ? new URL(requestUrl).pathname : null
+}
+
 /** The path with numeric segments folded, so a stall line names the route and never an id or a query. */
 export function routeLabel(requestUrl: string): string {
-  let path: string
-  try {
-    path = new URL(requestUrl).pathname
-  } catch {
-    return 'route ?'
-  }
+  const path = pathOf(requestUrl)
+  if (path === null) return 'route ?'
   return `route ${path.split('/').map((segment) => (/^\d+$/.test(segment) ? ':id' : segment)).join('/').slice(0, 80)}`
 }
 
 export function startServer(deps: ServerDeps): RunningServer {
+  const idleTimeoutS = deps.idleTimeoutS ?? SERVER_IDLE_TIMEOUT_S
   const server = Bun.serve({
     hostname: LOOPBACK_HOST,
     port: deps.port,
     // Server-wide, so it is the upload's ceiling; every other route is held to MAX_BODY_BYTES in answer() and readJson.
     maxRequestBodySize: MAX_UPLOAD_BYTES,
     // Past every client's own wait (the CLI waits 15 s): Bun's 10 s default dropped a slow report's connection, which the CLI could only call a TypeError.
-    idleTimeout: SERVER_IDLE_TIMEOUT_S,
+    idleTimeout: idleTimeoutS,
     fetch: (request, self) => {
-      const handle = (): Promise<Response> => handleRequest(request, self.port ?? deps.port, deps)
+      const handle = async (): Promise<Response> => {
+        // The whole store is copied before the first byte, which on a large one takes longer than the idle limit.
+        const slow = request.method === 'GET' && pathOf(request.url) === BACKUP_PATH
+        if (slow) self.timeout(request, 0)
+        try {
+          return await handleRequest(request, self.port ?? deps.port, deps)
+        } finally {
+          // Back before the answer goes out: a client that stalls partway through a download is still dropped.
+          if (slow) self.timeout(request, idleTimeoutS)
+        }
+      }
       return deps.step === undefined ? handle() : deps.step(routeLabel(request.url), handle)
     },
     error: (error) => {

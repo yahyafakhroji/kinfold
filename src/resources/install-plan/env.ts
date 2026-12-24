@@ -36,7 +36,8 @@ export interface CommandResult {
 /** Runs claude, opencode and launchctl. A binary that is not installed resolves with exit 127. */
 export type CommandRunner = (request: CommandRequest) => Promise<CommandResult>
 
-export type HttpFetch = (url: string, init: RequestInit) => Promise<Response>
+/** `timeout` is Bun's own: milliseconds without a byte before the request fails, 5 minutes when it is left out. */
+export type HttpFetch = (url: string, init: RequestInit & { timeout?: number }) => Promise<Response>
 
 export interface PromptIO {
   /** False when stdin is not a TTY: questions cannot be asked. */

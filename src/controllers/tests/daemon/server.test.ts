@@ -8,6 +8,7 @@ import { ulid } from '../../../system/contract/ulid'
 import { countSpool } from '../../../resources/spool/spool'
 import { loadHmacKey } from '../../../resources/store/hmac-key'
 import { type RunningDaemon, startDaemon } from '../../daemon/daemon'
+import type { BackupRoutes } from '../../daemon/backup-routes'
 import * as ingest from '../../daemon/ingest'
 import * as readRoutes from '../../daemon/read-routes'
 import * as server from '../../daemon/server'
@@ -89,6 +90,52 @@ test('each request runs as a named step of the stall watch, by path with ids fol
     await other.stop()
   }
 })
+
+/** Longer than Bun takes to drop a connection that is idle for the 1 s these daemons allow. */
+const PAST_IDLE_MS = 6_000
+
+/** A daemon that drops a connection after 1 s without a byte, with the given backup routes in place of its own. */
+function impatientDaemon(backup: Partial<BackupRoutes>): { base: string; headers: Record<string, string>; stop: () => Promise<void> } {
+  const real = server.startServer
+  const serve = spyOn(server, 'startServer').mockImplementation((deps) => real({ ...deps, idleTimeoutS: 1, backup: { ...deps.backup!, ...backup } }))
+  const dir = join(root, 'impatient')
+  try {
+    const other = startDaemon({ dataDir: dir, port: 0, fallbackDrainMs: 60_000, log: () => {} })
+    return { base: `http://127.0.0.1:${other.port}`, headers: { authorization: `Bearer ${readFileSync(join(dir, 'daemon.token'), 'utf8').trim()}` }, stop: () => other.stop() }
+  } finally {
+    serve.mockRestore()
+  }
+}
+
+test('a backup that takes longer to prepare than the idle limit still arrives, and is asked for once', async () => {
+  let asked = 0
+  const other = impatientDaemon({
+    download: async () => {
+      asked += 1
+      await Bun.sleep(PAST_IDLE_MS)
+      return new Response('the backup')
+    },
+  })
+  try {
+    // As the command does: /health first, on a connection the next request may take over.
+    await (await fetch(`${other.base}/health`)).text()
+    expect(await (await fetch(`${other.base}/backup`, { headers: other.headers })).text()).toBe('the backup')
+    expect(asked).toBe(1)
+  } finally {
+    await other.stop()
+  }
+}, 20_000)
+
+test('the idle limit is back once a backup starts to go out, so a download that stalls is dropped', async () => {
+  const other = impatientDaemon({ download: async () => new Response(new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode('first part')) })) })
+  try {
+    const response = await fetch(`${other.base}/backup`, { headers: other.headers })
+    const ended = await Promise.race([response.text().then(() => 'finished', () => 'dropped'), Bun.sleep(PAST_IDLE_MS * 2).then(() => 'still open')])
+    expect(ended).toBe('dropped')
+  } finally {
+    await other.stop()
+  }
+}, 20_000)
 
 test('every other route is 401 without the token or with a wrong one', async () => {
   for (const [path, method] of [['/sessions', 'GET'], ['/spool/nudge', 'POST'], ['/nope', 'GET']] as const) {
