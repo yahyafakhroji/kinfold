@@ -69,6 +69,15 @@ It's a single program with no runtime to install, and it's open source under Apa
 - **One project per repo.** Clones, forks and renamed remotes of a repo share its memory.
 - **Backup, hub and updates.** Back up to one file, share one memory across your devices over Tailscale, and choose how updates arrive.
 
+## Security
+
+- **Encrypted at rest.** A new store is encrypted unless you install with `--no-encrypt`. Its key sits in the macOS Keychain, Windows Credential Manager or libsecret. On Linux without a working libsecret, it is a 0600 file outside `~/.kinfold`.
+- **Redacted before storage.** API keys, tokens, private keys and similar secrets become typed markers before an event is written. `kinfold scan` looks for any that slipped through.
+- **Loopback only.** The daemon listens on 127.0.0.1. A hub also listens on its Tailscale address, where it answers only your own paired devices.
+- **What leaves your machine.** Session text goes to the summary model you chose, and to its fallback if you set one. It stays local when that model runs on your machine. Observation text goes to OpenRouter only if you pick it for embeddings. A daily update check asks GitHub for the latest release; `--updates off` stops it.
+
+[Security and backups](docs/security-and-backups.md) has the details, including recovery codes and what macOS asks you to confirm.
+
 ## Supported agents
 
 What each agent gets depends on its hooks. Some receive memory in their context automatically, and others, such as OpenCode, find it by searching. `kinfold status` shows which.
