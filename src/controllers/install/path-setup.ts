@@ -15,9 +15,9 @@ import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, rmSync
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { DATA_DIR_NAME } from '../../system/names'
 import { osOf } from '../../system/platform/platform'
-import { type InstallEnv, platformOf } from '../../resources/install-plan/env'
+import { type InstallEnv, platformOf, xdgConfigDir } from '../../resources/install-plan/env'
 import { installedProgramPath } from '../../resources/install-plan/entry'
-import { plannedBackup, readTextOrNull } from '../../resources/install-plan/files'
+import { plannedBackup, readTextOrNull, writeTarget } from '../../resources/install-plan/files'
 import type { StepNote } from './plan'
 import type { Action } from '../../resources/install-plan/action'
 import type { InstallRecord, PathSetup } from '../../resources/install-plan/setup/record'
@@ -107,7 +107,7 @@ function absoluteOr(value: string | undefined, fallback: string): string {
 }
 
 function fishFile(env: ShellEnv): string {
-  return join(absoluteOr(env.xdgConfigHomeEnv, join(env.homeDir, '.config')), 'fish', 'conf.d', 'kinfold.fish')
+  return join(xdgConfigDir(env), 'fish', 'conf.d', 'kinfold.fish')
 }
 
 /** The shell is the one $SHELL names: the person's login shell, whatever shell ran the installer. */
@@ -215,16 +215,6 @@ function modeOf(path: string): number {
     return statSync(path).mode & 0o777
   } catch {
     return FILE_MODE
-  }
-}
-
-/** The file a write must land on: a startup file that is a link (a dotfiles folder) is written through, so the link survives the rename. */
-function writeTarget(path: string): string {
-  try {
-    // Only the file's own link is followed: a linked folder above it is the same file under either name, and the plan names the path the person knows.
-    return lstatSync(path).isSymbolicLink() ? realpathSync(path) : path
-  } catch {
-    return path
   }
 }
 

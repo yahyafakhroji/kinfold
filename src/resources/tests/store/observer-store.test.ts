@@ -6,6 +6,7 @@ import { type TempStore, T0, openTempStore, seedEvent, seedSession, stateCounts 
 import { openTestDatabase } from '../sqlite/test-support'
 import { openStore, schemaVersionOf } from '../../store/db'
 import { MAX_OBSERVER_ATTEMPTS, QUEUE_STATS_SQL, endIdleSessions, markProcessing, queueStats, recoverInterrupted, startRun, upsertSummary } from '../../store/observer-store'
+import { OLDEST_PENDING_SQL, ensurePendingIndex, oldestPendingIngest } from '../../store/schedule-reads'
 import { LATEST_SCHEMA_VERSION, MIGRATIONS } from '../../store/schema'
 
 let root: string
@@ -110,6 +111,32 @@ test('queue stats read pending and failed events through their partial indexes, 
   expect(plan.some((step) => step.includes('events_pending'))).toBe(true)
   expect(plan.some((step) => step.includes('events_failed'))).toBe(true)
   expect(plan.some((step) => step.includes('events_by_session'))).toBe(false)
+})
+
+test('with the pending index, both reads of an observer tick answer pending events from the index alone', () => {
+  ensurePendingIndex(temp.store.db)
+  ensurePendingIndex(temp.store.db)
+  const planOf = (sql: string, params: Record<string, number> = {}) =>
+    (temp.store.db.query(`EXPLAIN QUERY PLAN ${sql}`).all(params) as { detail: string }[]).map((row) => row.detail)
+  const oldest = planOf(OLDEST_PENDING_SQL)
+  const queue = planOf(QUEUE_STATS_SQL, { now: T0, maxAttempts: MAX_OBSERVER_ATTEMPTS })
+  expect(oldest.filter((step) => step.includes('events'))).toEqual(['SCAN events USING COVERING INDEX events_pending_reads'])
+  expect(queue.some((step) => step.includes('USING COVERING INDEX events_pending_reads'))).toBe(true)
+  // The sessions row is the only one looked up by id; an events row would cost its payload pages.
+  expect(queue.filter((step) => step.includes('INTEGER PRIMARY KEY'))).toEqual(['SEARCH s USING INTEGER PRIMARY KEY (rowid=?)'])
+})
+
+test('the pending index changes how the tick reads, not what it reads', () => {
+  const first = seedSession(temp.store, 'claude-code', 'first', T0)
+  const second = seedSession(temp.store, 'opencode', 'second', T0)
+  seedEvent(temp.store, second, { kind: 'user_prompt', at: T0 + 5 })
+  seedEvent(temp.store, first, { kind: 'turn_end', at: T0 + 30 })
+  seedEvent(temp.store, first, { kind: 'user_prompt', at: T0 + 10 })
+  const read = () => ({ queue: queueStats(temp.store.db, T0 + 100), oldest: [...oldestPendingIngest(temp.store.db)].sort() })
+  const before = read()
+  expect(before.queue.map((row) => row.sessionId)).toEqual([second, first])
+  ensurePendingIndex(temp.store.db)
+  expect(read()).toEqual(before)
 })
 
 const summaryRow = (sessionId: number) => ({ sessionId, promptNumber: 2, request: 'fix the parser', learned: 'quotes dropped', completed: 'patched', nextSteps: 'add a test', occurredAt: 10, updatedAt: 10 })

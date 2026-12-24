@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test'
-import { type TomlDoc, mergeTomlHooks, mergeTomlMcp, readTomlConfig, removeTomlOurs, renderToml } from '../../../agents/families/toml-config'
+import { type TomlDoc, mergeTomlHooks, mergeTomlMcp, readTomlConfig, removeTomlHooks, removeTomlMcp, renderToml } from '../../../agents/families/toml-config'
 import { assertWriterContract } from './writer-contract.test-support'
 
 const HOOK = { entry: { command: '/Users/dev/.bun/bin/bun', args: ['/Users/dev/sam/src/controllers/cli/hook.ts', '--data-dir', '/Users/dev/.kinfold', '--host', 'kimi-code'] } }
 const OLD_HOOK = { entry: { command: '/Users/dev/.bun/bin/bun', args: ["/Users/dev/old's checkout/src/controllers/cli/hook.ts", '--host', 'kimi-code'] } }
-const MCP = { entry: { command: '/Users/dev/.kinfold/bin/kinfold', args: ['--data-dir', '/Users/dev/.kinfold', 'mcp'] } }
+const MCP = { entry: { command: '/Users/dev/.kinfold/bin/kinfold', args: ['--data-dir', '/Users/dev/.kinfold', 'mcp'] }, host: 'codex' as const }
 const EVENTS = ['SessionStart', 'UserPromptSubmit', 'PostToolUse', 'Stop', 'SessionEnd'] as const
 
 // Shaped like the hooks page's example, with a user's own settings around it.
@@ -86,7 +86,7 @@ test('readTomlConfig reads the subset, comments and all, and renders it back byt
   expect(renderToml(parsed('a = 1\r\n[b]\r\nc = "d"\r\n'))).toBe('a = 1\r\n[b]\r\nc = "d"\r\n')
 })
 
-test('mergeTomlHooks then removeTomlOurs round-trips a Kimi config with other hooks in it', () => {
+test('mergeTomlHooks then removeTomlHooks round-trips a Kimi config with other hooks in it', () => {
   const merged = mergeTomlHooks(parsed(KIMI), EVENTS, HOOK)
   const text = renderToml(merged)
   expect(text.startsWith(KIMI)).toBe(true)
@@ -94,7 +94,7 @@ test('mergeTomlHooks then removeTomlOurs round-trips a Kimi config with other ho
   expect(text.match(/\[\[hooks\]\]/g)).toHaveLength(6)
   // A re-run finds every entry in place and returns the same document.
   expect(mergeTomlHooks(parsed(text), EVENTS, HOOK)).toEqual(parsed(text))
-  expect(renderToml(removeTomlOurs(parsed(text)))).toBe(KIMI)
+  expect(renderToml(removeTomlHooks(parsed(text)))).toBe(KIMI)
 })
 
 test('a moved checkout replaces our entries instead of adding a second set', () => {
@@ -102,13 +102,13 @@ test('a moved checkout replaces our entries instead of adding a second set', () 
   const fixed = renderToml(mergeTomlHooks(parsed(stale), EVENTS, HOOK))
   expect(fixed).not.toContain("old's checkout")
   expect(fixed.match(/\[\[hooks\]\]/g)).toHaveLength(6)
-  expect(renderToml(removeTomlOurs(parsed(fixed)))).toBe(KIMI)
+  expect(renderToml(removeTomlHooks(parsed(fixed)))).toBe(KIMI)
 })
 
 test('a user entry added after ours survives removal, and only our separators go', () => {
   const merged = renderToml(mergeTomlHooks(parsed('a = 1\n'), ['Stop', 'SessionEnd'], HOOK))
   const edited = `${merged}\n[[hooks]]\nevent = "Stop"\ncommand = "say done"\n`
-  expect(renderToml(removeTomlOurs(parsed(edited)))).toBe('a = 1\n\n[[hooks]]\nevent = "Stop"\ncommand = "say done"\n')
+  expect(renderToml(removeTomlHooks(parsed(edited)))).toBe('a = 1\n\n[[hooks]]\nevent = "Stop"\ncommand = "say done"\n')
 })
 
 test('the writer contract holds for hooks and the MCP table, whatever the file had', () => {
@@ -122,15 +122,15 @@ test('the writer contract holds for hooks and the MCP table, whatever the file h
   const remove = (after: string | null): string => {
     const doc = readTomlConfig(after ?? '')
     if (doc === null) throw new Error('refused')
-    return renderToml(removeTomlOurs(doc))
+    return renderToml(removeTomlMcp(removeTomlHooks(doc)))
   }
   assertWriterContract(write, remove, [KIMI, '', 'a = 1', 'a = 1\n\n\n', null])
 })
 
 test('the MCP table carries our command and args, and a foreign one under our name is an error', () => {
-  const text = renderToml(mergeTomlMcp(parsed('[mcpServers.other]\ncommand = "npx"\n'), MCP))
-  expect(text).toBe('[mcpServers.other]\ncommand = "npx"\n\n[mcpServers.kinfold]\ncommand = "/Users/dev/.kinfold/bin/kinfold"\nargs = ["--data-dir", "/Users/dev/.kinfold", "mcp"]\n')
-  expect(() => mergeTomlMcp(parsed('[mcpServers.kinfold]\ncommand = "npx"\n'), MCP)).toThrow('not ours')
+  const text = renderToml(mergeTomlMcp(parsed('[mcp_servers.other]\ncommand = "npx"\n'), MCP))
+  expect(text).toBe('[mcp_servers.other]\ncommand = "npx"\n\n[mcp_servers.kinfold]\ncommand = "/Users/dev/.kinfold/bin/kinfold"\nargs = ["--data-dir", "/Users/dev/.kinfold", "mcp"]\nenv.KINFOLD_MCP_HOST = "codex"\n')
+  expect(() => mergeTomlMcp(parsed('[mcp_servers.kinfold]\ncommand = "npx"\n'), MCP)).toThrow('not ours')
 })
 
 test('a root hooks key that is not an array of tables is an error, never overwritten', () => {

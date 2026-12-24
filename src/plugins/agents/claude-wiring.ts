@@ -1,20 +1,27 @@
 // Planning, removal and inspection of our hooks in ~/.claude/settings.json,
 // shaped like host-wiring.ts does it for the other agents: read the file (an
-// unparseable one stops the install untouched), merge ours in with
-// claude-hooks.ts, back the original up before the first change, write it
-// atomically. Uninstall takes only our entries out.
+// unparseable one is left untouched and only the hooks are skipped, with the
+// reason), merge ours in with claude-hooks.ts, back the original up before the
+// first change, write it atomically. Uninstall takes only our entries out, and
+// puts the original bytes back when nothing else changed.
 
 import { existsSync } from 'node:fs'
 import { type WiringState, inspectSamHooks, mergeSamHooks, removeSamHooks } from './families/claude-hooks'
-import { type InstallEnv, errorMessage, installPaths } from '../../resources/install-plan/env'
+import { type InstallEnv, errorMessage, installPaths, noticeOf } from '../../resources/install-plan/env'
 import { entryCommand } from '../../resources/install-plan/entry'
-import { plannedBackup, readJsonObject, serializeJson } from '../../resources/install-plan/files'
+import { planOrSkip, plannedBackup, readJsonObject, requireWritableLink, serializeJson, uninstallText } from '../../resources/install-plan/files'
 import type { Action } from '../../resources/install-plan/action'
 
 const DIR_MODE = 0o755
 const FILE_MODE = 0o644
 
-export function claudeHookInstallActions(env: InstallEnv): Action[] {
+const skipLine = (reason: string): string => `claude-code: hooks skipped; ${reason}`
+
+export const claudeHookInstallActions = (env: InstallEnv): Action[] => planOrSkip(noticeOf(env), skipLine, () => installActions(env))
+
+export const claudeHookUninstallActions = (env: InstallEnv): Action[] => planOrSkip(noticeOf(env), skipLine, () => uninstallActions(env))
+
+function installActions(env: InstallEnv): Action[] {
   const paths = installPaths(env)
   const file = readJsonObject(paths.claudeSettings)
   const merge = mergeSamHooks(file.exists ? file.value : {}, { entry: entryCommand(env.mode, 'hook', env.dataDir) })
@@ -22,6 +29,7 @@ export function claudeHookInstallActions(env: InstallEnv): Action[] {
     env.out(`claude-code: hooks already wired in ${paths.claudeSettings}`)
     return []
   }
+  requireWritableLink(paths.claudeSettings)
   const backup = plannedBackup(paths.claudeSettings, env.now())
   const parts = [
     merge.added.length > 0 ? `add Kinfold hooks for ${merge.added.join(', ')}` : '',
@@ -35,16 +43,17 @@ export function claudeHookInstallActions(env: InstallEnv): Action[] {
   ]
 }
 
-export function claudeHookUninstallActions(env: InstallEnv): Action[] {
+function uninstallActions(env: InstallEnv): Action[] {
   const path = installPaths(env).claudeSettings
   const file = readJsonObject(path)
   if (!file.exists) return []
   const result = removeSamHooks(file.value)
   if (result.removed === 0) return []
+  requireWritableLink(path)
   const backup = plannedBackup(path, env.now())
   return [
     ...(backup !== null ? [{ kind: 'backup', from: path, to: backup } as const] : []),
-    { kind: 'write', path, content: serializeJson(result.settings, file.text), before: file.text, mode: file.mode, summary: `remove ${result.removed} Kinfold hook entries; every other key and hook kept` },
+    { kind: 'write', path, content: uninstallText(path, result.settings, file.text), before: file.text, mode: file.mode, summary: `remove ${result.removed} Kinfold hook entries; every other key and hook kept` },
   ]
 }
 

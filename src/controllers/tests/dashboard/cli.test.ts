@@ -43,8 +43,19 @@ function signIn(port: number, code: string): Promise<Response> {
   })
 }
 
-const pageGet = (port: number, path: string, cookie: string): Promise<Response> =>
-  fetch(`http://127.0.0.1:${port}${path}`, { headers: { cookie }, redirect: 'manual' })
+interface Browser {
+  cookie: string
+  pageKey: string
+}
+
+/** What a signed-in browser keeps from the answer. */
+async function browserOf(signedIn: Response): Promise<Browser> {
+  const { pageKey } = (await signedIn.json()) as { pageKey: string }
+  return { cookie: (signedIn.headers.get('set-cookie') ?? '').split(';')[0]!, pageKey }
+}
+
+const pageGet = (port: number, path: string, browser: Browser): Promise<Response> =>
+  fetch(`http://127.0.0.1:${port}${path}`, { headers: { cookie: browser.cookie, 'x-sam-request': browser.pageKey }, redirect: 'manual' })
 
 /** A claim as the login page sends it; without a secret, as any other local program could. */
 function claim(port: number, secret?: string): Promise<Response> {
@@ -89,17 +100,17 @@ for (const [platform, argvFor] of OPENERS) {
     expect(stolen.status).toBe(401)
     expect(stolen.headers.get('set-cookie')).toBeNull()
     const signedIn = await claim(port, secret)
-    expect(signedIn.status).toBe(204)
+    expect(signedIn.status).toBe(200)
     expect((await claim(port, secret)).status).toBe(401)
-    const cookie = (signedIn.headers.get('set-cookie') ?? '').split(';')[0]!
-    expect((await pageGet(port, '/data/size', cookie)).status).toBe(200)
+    const browser = await browserOf(signedIn)
+    expect((await pageGet(port, '/data/size', browser)).status).toBe(200)
     await until(() => world.out.some((line) => line.includes('GET /data/size 200')), 'the request line')
     await until(() => world.out.some((line) => line.endsWith('signed in from a browser')), 'the sign-in line')
 
     stop.abort()
     expect(await running).toBe(0)
     expect(world.out.at(-1)).toBe('Signed out; the dashboard is closed.')
-    const after = await pageGet(port, '/data/size', cookie)
+    const after = await pageGet(port, '/data/size', browser)
     expect(after.status).toBe(401)
     expect(await after.json()).toEqual({ error: CLOSED_MESSAGE, closed: true })
     expect(world.out.some((line) => ANY_CODE.test(line))).toBe(false)
@@ -122,7 +133,7 @@ test('a browser that was opened but does not sign in gets the address printed on
   await until(() => world.out.some((line) => line.startsWith('the browser has not signed in yet')), 'the late fallback line')
   const printed = world.out.filter((line) => CLAIM_URL.test(line))
   expect(printed).toEqual([`http://127.0.0.1:${port}/dashboard/login#claim=${secretInOpenFile(port)}`])
-  expect((await claim(port, CLAIM_URL.exec(printed[0]!)![2]!)).status).toBe(204)
+  expect((await claim(port, CLAIM_URL.exec(printed[0]!)![2]!)).status).toBe(200)
   for (let i = 0; i < 5; i += 1) await tick()
   expect(world.out.filter((line) => CLAIM_URL.test(line))).toHaveLength(1)
   stop.abort()
@@ -154,7 +165,7 @@ test('when no browser can be opened the command prints the address with the clai
   expect(printed[0]).toMatch(new RegExp(`^http://127\\.0\\.0\\.1:${port}/dashboard/login#claim=[A-Za-z0-9_-]{43}$`))
   expect(existsSync(openFile())).toBe(false)
   expect((await claim(port)).status).toBe(401)
-  expect((await claim(port, CLAIM_URL.exec(printed[0]!)![2]!)).status).toBe(204)
+  expect((await claim(port, CLAIM_URL.exec(printed[0]!)![2]!)).status).toBe(200)
   stop.abort()
   expect(await running).toBe(0)
 })
@@ -184,14 +195,14 @@ test('--print prints one link, holds the dashboard open for 12 h, and --close en
   expect(world.out[1]).toBe('the dashboard stays open until `kinfold dashboard --close` or for 12 hours; the link works once, within 60 s')
   expect(world.commands).toEqual([])
   const signedIn = await signIn(port, match![2]!)
-  expect(signedIn.status).toBe(204)
+  expect(signedIn.status).toBe(200)
   expect((await signIn(port, match![2]!)).status).toBe(401)
-  const cookie = (signedIn.headers.get('set-cookie') ?? '').split(';')[0]!
+  const browser = await browserOf(signedIn)
 
   world.out.length = 0
   expect(await runKinfold(['dashboard', '--close'], world.env)).toBe(0)
   expect(world.out).toEqual(['closed the dashboard opened with --print'])
-  expect((await pageGet(port, '/data/size', cookie)).status).toBe(401)
+  expect((await pageGet(port, '/data/size', browser)).status).toBe(401)
   world.out.length = 0
   expect(await runKinfold(['dashboard', '--close'], world.env)).toBe(0)
   expect(world.out).toEqual(['no dashboard opened with --print was open'])

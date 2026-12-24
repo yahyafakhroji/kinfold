@@ -5,7 +5,8 @@
 // src/controllers/cli/kinfold.ts builds the real one; tests build a temp home with fakes,
 // so no test can reach ~/.claude, launchctl or the keychain.
 
-import { join } from 'node:path'
+import { existsSync, realpathSync } from 'node:fs'
+import { isAbsolute, join, resolve } from 'node:path'
 import { HOST_VERSIONS_FILE, LAUNCH_AGENT_LABEL, LEGACY_DATA_DIR_NAME, LEGACY_LAUNCH_AGENT_LABEL, LEGACY_PLUGIN_FILE_NAME, PLUGIN_FILE_NAME } from '../../system/names'
 import { resolveCodexHome } from './codex-home'
 import type { InstallMode } from './entry'
@@ -103,7 +104,7 @@ export interface InstallEnv {
   geminiCliHomeEnv?: string
   /** KIMI_CODE_HOME as the installer sees it; unset or empty means ~/.kimi-code (agents/profiles/kimi-code.ts). */
   kimiCodeHomeEnv?: string
-  /** XDG_CONFIG_HOME as the installer sees it; Amp loads system plugins from $XDG_CONFIG_HOME/amp/plugins when it is set (agents/profiles/amp.ts). */
+  /** XDG_CONFIG_HOME as the installer sees it; it moves ~/.config for the agents that follow it (xdgConfigDir below). */
   xdgConfigHomeEnv?: string
   /** CLINE_MCP_SETTINGS_PATH as the installer sees it; unset or empty means the Cline CLI's default file (agents/profiles/cline.ts). */
   clineMcpSettingsPathEnv?: string
@@ -170,10 +171,28 @@ export function codexHomeProblem(env: Pick<InstallEnv, 'homeDir' | 'cwd' | 'code
   return home.ok ? null : home.reason
 }
 
-export function installPaths(env: Pick<InstallEnv, 'homeDir' | 'dataDir' | 'projectRoot'> & Partial<Pick<InstallEnv, 'cwd' | 'codexHomeEnv'>>): InstallPaths {
+/** The folder agents that follow XDG_CONFIG_HOME keep their config in. The variable counts only as an absolute path, as the XDG spec has it. */
+export function xdgConfigDir(env: Pick<InstallEnv, 'homeDir'> & Partial<Pick<InstallEnv, 'xdgConfigHomeEnv'>>): string {
+  const xdg = env.xdgConfigHomeEnv
+  return xdg !== undefined && xdg !== '' && isAbsolute(xdg) ? xdg : join(env.homeDir, '.config')
+}
+
+/** The same env without XDG_CONFIG_HOME: where an install that did not see the variable wrote. */
+export const withoutXdg = (env: InstallEnv): InstallEnv => ({ ...env, xdgConfigHomeEnv: undefined })
+
+/** The folder a path leads to, links followed; its text when it does not exist. */
+const realFolder = (path: string): string => (existsSync(path) ? realpathSync(path) : resolve(path))
+
+/** This env and, when XDG_CONFIG_HOME moves the config folder, the one without it: an uninstall clears both, and an agent wired in either is one the user chose. */
+export function xdgEnvs(env: InstallEnv): readonly InstallEnv[] {
+  const plain = withoutXdg(env)
+  return realFolder(xdgConfigDir(env)) === realFolder(xdgConfigDir(plain)) ? [env] : [env, plain]
+}
+
+export function installPaths(env: Pick<InstallEnv, 'homeDir' | 'dataDir' | 'projectRoot'> & Partial<Pick<InstallEnv, 'cwd' | 'codexHomeEnv' | 'xdgConfigHomeEnv'>>): InstallPaths {
   const codexHome = resolveCodexHome(env.codexHomeEnv, env.homeDir, env.cwd ?? env.homeDir)
   const codexDir = codexHome.ok ? codexHome.dir : join(env.homeDir, '.codex')
-  const opencodePluginsDir = join(env.homeDir, '.config', 'opencode', 'plugins')
+  const opencodePluginsDir = join(xdgConfigDir(env), 'opencode', 'plugins')
   const launchAgentsDir = join(env.homeDir, 'Library', 'LaunchAgents')
   const logsDir = join(env.dataDir, 'logs')
   return {

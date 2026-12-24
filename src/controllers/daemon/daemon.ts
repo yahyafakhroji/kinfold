@@ -49,6 +49,7 @@ import type { SafetyGate } from '../../resources/observer/safety-gate'
 import { type CredentialProvider, NO_CREDENTIALS } from '../../resources/secrets/credentials'
 import { getObserverSession, recoverInterrupted } from '../../resources/store/observer-store'
 import { type RetryTarget, resetFailedEvents } from '../../resources/store/observer-reset'
+import { ensurePendingIndex } from '../../resources/store/schedule-reads'
 import { DEFAULT_RESET_CHECK_MS, type ResetMemo, checkFailedResets, createResetMemo } from './failed-reset'
 import { type HmacKeyState, ROTATION_TICK_MS, createHmacKeys } from './hmac-rotation'
 import { createSpoolCursor } from '../../resources/spool/spool'
@@ -68,7 +69,7 @@ import { debugWatchRoute, observerTrace, turnTrace } from './debug-trace'
 import { sessionRoute } from './session-routes'
 import { countEmbeddingCall } from '../../resources/store/impact-reads'
 import { type DisplaySettings, readDisplaySettings } from '../../resources/store/display-settings'
-import { HOLDOUT_HOSTS, contextHandler } from './context-route'
+import { HOLDOUT_HOSTS, contextHandler, withOwnNotice } from './context-route'
 import { dataHandlers } from './data-routes'
 import { mcpReadHandler } from './mcp-read-route'
 import { memoryHandlers } from './memory-routes'
@@ -93,7 +94,6 @@ import type { CentralCore } from '../central/hub-routes'
 import { type CentralMode, centralModeOf } from '../../resources/central/mode'
 import { type Relay, createRelay } from '../central/relay'
 import { type Tailscale, systemTailscale } from '../central/tailscale'
-import { noticeField, updateNoticeFor } from './context-route'
 import { type BackupRoutes, backupRoutes, uploadLimitFor } from './backup-routes'
 import { snapshotInWorker, snapshotInto } from '../../resources/backup/snapshot'
 import type { KeyStore } from '../../resources/secrets/key-store'
@@ -459,13 +459,14 @@ function passedTest(db: Database, provider: string, log: (line: string) => void)
 /** Recovers runs a crash left open, then ticks on an interval and after every drain that inserted rows. */
 function startObserver(db: Database, options: DaemonObserverOptions, keys: HmacKeyState, afterWrite: () => void, log: (line: string) => void, trace: TraceBuffer, watch: StallWatch): Observing {
   ensureBackoffIndex(db)
+  ensurePendingIndex(db)
   const recovered = recoverInterrupted(db, Date.now())
   if (recovered.events > 0 || recovered.runs > 0) log(`observer recovered events=${recovered.events} runs=${recovered.runs}`)
   const safety = options.safety?.(db, log)
   const observer = createObserverScheduler({
     db,
     processSession: async (sessionId) => {
-      const outcome = await processSessionBatch({ db, runnerFor: options.runnerFor, log, ...(safety !== undefined ? { safety } : {}) }, sessionId)
+      const outcome = await processSessionBatch({ db, runnerFor: options.runnerFor, log, marker: keys.marker, ...(safety !== undefined ? { safety } : {}) }, sessionId)
       watch.step('observer write', () => {
         rebuildAfterWrite(db, sessionId, outcome, log)
         if (outcome.status === 'succeeded' && outcome.inserted > 0) afterWrite()
@@ -741,7 +742,7 @@ export function startDaemon(options: DaemonOptions): RunningDaemon {
   // With each folder's first commit, so one repo under two keys (a renamed remote, a fork) becomes one project.
   const daemonGit = gitRunnerWithTimeout(DAEMON_GIT_TIMEOUT_MS)
   const backfillGit = asyncGitRunnerWithTimeout(DAEMON_GIT_TIMEOUT_MS)
-  const projectKeyFor = createProjectKeyResolver(daemonGit, { withRoot: true })
+  const projectKeyFor = createProjectKeyResolver(daemonGit, { withRoot: true, refreshGit: backfillGit })
   const mode = options.central?.mode !== undefined ? options.central.mode : centralModeOf(dataDir)
   const deviceMode = mode?.role === 'device' ? mode : null
   // A central device keeps its own store closed to writes: captures, recall and reads go to the hub.
@@ -842,7 +843,7 @@ export function startDaemon(options: DaemonOptions): RunningDaemon {
     const exclusive = exclusiveOverAll(vectors.queries, readers, () => checkpoints?.hold() ?? Promise.resolve(() => {}))
     // Bound once the data handlers exist, a few lines on; a retention run cannot come before that.
     let sizeChanged = (): void => {}
-    const dataTicks = relay !== null ? { stop: () => {} } : startDataTicks({ db: store.db, markerKey: hmacKeys.marker, log, exclusive, onRemoved: () => sizeChanged(), step: watch.step, ...options.dataControl })
+    const dataTicks = relay !== null ? { stop: () => {} } : startDataTicks({ db: store.db, spoolDir: join(dataDir, SPOOL_DIR), markerKey: hmacKeys.marker, log, exclusive, onRemoved: () => sizeChanged(), step: watch.step, ...options.dataControl })
 
     // The hooks cannot open the store, so they read the display switches from a file this daemon keeps in step.
     const publishDisplay = (settings: DisplaySettings): void => {
@@ -860,13 +861,7 @@ export function startDaemon(options: DaemonOptions): RunningDaemon {
       holdout: { on: () => readDisplaySettings(store.db).holdout },
       trace,
     })
-    // The device's own update notice rides on the hub's answer; the hub never sends its own to a device.
-    const deviceContext = (target: Relay) => async (request: Parameters<typeof context>[0]) => {
-      const startedAt = performance.now()
-      const answer = await target.context(request)
-      const notice = updateNoticeFor({ dataDir, version, envVars, canAutoUpdate, ...stagePlace }, request, Math.round(performance.now() - startedAt), Date.now())
-      return { ...answer, ...noticeField(notice) }
-    }
+    const deviceContext = (target: Relay) => withOwnNotice({ dataDir, version, envVars, canAutoUpdate, ...stagePlace }, (request) => target.context(request))
     sizeChanged = () => data.sizeChanged?.()
     const data = dataHandlers({ db: store.db, dbPath: store.path, markerKey: hmacKeys.marker, now: Date.now, log, holdoutHosts: HOLDOUT_HOSTS, onDisplay: publishDisplay, reports: readers.reports, onRemoved: () => routes.memory.views?.invalidate() })
     // Measured once the start has settled, so `kinfold size` and the Data page find a report instead of waiting on dbstat.
@@ -968,7 +963,9 @@ export function startDaemon(options: DaemonOptions): RunningDaemon {
     start: () => watch.step('core start', startCore),
     adopt: (next) => {
       core = next
-      Object.assign(deps, core.routes)
+      // `deps.watch` stays: it reads the current core's route and adds the update the user is owed.
+      const { watch: _raw, ...routes } = core.routes
+      Object.assign(deps, routes)
     },
     onFatal,
   })

@@ -10,7 +10,7 @@ import { upsertProject, upsertSession } from '../../../resources/store/writes'
 import { parseCentralArgs, runCentralCommand } from '../../central/cli'
 import { addDevice, listDevices } from '../../central/devices'
 import { centralModeOf } from '../../../resources/central/mode'
-import type { Tailscale, TailscaleIdentity } from '../../central/tailscale'
+import type { InterfaceList, Tailscale, TailscaleIdentity } from '../../central/tailscale'
 
 const RECORD: InstallRecord = { channel: 'curl', updateCheck: true, autoUpdate: true, autoUpdateIntro: false, agentHomes: {}, firstInstalledAt: 1_792_900_000_000 }
 const ME: TailscaleIdentity = { userId: '42', loginName: 'me', nodeId: 'nLAPTOP', nodeName: 'laptop', tags: [] }
@@ -207,6 +207,23 @@ test('devices and remove manage the paired list on the hub only', async () => {
   expect(await runCentralCommand(hubWorld.env, { command: 'remove', device: 'ghost' })).toBe(1)
 })
 
+test('remove with a name two devices share removes neither and lists their ids; the id removes one', async () => {
+  setCentralMode(hubWorld.dataDir, { role: 'hub', port: 37_812 })
+  const paired = { name: 'MacBook-Pro', publicKey: 'k', nodeId: 'n', userId: 'u' }
+  addDevice(hubWorld.dataDir, { ...paired, id: 'dev-old', pairedAt: Date.UTC(2026, 9, 1) })
+  addDevice(hubWorld.dataDir, { ...paired, id: 'dev-new', pairedAt: Date.UTC(2026, 10, 1) })
+  addDevice(hubWorld.dataDir, { ...paired, id: 'dev-desk', name: 'desk', pairedAt: Date.UTC(2026, 10, 2) })
+  expect(await runCentralCommand(hubWorld.env, { command: 'remove', device: 'MacBook-Pro' })).toBe(1)
+  expect(hubWorld.out).toEqual([
+    '2 paired devices are named MacBook-Pro, so none was removed. Run kinfold central remove with the id of the one to remove:',
+    'MacBook-Pro  dev-old  paired 2026-10-01',
+    'MacBook-Pro  dev-new  paired 2026-11-01',
+  ])
+  expect(listDevices(hubWorld.dataDir)).toHaveLength(3)
+  expect(await runCentralCommand(hubWorld.env, { command: 'remove', device: 'dev-new' })).toBe(0)
+  expect(listDevices(hubWorld.dataDir).map((each) => each.id)).toEqual(['dev-old', 'dev-desk'])
+})
+
 test('join pins the hub to its Tailscale address and refuses a name that resolves anywhere else', async () => {
   const resolve = async (name: string): Promise<string[]> => ({ 'mini.tail1234.ts.net': ['100.101.102.103'], evil: ['203.0.113.9'] } as Record<string, string[]>)[name] ?? []
   const seen: string[] = []
@@ -217,7 +234,11 @@ test('join pins the hub to its Tailscale address and refuses a name that resolve
   expect(await runCentralCommand(deviceWorld.env, { command: 'join', hub: 'evil', port: 37_812, code: 'KF-4821-9TQX' }, { resolve, fetch: fetchSpy })).toBe(1)
   expect(deviceWorld.out.at(-1)).toBe('evil does not resolve to a Tailscale address; use the hub\'s Tailscale name or its 100.x address, with Tailscale up on this device.')
   expect(seen).toEqual([])
-  await runCentralCommand(deviceWorld.env, { command: 'join', hub: 'mini.tail1234.ts.net', port: 37_812, code: 'KF-4821-9TQX' }, { resolve, fetch: fetchSpy })
+  await runCentralCommand(deviceWorld.env, { command: 'join', hub: 'mini.tail1234.ts.net', port: 37_812, code: 'KF-4821-9TQX' }, { resolve, fetch: fetchSpy, interfaces: () => ({}) })
+  expect(deviceWorld.out.at(-1)).toStartWith('Tailscale is not up on this device, so nothing was sent to the hub at 100.101.102.103:37812')
+  expect(seen).toEqual([])
+  const up: InterfaceList = () => ({ tailscale0: [{ address: '100.101.102.104', family: 'IPv4', netmask: '255.255.255.255', mac: '00:00:00:00:00:00', internal: false, cidr: '100.101.102.104/32' }] })
+  await runCentralCommand(deviceWorld.env, { command: 'join', hub: 'mini.tail1234.ts.net', port: 37_812, code: 'KF-4821-9TQX' }, { resolve, fetch: fetchSpy, interfaces: up })
   expect(seen[0]).toBe('http://100.101.102.103:37812/central/pair/start')
 })
 

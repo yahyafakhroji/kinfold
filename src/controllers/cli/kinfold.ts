@@ -56,6 +56,8 @@ async function loadSubcommand(name: SubcommandName): Promise<SubcommandRunners[S
   }
 }
 
+const isHelpFlag = (arg: string): boolean => arg === '--help' || arg === '-h'
+
 export interface GlobalArgs {
   /** Set by `--data-dir`; wins over KINFOLD_DATA_DIR and SAM_DATA_DIR. */
   dataDir: string | null
@@ -124,10 +126,15 @@ export async function runKinfold(argv: readonly string[], env?: InstallEnv, runn
   // A bare `kinfold`, and so `npx kinfold`, opens the installer.
   const args = global.value.argv.length === 0 ? ['install'] : global.value.argv
   const name = args[0]
-  if (args.length === 1 && (name === '--help' || name === '-h')) {
-    const { USAGE } = await import('../install/args')
-    write(USAGE)
-    return 0
+  // Before any command is looked at, so asking how one works never starts it.
+  if (args.some(isHelpFlag)) {
+    const { USAGE, usageOf } = await import('../install/args')
+    const command = args.find((arg) => !isHelpFlag(arg)) ?? ''
+    const usage = command === '' || command.startsWith('-') ? USAGE : usageOf(command)
+    if (usage !== null) {
+      write(usage)
+      return 0
+    }
   }
   if (name === '__keychain-approve') {
     const [{ runKeychainApprove }, { createSecurityRunner, defaultKeychainApi }] = await Promise.all([import('../update/keychain-approve'), import('../../resources/secrets/stores/keychain')])
@@ -437,8 +444,8 @@ async function systemEnv(args: readonly string[], configuredDataDir: string | nu
 /**
  * The commands that may show a keychain dialog: the ones a person runs in a
  * terminal to install, update or work on the key. Everything else (the
- * daemon, hooks, MCP, the observer, automatic and dashboard updates, status)
- * runs with dialogs off, so a read macOS wants approved fails at once and is
+ * daemon, MCP, the observer, automatic and dashboard updates, status) runs
+ * with dialogs off, so a read macOS wants approved fails at once and is
  * reported, never left waiting on a dialog nobody expects.
  */
 export function allowsKeychainDialogs(argv: readonly string[]): boolean {
@@ -450,9 +457,21 @@ export function allowsKeychainDialogs(argv: readonly string[]): boolean {
   return ['key', 'encrypt', 'decrypt', 'rekey', 'uninstall'].includes(name)
 }
 
+/**
+ * A hook reads no keychain (its marker key is a file, and a compiled hook
+ * opens no store), so it does not pay to load Security.framework, on every
+ * prompt and tool call, only to turn its dialogs off. Every other command
+ * that must not show a dialog does.
+ */
+export function turnsKeychainDialogsOff(argv: readonly string[]): boolean {
+  if (allowsKeychainDialogs(argv)) return false
+  const global = parseGlobalArgs(argv)
+  return !(global.ok && global.value.argv[0] === 'hook')
+}
+
 /** Only a compiled program on macOS reads the Keychain through Security.framework; elsewhere there is nothing to turn off. */
 async function keychainDialogsFor(argv: readonly string[]): Promise<void> {
-  if (currentPlatform().os !== 'macos' || allowsKeychainDialogs(argv)) return
+  if (currentPlatform().os !== 'macos' || !turnsKeychainDialogsOff(argv)) return
   const { isCompiledProgram } = await import('../../system/runtime/program')
   if (!isCompiledProgram()) return
   const { securityFrameworkApi } = await import('../../resources/secrets/stores/security-framework')

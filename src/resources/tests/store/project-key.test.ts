@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, posix, win32 } from 'node:path'
-import { GIT_RETRY_AFTER_TIMEOUT_MS, type GitRunner, GitTimeoutError, PROJECT_KEY_TTL_MS, ROOT_RETRY_AFTER_TIMEOUT_MS, createProjectKeyResolver, gitRunnerWithTimeout, nativeTopLevel, remoteSlug, resolveProjectKey } from '../../store/project-key'
+import { type AsyncGitRunner, GIT_RETRY_AFTER_TIMEOUT_MS, type GitRunner, GitTimeoutError, PROJECT_KEY_STALE_MS, PROJECT_KEY_TTL_MS, ROOT_RETRY_AFTER_TIMEOUT_MS, asyncGitRunnerWithTimeout, createProjectKeyResolver, gitRunnerWithTimeout, nativeTopLevel, remoteSlug, resolveProjectKey, resolveProjectKeyAsync } from '../../store/project-key'
 
 let root: string
 beforeEach(() => {
@@ -266,4 +266,102 @@ test("the key alone never walks the history for the first commit, and reuses a k
   calls.length = 0
   expect(resolve.keyOnly('/b').key).toBe('github.com/acme/widgets')
   expect(calls).toEqual([])
+})
+
+/** A folder whose remote can be renamed, with every git call recorded by whether it held the thread. */
+function refreshRig() {
+  const rig = { clock: 0, remote: 'git@github.com:me/old.git', held: [] as string[], background: [] as string[], stuck: false }
+  const answer = (args: readonly string[]): string | null => {
+    if (rig.stuck) throw new GitTimeoutError(3_000)
+    return args[0] === 'config' ? rig.remote : args[0] === 'rev-list' ? 'a'.repeat(40) : null
+  }
+  const git: GitRunner = (_cwd, args) => (rig.held.push(args[0]!), answer(args))
+  const refreshGit: AsyncGitRunner = async (_cwd, args) => (rig.background.push(args[0]!), answer(args))
+  return Object.assign(rig, { resolve: createProjectKeyResolver(git, { withRoot: true, now: () => rig.clock, refreshGit }) })
+}
+
+test('past its refresh time a known key answers at once and git is asked in the background, once', async () => {
+  const rig = refreshRig()
+  expect(rig.resolve.keyOnly('/a').key).toBe('github.com/me/old')
+  rig.held.length = 0
+  rig.remote = 'git@github.com:me/new.git'
+  rig.clock = PROJECT_KEY_TTL_MS + 1
+  for (let prompt = 0; prompt < 5; prompt += 1) expect(rig.resolve.keyOnly('/a').key).toBe('github.com/me/old')
+  await Bun.sleep(0)
+  // The renamed remote is seen from the next prompt on.
+  expect(rig.resolve.keyOnly('/a').key).toBe('github.com/me/new')
+  expect(rig.background).toEqual(['config'])
+  expect(rig.held).toEqual([])
+})
+
+test('a capture past the refresh time uses the key the background refresh just got, and otherwise asks git itself', async () => {
+  const rig = refreshRig()
+  rig.resolve('/a')
+  rig.held.length = 0
+  rig.remote = 'git@github.com:me/new.git'
+  rig.clock = PROJECT_KEY_TTL_MS + 1
+  rig.resolve.keyOnly('/a')
+  await Bun.sleep(0)
+  expect(rig.resolve('/a')).toMatchObject({ key: 'github.com/me/new', rootCommit: 'a'.repeat(40) })
+  expect(rig.held).toEqual([])
+  // With no refresh before it, a capture never files an event under a key past its time.
+  rig.remote = 'git@github.com:me/newer.git'
+  rig.clock = 2 * PROJECT_KEY_TTL_MS + 2
+  expect(rig.resolve('/a').key).toBe('github.com/me/newer')
+  expect(rig.held).toEqual(['config'])
+})
+
+test('a background refresh that times out keeps the key, waits before the next try, and is no answer for a capture', async () => {
+  const rig = refreshRig()
+  rig.resolve('/a')
+  rig.held.length = 0
+  rig.stuck = true
+  rig.clock = PROJECT_KEY_TTL_MS + 1
+  rig.resolve.keyOnly('/a')
+  await Bun.sleep(0)
+  for (let prompt = 0; prompt < 5; prompt += 1) expect(rig.resolve.keyOnly('/a').key).toBe('github.com/me/old')
+  await Bun.sleep(0)
+  expect(rig.background).toEqual(['config'])
+  rig.stuck = false
+  rig.remote = 'git@github.com:me/new.git'
+  expect(rig.resolve('/a').key).toBe('github.com/me/new')
+  expect(rig.held).toEqual(['config'])
+})
+
+test('a key long past its time is not served: the folder may hold another repo by now', () => {
+  const rig = refreshRig()
+  rig.resolve.keyOnly('/a')
+  rig.held.length = 0
+  rig.remote = 'git@github.com:me/new.git'
+  rig.clock = PROJECT_KEY_TTL_MS + PROJECT_KEY_STALE_MS + 1
+  expect(rig.resolve.keyOnly('/a').key).toBe('github.com/me/new')
+  expect(rig.held).toEqual(['config'])
+  expect(rig.background).toEqual([])
+})
+
+test('the path key a timeout left is not served past its time: git is asked again', () => {
+  const rig = refreshRig()
+  rig.stuck = true
+  expect(rig.resolve.keyOnly('/a').kind).toBe('path')
+  rig.stuck = false
+  rig.clock = GIT_RETRY_AFTER_TIMEOUT_MS + 1
+  expect(rig.resolve.keyOnly('/a').key).toBe('github.com/me/old')
+})
+
+test('the background lookup names a folder exactly as the one that waits: remote, git root and plain folder', async () => {
+  const background = asyncGitRunnerWithTimeout(20_000)
+  const same = async (cwd: string): Promise<string> => {
+    const waited = resolveProjectKey(cwd, gitRunnerWithTimeout(20_000))
+    expect(await resolveProjectKeyAsync(cwd, background)).toEqual(waited)
+    return waited.kind
+  }
+  expect(await same(root)).toBe('path')
+  git(root, 'init', '-q')
+  const nested = join(root, 'pkg')
+  mkdirSync(nested)
+  expect(await same(nested)).toBe('git-root')
+  git(root, 'remote', 'add', 'origin', '/srv/git/acme/widgets.git')
+  expect(await same(nested)).toBe('git-root')
+  git(root, 'remote', 'set-url', 'origin', 'git@github.com:acme/widgets.git')
+  expect(await same(nested)).toBe('git-remote')
 })

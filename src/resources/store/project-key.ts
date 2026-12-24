@@ -174,19 +174,30 @@ function withRootCommit(cwd: string, git: GitRunner, key: ProjectKey): ProjectKe
   }
 }
 
-export function resolveProjectKey(cwd: string, git: GitRunner = runGit, options: ResolveOptions = {}): ProjectKey {
-  const withRoot = (key: ProjectKey): ProjectKey => (options.withRoot === true ? withRootCommit(cwd, git, key) : key)
-  const remote = git(cwd, ['config', '--get', 'remote.origin.url'])
+const REMOTE_ARGS = ['config', '--get', 'remote.origin.url'] as const
+const TOP_LEVEL_ARGS = ['rev-parse', '--show-toplevel'] as const
+
+/** The key a remote gives; null when there is none, or it names no shared project. */
+function remoteKey(remote: string | null): ProjectKey | null {
   const slug = remote === null ? null : remoteSlug(remote)
-  if (slug !== null) return withRoot({ key: slug, kind: 'git-remote', displayName: basename(slug) })
+  return slug === null ? null : { key: slug, kind: 'git-remote', displayName: basename(slug) }
+}
 
-  const topLevel = git(cwd, ['rev-parse', '--show-toplevel'])
-  if (topLevel !== null) {
-    const root = nativeTopLevel(topLevel)
-    return withRoot({ key: root, kind: 'git-root', displayName: basename(root) })
-  }
+/** The key without a remote: the repo root, or outside git the folder itself. */
+function folderKey(cwd: string, topLevel: string | null): ProjectKey {
+  if (topLevel === null) return pathKey(cwd)
+  const root = nativeTopLevel(topLevel)
+  return { key: root, kind: 'git-root', displayName: basename(root) }
+}
 
-  return pathKey(cwd)
+export function resolveProjectKey(cwd: string, git: GitRunner = runGit, options: ResolveOptions = {}): ProjectKey {
+  const key = remoteKey(git(cwd, REMOTE_ARGS)) ?? folderKey(cwd, git(cwd, TOP_LEVEL_ARGS))
+  return options.withRoot === true && key.kind !== 'path' ? withRootCommit(cwd, git, key) : key
+}
+
+/** resolveProjectKey's key, without the first commit, through a runner the caller awaits. */
+export async function resolveProjectKeyAsync(cwd: string, git: AsyncGitRunner): Promise<ProjectKey> {
+  return remoteKey(await git(cwd, REMOTE_ARGS)) ?? folderKey(cwd, await git(cwd, TOP_LEVEL_ARGS))
 }
 
 export type ProjectKeyResolver = (cwd: string) => ProjectKey
@@ -202,8 +213,14 @@ function pathKey(cwd: string): ProjectKey {
  * folder asking git again held the daemon for the timeout each time, while a
  * key kept for good left a live repo on its path key.
  */
-/** How long the daemon keeps a folder's key before asking git again: a remote renamed under a running daemon is seen within this. */
+/** How long the daemon keeps a folder's key before asking git again: a remote renamed under a running daemon is seen within this, by the prompt path one request later. */
 export const PROJECT_KEY_TTL_MS = 5 * 60_000
+/**
+ * How long past that a request that waits may still get the old key while git
+ * is asked in the background. Not for ever: after a long quiet spell the folder
+ * may hold another repo, and its first answer must not carry the old one's memory.
+ */
+export const PROJECT_KEY_STALE_MS = 60 * 60_000
 /** How long a folder whose git timed out waits before git is asked again. */
 export const GIT_RETRY_AFTER_TIMEOUT_MS = 30_000
 /** How long a folder whose history walk timed out waits before the walk is tried again; the walk would most likely time out again. */
@@ -211,6 +228,8 @@ export const ROOT_RETRY_AFTER_TIMEOUT_MS = 60 * 60_000
 
 export interface ResolverOptions extends ResolveOptions {
   now?: () => number
+  /** Refreshes a key the prompt path already has without holding the thread; absent, that path waits for git each time. */
+  refreshGit?: AsyncGitRunner
 }
 
 export interface CachingProjectKeyResolver extends ProjectKeyResolver {
@@ -218,15 +237,16 @@ export interface CachingProjectKeyResolver extends ProjectKeyResolver {
    * The key without the first commit, for a request that waits on it (the
    * prompt path): finding the first commit walks the whole history, which on
    * a large repo is the slow half, and only the merge of one repo under two
-   * keys needs it. A key the resolver already holds is reused as it is.
+   * keys needs it. A key the resolver already holds is reused as it is, and
+   * with `refreshGit` one past its time is served while git is asked again.
    */
   keyOnly: ProjectKeyResolver
 }
 
 export function createProjectKeyResolver(git: GitRunner = runGit, options: ResolverOptions = {}): CachingProjectKeyResolver {
   const now = options.now ?? Date.now
-  /** `until` is when git is asked again: a refresh for a key git gave, sooner for one a timeout left. */
-  type Kept = { key: ProjectKey; until: number }
+  /** `until` is when git is asked again: a refresh for a key git gave (`fromGit`), sooner for one a timeout left. */
+  type Kept = { key: ProjectKey; until: number; fromGit: boolean }
   const cache = new Map<string, Kept>()
   // A folder's first commit never changes, and finding it walks the whole history: asked once per folder.
   const roots = new Map<string, string>()
@@ -260,18 +280,40 @@ export function createProjectKeyResolver(git: GitRunner = runGit, options: Resol
     }
   }
   const keysOnly = new Map<string, Kept>()
+  const refreshing = new Set<string>()
+  /** Asks git in the background, one lookup per folder at a time; one that fails keeps `held` until the retry time. */
+  const refresh = (cwd: string, held: ProjectKey, refreshGit: AsyncGitRunner): void => {
+    if (refreshing.has(cwd)) return
+    refreshing.add(cwd)
+    const at = now()
+    void resolveProjectKeyAsync(cwd, refreshGit).then(
+      (key) => keysOnly.set(cwd, { key, until: at + PROJECT_KEY_TTL_MS, fromGit: true }),
+      () => keysOnly.set(cwd, { key: held, until: now() + GIT_RETRY_AFTER_TIMEOUT_MS, fromGit: false }),
+    ).finally(() => refreshing.delete(cwd))
+  }
+  /** The newest key held for the folder, while it may still be served past its time; never a path key a timeout left. */
+  const staleKey = (cwd: string, at: number): ProjectKey | undefined =>
+    [cache.get(cwd), keysOnly.get(cwd)]
+      .filter((entry) => entry !== undefined)
+      .filter((entry) => at < entry.until + PROJECT_KEY_STALE_MS && (entry.fromGit || entry.key.kind !== 'path'))
+      .sort((a, b) => b.until - a.until)[0]?.key
   const keyOnly: ProjectKeyResolver = (cwd) => {
     const at = now()
     const fresh = [cache.get(cwd), keysOnly.get(cwd)].find((entry) => entry !== undefined && at < entry.until)
     if (fresh !== undefined) return fresh.key
+    const stale = options.refreshGit === undefined ? undefined : staleKey(cwd, at)
+    if (options.refreshGit !== undefined && stale !== undefined) {
+      refresh(cwd, stale, options.refreshGit)
+      return stale
+    }
     try {
       const key = resolveProjectKey(cwd, git)
-      keysOnly.set(cwd, { key, until: at + PROJECT_KEY_TTL_MS })
+      keysOnly.set(cwd, { key, until: at + PROJECT_KEY_TTL_MS, fromGit: true })
       return key
     } catch (error: unknown) {
       if (!(error instanceof GitTimeoutError)) throw error
       const key = cache.get(cwd)?.key ?? keysOnly.get(cwd)?.key ?? pathKey(cwd)
-      keysOnly.set(cwd, { key, until: at + GIT_RETRY_AFTER_TIMEOUT_MS })
+      keysOnly.set(cwd, { key, until: at + GIT_RETRY_AFTER_TIMEOUT_MS, fromGit: false })
       return key
     }
   }
@@ -279,16 +321,23 @@ export function createProjectKeyResolver(git: GitRunner = runGit, options: Resol
     const at = now()
     const cached = cache.get(cwd)
     if (cached !== undefined && at < cached.until) return cached.key
+    // A refresh the prompt path just made is git's own answer, no older than a key kept here may get: git is not asked twice.
+    const refreshed = keysOnly.get(cwd)
+    if (cached !== undefined && refreshed !== undefined && refreshed.fromGit && at < refreshed.until) {
+      const key = rootFor(cwd, refreshed.key)
+      cache.set(cwd, { key, until: refreshed.until, fromGit: true })
+      return key
+    }
     const resolved = attempt(cwd) ?? attempt(cwd)
     if (resolved === null) {
       // A slow git keeps the key it had until the next refresh. With no key yet, the path key stands in, for a short while only.
       // A key the key-only lookup got from git stands in before the path key does: both lookups then name one project.
       const known = cached !== undefined && cached.key.kind !== 'path' ? cached.key : keysOnly.get(cwd)?.key
-      const kept: Kept = known === undefined || known.kind === 'path' ? { key: pathKey(cwd), until: at + GIT_RETRY_AFTER_TIMEOUT_MS } : { key: known, until: cached?.key === known ? at + PROJECT_KEY_TTL_MS : at + GIT_RETRY_AFTER_TIMEOUT_MS }
+      const kept: Kept = known === undefined || known.kind === 'path' ? { key: pathKey(cwd), until: at + GIT_RETRY_AFTER_TIMEOUT_MS, fromGit: false } : { key: known, until: cached?.key === known ? at + PROJECT_KEY_TTL_MS : at + GIT_RETRY_AFTER_TIMEOUT_MS, fromGit: false }
       cache.set(cwd, kept)
       return kept.key
     }
-    cache.set(cwd, { key: resolved, until: at + PROJECT_KEY_TTL_MS })
+    cache.set(cwd, { key: resolved, until: at + PROJECT_KEY_TTL_MS, fromGit: true })
     return resolved
   }
   return Object.assign(resolver, { keyOnly })

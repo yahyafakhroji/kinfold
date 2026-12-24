@@ -15,6 +15,14 @@ export function agentName(host: string | null): string {
   return AGENTS[host] ?? host
 }
 
+// Marks that turn the reading direction around, and marks that take up no space at all. Joiners (U+200C, U+200D) stay: Persian words and emoji are written with them.
+const HIDDEN = /[\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g
+
+/** Stored text without the characters a reader cannot see and that could reorder what they do see; line breaks stay. */
+export function visibleText(text: string): string {
+  return text.replace(HIDDEN, '')
+}
+
 const numberFormat = new Intl.NumberFormat('en')
 
 export function count(n: number): string {

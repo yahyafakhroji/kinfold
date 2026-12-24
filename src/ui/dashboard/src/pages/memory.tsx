@@ -11,6 +11,7 @@ import { useState } from 'react'
 import { AgentFilter, DeviceFilter, ProjectFilter } from '../components/filters'
 import { type ListColumn, ListView } from '../components/list-view'
 import { PageHeader } from '../components/page'
+import { Stored } from '../components/stored'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
 import { Select } from '../components/ui/input'
@@ -19,7 +20,7 @@ import { Skeleton } from '../components/ui/skeleton'
 import { api, errorText, get } from '../lib/api'
 import { agentName, ago, dateOnly, deviceName, plural } from '../lib/format'
 import { type ListSearch, withFilter } from '../lib/list-search'
-import { useDeviceNames, useFacets, useHubOnly } from '../lib/queries'
+import { recordsRemoved, useDeviceNames, useFacets, useHubOnly } from '../lib/queries'
 import { describeCounts } from '../lib/purge'
 import type { MemoryDetail, MemoryRow } from '../lib/types'
 
@@ -57,10 +58,10 @@ export function MemoryPage() {
   const search = useSearch({ strict: false }) as ListSearch
   const navigate = useNavigate()
   const { names, here, central, since } = useDeviceNames()
-  const onSearch = (next: ListSearch): void => void navigate({ to: '/memory', search: next })
+  const onSearch = (next: ListSearch, how?: { replace: boolean }): void => void navigate({ to: '/memory', search: next, ...how })
   const columns: ListColumn<MemoryRow>[] = [
-    { id: 'title', header: 'Memory', sort: 'title', cell: (row) => <span className={row.contradicted ? 'text-muted line-through decoration-muted/50' : 'font-medium'}>{row.title}</span> },
-    { id: 'project', header: 'Project', sort: 'project', cell: (row) => row.project },
+    { id: 'title', header: 'Memory', sort: 'title', cell: (row) => <span className={row.contradicted ? 'text-muted line-through decoration-muted/50' : 'font-medium'}><Stored text={row.title} /></span> },
+    { id: 'project', header: 'Project', sort: 'project', cell: (row) => <Stored text={row.project} /> },
     { id: 'kind', header: 'Kind', sort: 'kind', wide: true, cell: (row) => <Badge>{kindName(row.type)}</Badge> },
     { id: 'age', header: 'Saved', sort: 'age', className: 'whitespace-nowrap', cell: (row) => ago(row.occurredAt) },
     { id: 'from', header: 'From', wide: true, cell: (row) => (central ? `${agentName(row.host)} on ${deviceName(row.device, names, here, since)}` : agentName(row.host)) },
@@ -97,17 +98,16 @@ function useMemory(id: number) {
 
 function MemoryTitle({ id }: { id: number }) {
   const memory = useMemory(id).data
-  return <>{memory?.title ?? 'Memory'}</>
+  return <Stored text={memory?.title ?? 'Memory'} />
 }
 
 export function MemoryFullPage() {
   const { id } = useParams({ strict: false }) as { id: number }
   const navigate = useNavigate()
-  const memory = useMemory(id).data
   return (
     <div className="mx-auto max-w-3xl">
       <p className="mb-3 text-sm"><Link to="/memory" className="text-accent hover:underline">← All memory</Link></p>
-      <PageHeader title={memory?.title ?? 'Memory'} />
+      <PageHeader title={<MemoryTitle id={id} />} />
       <MemoryBody id={id} onForgotten={() => void navigate({ to: '/memory' })} />
     </div>
   )
@@ -126,17 +126,17 @@ function MemoryBody({ id, onForgotten }: { id: number; onForgotten: () => void }
         <span className="text-muted">{EVIDENCE[m.evidence] ?? m.evidence}</span>
       </div>
       {m.contradictedBy !== null ? <Notice tone="warn">A newer memory replaced or contradicted this one, so agents are no longer given it. <Link to="/memory" search={{ open: m.contradictedBy }} className="font-medium text-accent hover:underline">See the newer one</Link></Notice> : null}
-      {m.narrative !== '' ? <p className="leading-relaxed whitespace-pre-wrap break-words">{m.narrative}</p> : null}
+      {m.narrative !== '' ? <p className="leading-relaxed whitespace-pre-wrap break-words"><Stored text={m.narrative} /></p> : null}
       {m.facts.length > 0 ? (
-        <section aria-label="Facts"><h3 className="mb-1 text-xs font-medium text-muted">Facts</h3><ul className="list-disc space-y-1 pl-5">{m.facts.map((fact, index) => <li key={index} className="break-words">{fact}</li>)}</ul></section>
+        <section aria-label="Facts"><h3 className="mb-1 text-xs font-medium text-muted">Facts</h3><ul className="list-disc space-y-1 pl-5">{m.facts.map((fact, index) => <li key={index} className="break-words"><Stored text={fact} /></li>)}</ul></section>
       ) : null}
       {m.files.length > 0 ? (
-        <section aria-label="Files"><h3 className="mb-1 text-xs font-medium text-muted">Files</h3><ul className="space-y-0.5 font-mono text-xs">{m.files.map((file) => <li key={file} className="break-all">{file}</li>)}</ul></section>
+        <section aria-label="Files"><h3 className="mb-1 text-xs font-medium text-muted">Files</h3><ul className="space-y-0.5 font-mono text-xs">{m.files.map((file) => <li key={file} className="break-all"><Stored text={file} /></li>)}</ul></section>
       ) : null}
       <section aria-label="Where it came from" className="rounded-lg bg-surface-2 p-3">
         <h3 className="mb-2 text-xs font-medium text-muted">Where it came from</h3>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-          <dt className="text-muted">Project</dt><dd>{m.projectName ?? m.projectKey}</dd>
+          <dt className="text-muted">Project</dt><dd><Stored text={m.projectName ?? m.projectKey} /></dd>
           <dt className="text-muted">Agent</dt><dd>{agentName(m.host)}{central ? ` on ${deviceName(m.device, names, here, since)}` : ''}</dd>
           <dt className="text-muted">Saved</dt><dd>{dateOnly(m.occurredAt)}</dd>
           <dt className="text-muted">Recalled</dt><dd>{m.recallCount === 0 ? 'Not yet' : plural(m.recallCount, 'time', 'times')}</dd>
@@ -150,13 +150,13 @@ function MemoryBody({ id, onForgotten }: { id: number; onForgotten: () => void }
             {m.links.map((link) => (
               <li key={`${link.kind}-${link.direction}-${link.id}`}>
                 <span className="text-muted">{LINKS[link.kind]?.[link.direction === 'outgoing' ? 0 : 1] ?? link.kind}: </span>
-                <Link to="/memory" search={{ open: link.id }} className="text-accent hover:underline">{link.title}</Link>
+                <Link to="/memory" search={{ open: link.id }} className="text-accent hover:underline"><Stored text={link.title} /></Link>
               </li>
             ))}
           </ul>
         </section>
       ) : null}
-      <Forget id={m.id} onForgotten={onForgotten} />
+      <Forget key={m.id} id={m.id} onForgotten={onForgotten} />
     </div>
   )
 }
@@ -174,10 +174,13 @@ function Forget({ id, onForgotten }: { id: number; onForgotten: () => void }) {
   const purge = useMutation({
     mutationFn: () => api<PurgeReport>('POST', '/data/purge', { observation: id, dryRun: false }),
     onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ['/memory/list/memories'] })
-      onForgotten()
+      // Its own page is still open here, so it counts as on screen: dropped by name, or it would be asked for once more.
+      client.removeQueries({ queryKey: ['/memory/observations', id] })
+      recordsRemoved(client)
     },
   })
+  // Passed with the click, so it runs only while this memory is still the one shown: another one opened meanwhile stays open.
+  const forget = (): void => purge.mutate(undefined, { onSuccess: onForgotten })
   if (hubOnly) return <section aria-label="Forget"><Button variant="dangerQuiet" size="sm" disabled>Forget this memory</Button><p className="mt-1 text-xs text-muted">This device uses memory kept on {hub}. Forget it there, in that computer's dashboard.</p></section>
   const failed = dryRun.error ?? purge.error
   return (
@@ -188,7 +191,7 @@ function Forget({ id, onForgotten }: { id: number; onForgotten: () => void }) {
         <div className="space-y-2">
           <p>Forgetting removes {describeCounts(preview.counts)}. Agents will not be given it again. This cannot be undone, except by restoring a backup.</p>
           <div className="flex gap-2">
-            <Button variant="danger" size="sm" disabled={purge.isPending} onClick={() => purge.mutate()}>Forget it</Button>
+            <Button variant="danger" size="sm" disabled={purge.isPending} onClick={forget}>Forget it</Button>
             <Button variant="quiet" size="sm" onClick={() => setPreview(null)}>Keep it</Button>
           </div>
         </div>

@@ -13,6 +13,15 @@
 - The full list of steps, with paths and backups, is in `~/.kinfold/logs/install.log`, and `--verbose` shows it on screen as it runs.
 - When the output is not a terminal (a pipe, a script, CI) or under `--yes`, install prints that list as plain text and asks nothing.
 
+## Your agents' config files
+
+- Kinfold adds its own entries and keeps every other key. Before its first change it saves a copy beside the file, named `<file>.kinfold-backup-<date>`.
+- With `XDG_CONFIG_HOME` set, OpenCode, Kilo Code, Devin (macOS and Linux) and Zed (Linux) are set up under that folder, where they read their config. Uninstall clears both that folder and `~/.config`.
+- A config that is a link, as in a dotfiles folder, stays a link: Kinfold changes the file it leads to.
+- When a config cannot be read (comments in a JSON file, a typo) or its link leads to a folder you cannot write, Kinfold leaves it as it is, names it, and sets up everything else.
+
+## Where the program goes
+
 Install copies the program to the `bin` folder of the memory folder (`~/.kinfold/bin` by default) and starts the daemon as a user service: a LaunchAgent on macOS, a systemd user unit on Linux, a scheduled task on Windows.
 
 ## The `kinfold` command

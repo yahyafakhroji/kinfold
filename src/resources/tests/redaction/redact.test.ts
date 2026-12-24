@@ -61,6 +61,61 @@ describe('redactText', () => {
     expect(value).toEndWith('@db.internal:5432/app')
   })
 
+  describe('quoted values', () => {
+    const cut = (text: string): string => redactText(text, 'f', options).value.replace(/<redacted type="keyed_value" ref="[^"]*"\/>/g, '<R>')
+
+    test.each([
+      ['with spaces', 'password = "correct horse battery"', 'password = "<R>"'],
+      ['with a short first word', 'password: "my dog rex 2019"', 'password: "<R>"'],
+      ['in single quotes, with the other quote inside', `secret: 'my "big" dog'`, `secret: '<R>'`],
+      ['with punctuation that ends an unquoted value', 'password="ab,cd;ef{gh"', 'password="<R>"'],
+      ['with an escaped quote inside', String.raw`{"password":"ab\"cd efgh"}`, '{"password":"<R>"}'],
+      ['in JSON held in a JSON string', String.raw`{\"password\":\"hunter2abc\",\"user\":\"ann\"}`, String.raw`{\"password\":\"<R>\",\"user\":\"ann\"}`],
+      ['with spaces, in JSON held in a JSON string', String.raw`{\"password\": \"my dog rex\"}`, String.raw`{\"password\": \"<R>\"}`],
+      ['in a command held in a JSON string', String.raw`export DB_PASSWORD=\"my dog rex\" && run`, String.raw`export DB_PASSWORD=\"<R>\" && run`],
+    ])('a value %s is redacted up to its closing quote', (_name, text, expected) => {
+      expect(cut(text)).toBe(expected)
+    })
+
+    test('a value has one ref whether it is bare, quoted or in escaped JSON', () => {
+      const refs = ['password=hunter2abc', 'password="hunter2abc"', String.raw`{\"password\":\"hunter2abc\"}`].map((text) => markerRefs(redactText(text, 'f', options).value))
+      expect(refs).toEqual(Array.from({ length: 3 }, () => [{ epoch: 0, hex: secretRef('hunter2abc', 'test-hmac-key') }]))
+    })
+
+    test.each([
+      ['an unclosed quote', 'password="my dog rex\nthen "the build" failed'],
+      ['an unclosed escaped quote', String.raw`password=\"my dog rex and "more" text`],
+      ['a sentence', 'token: "The one that you copied from the page you opened in the first step"'],
+      ['two short strings joined', 'const token = "a" + b + "c d e f"'],
+      ['code after a key name that ends a string', 'log("token:", token.slice(0, 4), "done"); log("secret: "+id+" ok")'],
+      ['a variable', 'password="$DB_PASSWORD or ask"'],
+    ])('%s stays as it is', (_name, text) => {
+      expect(redactText(text, 'f', options)).toEqual({ value: text, notes: [] })
+    })
+
+    test('a marker inside a quoted value is not cut in half', () => {
+      const { value } = redactText(`token: "Basic ${FAKE_SECRETS.bearer}"`, 'f', options)
+      expect(value).toBe(`token: "Basic <redacted type="bearer_token" ref="${secretRef(FAKE_SECRETS.bearer, 'test-hmac-key')}"/>"`)
+      expect(redactText(value, 'f', options).value).toBe(value)
+    })
+  })
+
+  test('a token is redacted by its format alone, with no key name near it; a bare prefix or an npm setting stays', () => {
+    const { value, notes } = redactText(`use ${FAKE_SECRETS.stripe}, ${FAKE_SECRETS.gitlab} and ${FAKE_SECRETS.npm}`, 'f', options)
+    expect(value.replace(/ref="[^"]*"/g, '')).toBe('use <redacted type="stripe_key" />, <redacted type="gitlab_token" /> and <redacted type="npm_token" />')
+    expect(notes.map((note) => note.rule)).toEqual(['stripe_key', 'gitlab_token', 'npm_token'])
+    const text = 'npm_config_registry=https://registry.example; prefixes are sk_live_, glpat- and npm_, as in glpat-xxxx'
+    expect(redactText(text, 'f', options)).toEqual({ value: text, notes: [] })
+  })
+
+  test('a URL password runs to the last @ before the host, and no further', () => {
+    const cut = (text: string): string => redactText(text, 'f', options).value.replace(/<redacted type="url_credentials" ref="[^"]*"\/>/g, '<R>')
+    expect(cut('postgres://app:p@ssw0rd@db.local/x')).toBe('postgres://app:<R>@db.local/x')
+    expect(cut('postgres://app:a@b@c@db.local/x and me@example.com')).toBe('postgres://app:<R>@db.local/x and me@example.com')
+    expect(cut('{"url":"postgres://app:hunter2@db","mail":"me@example.com"}')).toBe('{"url":"postgres://app:<R>@db","mail":"me@example.com"}')
+    expect(cut('https://app:hunter2@host?mail=me@example.com')).toBe('https://app:<R>@host?mail=me@example.com')
+  })
+
   test('gives the same secret the same ref and another key a different ref', () => {
     const twice = `a ${FAKE_SECRETS.github} b ${FAKE_SECRETS.github}`
     const refs = [...redactText(twice, 'f', options).value.matchAll(/ref="([0-9a-f]{8})"/g)].map((m) => m[1])

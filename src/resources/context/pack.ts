@@ -81,11 +81,11 @@ function header(projectName: string): string {
   ].join('\n')
 }
 
-/** The latest summary's next steps, once, with "×N" when N identical prompts share that summary. */
+/** The latest summary's next steps, labelled as a model's text that no event had to back, once, with "×N" when N identical prompts share that summary. */
 function footer(nextSteps: string | null, repeats: number): string {
   const steps = nextSteps === null ? '' : oneLine(nextSteps, MAX_NEXT_STEPS_CHARS)
   const times = repeats > 1 ? ` (prompt repeated ×${repeats})` : ''
-  return steps === '' ? FRAME_CLOSE : `Next steps from the latest session summary${times}: ${steps}\n${FRAME_CLOSE}`
+  return steps === '' ? FRAME_CLOSE : `Unverified next steps, written by the observer model after the latest session${times}: ${steps}\n${FRAME_CLOSE}`
 }
 
 /** Fills strongest-first and stops at the first line that would pass the budget. */

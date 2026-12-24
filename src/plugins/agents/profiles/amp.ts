@@ -22,8 +22,8 @@
 // MCP server is left to the user.
 
 import { existsSync } from 'node:fs'
-import { isAbsolute, join } from 'node:path'
-import { type InstallEnv, errorMessage } from '../../../resources/install-plan/env'
+import { join } from 'node:path'
+import { type InstallEnv, errorMessage, xdgConfigDir, xdgEnvs } from '../../../resources/install-plan/env'
 import { ampPluginContent } from '../families/amp-plugin'
 import { type JsonAgentFile, jsonAgentFileInstallActions, jsonAgentFileUninstallActions, mcpEntryText, stdioMcpEntry } from '../families/json-agent'
 import { hookTarget } from '../families/json-hooks'
@@ -39,11 +39,7 @@ const HOST = 'amp'
 
 const ampDir = (env: InstallEnv): string => join(env.homeDir, '.config', 'amp')
 
-/** XDG_CONFIG_HOME counts only as an absolute path, as the XDG spec has it. */
-export function ampPluginDir(env: InstallEnv): string {
-  const xdg = env.xdgConfigHomeEnv
-  return xdg !== undefined && xdg !== '' && isAbsolute(xdg) ? join(xdg, 'amp', 'plugins') : join(ampDir(env), 'plugins')
-}
+export const ampPluginDir = (env: InstallEnv): string => join(xdgConfigDir(env), 'amp', 'plugins')
 
 export const AMP_PLUGIN_SPEC: PluginFileSpec = {
   dir: ampPluginDir,
@@ -61,9 +57,6 @@ export const AMP_MCP_FILE: JsonAgentFile = {
   path: settingsPath,
   mcp: { path: settingsPath, key: 'amp.mcpServers', entry: stdioMcpEntry() },
 }
-
-/** Where an install without XDG_CONFIG_HOME put the plugin, when that is elsewhere. */
-const defaultSpecEnv = (env: InstallEnv): InstallEnv => ({ ...env, xdgConfigHomeEnv: undefined })
 
 function mcpLine(env: InstallEnv): string {
   if (hasJsonc(env)) return `MCP skipped (${jsoncPath(env)} found; add the entry by hand)`
@@ -91,14 +84,10 @@ export const AMP_PROFILE: AgentProfile = {
       env.out(`${HOST}: ${jsoncPath(env)} found; add the kinfold MCP server under "amp.mcpServers" there by hand, no settings.json was written`)
       return plugin
     },
-    uninstall: (env) => {
-      const moved = ampPluginDir(env) !== ampPluginDir(defaultSpecEnv(env))
-      return [
-        ...pluginFileUninstallActions(env, AMP_PLUGIN_SPEC),
-        ...(moved ? pluginFileUninstallActions(defaultSpecEnv(env), AMP_PLUGIN_SPEC) : []),
-        ...jsonAgentFileUninstallActions(env, HOST, AMP_MCP_FILE),
-      ]
-    },
+    uninstall: (env) => [
+      ...xdgEnvs(env).flatMap((each) => pluginFileUninstallActions(each, AMP_PLUGIN_SPEC)),
+      ...jsonAgentFileUninstallActions(env, HOST, AMP_MCP_FILE),
+    ],
     // A plugin file by our name that is not ours is not our wiring.
     state: (env) => {
       const state = pluginFileState(env, AMP_PLUGIN_SPEC)

@@ -20,7 +20,7 @@
 
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import type { InstallEnv } from '../../../resources/install-plan/env'
+import { type InstallEnv, installPaths } from '../../../resources/install-plan/env'
 import { describeTextChange, readTextOrNull } from '../../../resources/install-plan/files'
 import type { Action } from '../../../resources/install-plan/action'
 import { LEGACY_SHIM_MARKER, SHIM_MARKER } from '../../../system/names'
@@ -49,7 +49,7 @@ const header = (what: string): string[] => [
 
 /** Where the folder goes: beside Kinfold's plugin file, in OpenCode's plugins directory. */
 export function opencodeTuiDir(env: InstallEnv): string {
-  return join(env.homeDir, '.config', 'opencode', 'plugins', OPENCODE_TUI_DIR)
+  return join(installPaths(env).opencodePluginsDir, OPENCODE_TUI_DIR)
 }
 
 const isOurs = (text: string): boolean => {
@@ -163,6 +163,16 @@ function running(pid) {
   }
 }
 
+// Bun sends even 127.0.0.1 through HTTP_PROXY, and one older than 1.4.4 may not honour proxy: false.
+// With a proxy set there, nothing is asked, so the token never reaches the proxy.
+function proxied() {
+  if (typeof Bun === 'undefined' || Bun.semver.order(Bun.version, '1.4.4') >= 0) return false;
+  const env = process.env;
+  if (!(env.HTTP_PROXY || env.http_proxy)) return false;
+  const lists = [env.no_proxy, env.NO_PROXY].filter((list) => list !== undefined);
+  return lists.length === 0 || !lists.every((list) => list.split(',').some((entry) => ['127.0.0.1', '*'].includes(entry.trim())));
+}
+
 // The recall line is a setting: display.json says whether to show it. Missing means shown.
 function shown() {
   return readJson('display.json')?.showRecall !== false;
@@ -203,12 +213,13 @@ function startRecallToasts(show) {
     if (busy) return;
     busy = true;
     try {
-      const at = endpoint();
+      const at = proxied() ? null : endpoint();
       if (at === null) return;
       const query = new URLSearchParams({ host: HOST });
       if (cursor !== null) query.set('after', String(cursor));
       query.set('startsAfter', startCursor === null ? 'now' : String(startCursor));
       const response = await fetch('http://127.0.0.1:' + at.port + '/watch?' + query, {
+        proxy: false,
         headers: { authorization: 'Bearer ' + at.token },
         signal: AbortSignal.timeout(2000),
       });

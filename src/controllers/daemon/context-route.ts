@@ -5,7 +5,8 @@
 // the injection write, so the number is what a host waits on, not our audit.
 // A prompt that carries its text also gets related memory (prompt-context.ts), so
 // the timer includes its wait on the embedding. Such an answer that took longer
-// than its host waits (shownBudgetMs) is recorded with late = 1: watch and
+// than its host waits (shownBudgetMs), counted from when the host sent the
+// request, is recorded with late = 1: watch and
 // Sessions show it, marked, and nothing else counts it as delivered, so the
 // delta offers its new ids again with the next prompt. Showing a memory twice
 // is the cheaper mistake than losing it to the session.
@@ -90,12 +91,12 @@ export function shownBudgetMs(host: string): number {
   return host === 'opencode' ? DAEMON_ONLY_TIMEOUT_MS : PROMPT_SERVE_BUDGET_MS
 }
 
-export function updateNoticeFor(updates: ContextRouteDeps['updates'], request: ContextRequest, durationMs: number, at: number): UpdateNotice | null {
+export function updateNoticeFor(updates: ContextRouteDeps['updates'], request: ContextRequest, waitedMs: number, at: number): UpdateNotice | null {
   if (updates === undefined || request.channel === 'prompt') return null
   try {
     const env = updates.envVars?.() ?? process.env
     const context = { capable: updates.canAutoUpdate === true, now: at, ...(updates.platform !== undefined ? { platform: updates.platform } : {}), ...(updates.arch !== undefined ? { arch: updates.arch } : {}) }
-    return durationMs <= shownBudgetMs(request.host) ? takeNotice(updates.dataDir, request.host, updates.version, env, context) : peekNotice(updates.dataDir, request.host, updates.version, env, context)
+    return waitedMs <= shownBudgetMs(request.host) ? takeNotice(updates.dataDir, request.host, updates.version, env, context) : peekNotice(updates.dataDir, request.host, updates.version, env, context)
   } catch {
     return null
   }
@@ -112,7 +113,7 @@ interface Answered {
   projectKey: string
   prepared: Prepared
   at: number
-  durationMs: number
+  waitedMs: number
   late: boolean
   heldOut: boolean
 }
@@ -129,7 +130,7 @@ async function traceEvent(deps: ContextRouteDeps, answered: Answered): Promise<P
   return {
     ...base,
     kind: 'prompt',
-    hook: { ms: answered.durationMs, budgetMs: shownBudgetMs(request.host), late: answered.late, heldOut: answered.heldOut },
+    hook: { ms: answered.waitedMs, budgetMs: shownBudgetMs(request.host), late: answered.late, heldOut: answered.heldOut },
     fresh: rows.filter((row) => !related.has(row.id)),
     search: await prepared.explain(),
     sent: { ids, tokens: prepared.tokens, line: answered.heldOut ? HELD_OUT_LINE : answered.late ? lateLine(recall) : recall },
@@ -159,6 +160,15 @@ export interface CentralAsk {
    * it, so its memory is offered again with the next prompt.
    */
   budgetMs?: number
+}
+
+/**
+ * How long the host has waited by now: from its own send time when it gave
+ * one, since a request can wait for the daemon's thread before any timer here
+ * starts. A device's clock is not the hub's, so a hub goes by its own timer.
+ */
+function waitedSince(request: ContextRequest, durationMs: number, at: number, central: CentralAsk | undefined): number {
+  return central !== undefined || request.sentAt === undefined ? durationMs : Math.max(durationMs, at - request.sentAt)
 }
 
 /** What the prompt path keeps for itself after the semantic half: the delta, the write and the answer. */
@@ -199,18 +209,30 @@ export function contextHandler(deps: ContextRouteDeps): (request: ContextRequest
       && (deps.holdout.pick ?? (() => Math.random() < HOLDOUT_RATE))()
     const prepared = heldOut || request.displayOnly === true ? NOTHING : await prepare(request, projectKey, at, startedAt, central?.budgetMs)
     const durationMs = Math.round(clock() - startedAt)
-    const late = request.prompt !== undefined && durationMs > (central?.budgetMs ?? shownBudgetMs(request.host)) && prepared.observationIds.length > 0
+    const waitedMs = waitedSince(request, durationMs, now(), central)
+    const late = request.prompt !== undefined && waitedMs > (central?.budgetMs ?? shownBudgetMs(request.host)) && prepared.observationIds.length > 0
     const injectionId = recordServed(deps.db, request, projectKey, prepared, at, durationMs, { relatedCount: prepared.relatedServed.length, heldOut, late })
     // Labels only for lines the host got: an answer past its wait was never shown.
     if (injectionId !== null && !late) recordRelatedServed(deps.db, prepared.relatedServed, { projectKey, host: request.host, occurredAt: at })
-    deps.log(`context host=${request.host} channel=${request.channel} injection=${injectionId ?? 'none'}${late ? ' late=1' : ''} ids=${prepared.observationIds.length}`
+    deps.log(`context host=${request.host} channel=${request.channel} injection=${injectionId ?? 'none'}${late ? ` late=1 waited_ms=${waitedMs}` : ''} ids=${prepared.observationIds.length}`
       + ` tokens=${prepared.tokens} rebuilt=${prepared.rebuilt}${prepared.promptDetail}${heldOut ? ' held_out=1' : ''} key_ms=${keyMs} ms=${durationMs}`)
-    const notice = central === undefined ? updateNoticeFor(deps.updates, request, durationMs, at) : null
+    const notice = central === undefined ? updateNoticeFor(deps.updates, request, waitedMs, at) : null
     // A watcher starts from now, so with none connected an event could never be shown: none is built.
-    if (deps.trace !== undefined && request.displayOnly !== true && deps.trace.watching(Date.now())) traceLater(deps, deps.trace, { request, projectKey, prepared, at, durationMs, late, heldOut })
+    if (deps.trace !== undefined && request.displayOnly !== true && deps.trace.watching(Date.now())) traceLater(deps, deps.trace, { request, projectKey, prepared, at, waitedMs, late, heldOut })
     return {
       text: prepared.text, observationIds: prepared.observationIds, tokens: prepared.tokens, ...(prepared.relatedText !== '' ? { relatedText: prepared.relatedText } : {}),
       display: displayFor(deps, request, projectKey, prepared, heldOut), ...noticeField(notice),
     }
+  }
+}
+
+/** A device's recall: the hub's answer with this device's own update notice, since the hub never sends its own to a device. */
+export function withOwnNotice(updates: NonNullable<ContextRouteDeps['updates']>, ask: (request: ContextRequest) => Promise<ContextResult>, now: () => number = Date.now): (request: ContextRequest) => Promise<ContextResult> {
+  return async (request) => {
+    const startedAt = performance.now()
+    const answer = await ask(request)
+    const at = now()
+    const notice = updateNoticeFor(updates, request, waitedSince(request, Math.round(performance.now() - startedAt), at, undefined), at)
+    return { ...answer, ...noticeField(notice) }
   }
 }

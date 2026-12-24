@@ -12,6 +12,7 @@
 import { type AuthDeps, HEADER, checkSender, sameNode, verifyCentralRequest } from './auth'
 import { isPlainName } from '../../resources/central/mode'
 import { hubProof, proofKey, verifyDeviceProof } from './code'
+import { hostPart } from './client'
 import { addDevice, findDevice } from './devices'
 import { pendingInvite, redeemInvite } from './invites'
 import { bodyHash, signReply } from './keys'
@@ -174,9 +175,18 @@ function signedAnswer(deps: HubServerDeps, requestSignature: string, answer: Hub
   })
 }
 
-export async function handleHubRequest(request: Request, address: string, deps: HubServerDeps): Promise<Response> {
+/** The Host a device sends for this listener: a URL writes an IPv6 address in brackets and in its short form. */
+export function hostHeader(hostname: string, port: number): string {
+  return new URL(`http://${hostPart(hostname)}:${port}`).host
+}
+
+export async function handleHubRequest(request: Request, address: string, host: string, deps: HubServerDeps): Promise<Response> {
   // The listener binds a Tailscale address, but a host on the LAN may still route to it; nothing it sends is looked at.
   if (!isTailscaleAddress(address) && !(deps.allowLoopback === true && isLoopbackAddress(address))) return json(403, { error: 'not a Tailscale address' })
+  // Pairing is unsigned, and a browser on one of the owner's machines passes the identity check. A device calls this
+  // address by number and never sends an Origin; a web page sends one, or came here under a name of its own.
+  if (request.headers.get('host') !== host) return json(403, { error: 'forbidden host' })
+  if (request.headers.has('origin')) return json(403, { error: 'forbidden origin' })
   if (request.method !== 'POST') return json(405, { error: 'method not allowed' })
   const url = new URL(request.url)
   if (url.pathname === PAIR_PATH) return pairRoute(request, address, deps)
@@ -231,7 +241,7 @@ export function startHubServer(deps: HubServerDeps & HubListen): RunningHub {
     hostname,
     port: deps.port,
     maxRequestBodySize: MAX_BATCH_BYTES,
-    fetch: (request, self) => handleHubRequest(request, self.requestIP(request)?.address ?? '', deps),
+    fetch: (request, self) => handleHubRequest(request, self.requestIP(request)?.address ?? '', hostHeader(hostname, self.port ?? deps.port), deps),
     error: (error) => {
       deps.log(`central request failed: ${error.name}`)
       return json(500, { error: 'internal error' })

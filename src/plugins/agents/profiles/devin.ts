@@ -14,6 +14,9 @@
 //   docs.devin.ai/cli/extensibility/mcp/configuration.md (user scope
 //     ~/.config/devin/mcp_config.json, %APPDATA%\devin\mcp_config.json on
 //     Windows, from v3000.3; mcpServers with command, args and env; `devin`)
+//   docs.devin.ai/llms-full.txt, read 2026-12-24 (on macOS and Linux the CLI's
+//     folder is `devin` under XDG_CONFIG_HOME when that is set; on Windows it
+//     does not read the variable)
 // Because Devin also runs Claude Code's user hooks (overview.md, "Hooks from
 // .claude/ paths are loaded when read_config_from.claude is enabled (the
 // default)"), alsoFiresFrom names Claude Code: with Claude Code wired, install
@@ -34,10 +37,10 @@
 // hooks and search only.
 
 import { join } from 'node:path'
-import { type InstallEnv, errorMessage, platformOf } from '../../../resources/install-plan/env'
+import { type InstallEnv, errorMessage, platformOf, withoutXdg, xdgConfigDir } from '../../../resources/install-plan/env'
 import type { OsName } from '../../../system/platform/platform'
 import { readPlainJsonObject } from '../families/plain-json'
-import { AGENT_HOOK_TIMEOUT_S, type JsonAgentFile, jsonAgentWiring, mcpServersFile } from '../families/json-agent'
+import { AGENT_HOOK_TIMEOUT_S, type AgentHome, type JsonAgentFile, jsonAgentWiring, mcpServersFile } from '../families/json-agent'
 import { type AgentProfile, type Capabilities, NO_TOOLS_OFF, SHORT_WINDOWS_HOOKS_UNCHECKED } from '../profile'
 
 const CAPABILITIES: Capabilities = { capture: 'full', context: { sessionStart: true, prompt: true }, search: true, observer: false }
@@ -58,7 +61,13 @@ const LIMIT = `Devin also runs Claude Code's user hooks, so with Claude Code wir
 
 /** %APPDATA% is the user's Roaming folder. */
 function devinDir(env: InstallEnv): string {
-  return platformOf(env).os === 'windows' ? join(env.homeDir, 'AppData', 'Roaming', 'devin') : join(env.homeDir, '.config', 'devin')
+  return platformOf(env).os === 'windows' ? join(env.homeDir, 'AppData', 'Roaming', 'devin') : join(xdgConfigDir(env), 'devin')
+}
+
+const DEVIN_HOME: AgentHome = {
+  variable: 'XDG_CONFIG_HOME',
+  resolve: (env) => ({ ok: true, dir: devinDir(env), fromEnv: devinDir(env) !== devinDir(withoutXdg(env)) }),
+  unset: withoutXdg,
 }
 
 const devinConfigPath = (env: InstallEnv): string => join(devinDir(env), 'config.json')
@@ -112,7 +121,7 @@ export const DEVIN_PROFILE: AgentProfile = {
   limit: (os) => (onWindows(os) ? WINDOWS_LIMIT : LIMIT),
   shortLimit: (os) => (os === 'windows' ? SHORT_WINDOWS_HOOKS_UNCHECKED : "Runs Claude Code's hooks when Claude Code is wired; not yet checked on a live run."),
   detection: { binaries: ['devin'] },
-  wiring: jsonAgentWiring('devin', DEVIN_FILES),
+  wiring: jsonAgentWiring('devin', DEVIN_FILES, DEVIN_HOME),
   manualSteps: () => [],
   alsoFiresFrom: 'claude-code',
   firesFrom: firesFromClaude,

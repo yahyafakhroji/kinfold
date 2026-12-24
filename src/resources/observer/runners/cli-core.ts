@@ -18,6 +18,7 @@ import { DATA_DIR_MODE } from '../../store/data-dir'
 import { LEGACY_OBSERVER_ENV_FLAG, OBSERVER_ENV_FLAG } from '../env'
 import {
   type CliLoginProvider,
+  type CliProbe,
   ObserverError,
   type ObserverPrompt,
   type ObserverRunner,
@@ -39,7 +40,7 @@ export function parseSemver(pattern: RegExp, stdout: string): Semver | null {
   const parts = [Number(match[1]), Number(match[2]), Number(match[3])] as const
   return parts.every(Number.isSafeInteger) ? parts : null
 }
-export interface CliProbe { version: string; binaryPath: string }
+export type { CliProbe }
 export interface PlantedFile { name: string; content: string }
 /** `files` are written into runDir before spawn. */
 export interface CliInvocation { cmd: string[]; env: Record<string, string>; files: PlantedFile[] }
@@ -301,10 +302,14 @@ export function createCliObserverRunner(adapter: CliAdapter, options: CliRunnerO
     }
   }
 
-  const runWithFiles = async (prompt: ObserverPrompt, files: readonly PlantedFile[]): Promise<RunnerResult> => {
+  const runWithFiles = async (prompt: ObserverPrompt, files: readonly PlantedFile[], checked?: CliProbe): Promise<RunnerResult> => {
     // A probe failure throws here, before any run folder exists and before the
     // CLI was spawned for a run, so there is nothing for cleanup to remove.
-    const { binaryPath } = await probe()
+    const { version, binaryPath } = await probe()
+    // The CLI may have been updated since the gate looked: the next batch's gate tests the new build first.
+    if (checked !== undefined && (checked.version !== version || checked.binaryPath !== binaryPath)) {
+      throw new ObserverError('config_invalid', `${label} changed after its safety check`)
+    }
     const title = `${TITLE_PREFIX}${randomBytes(TITLE_RANDOM_BYTES).toString('hex')}`
     const timeoutMs = options.timeoutMs ?? DEFAULT_CLI_TIMEOUT_MS
     let sessionId: string | null = null
@@ -344,5 +349,5 @@ export function createCliObserverRunner(adapter: CliAdapter, options: CliRunnerO
     )
   }
 
-  return { run: (prompt) => runWithFiles(prompt, []), runWithFiles, probe, listModels }
+  return { run: (prompt, checked) => runWithFiles(prompt, [], checked), runWithFiles, probe, listModels }
 }

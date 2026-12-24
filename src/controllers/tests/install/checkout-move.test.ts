@@ -1,13 +1,14 @@
 import { afterEach, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { EmbeddedAssets } from '../../../system/runtime/embedded'
 import { DAEMON_INFO_FILE, DB_FILE } from '../../../resources/store/data-dir'
 import { samHookGroup } from '../../../plugins/agents/families/claude-hooks'
 import { checkHealth, readDaemonInfo } from '../../install/daemon-client'
 import { entryCommand, installedProgramPath, type InstallMode } from '../../../resources/install-plan/entry'
 import { installPaths } from '../../../resources/install-plan/env'
-import { CODEX_HOOK_SPEC, CURSOR_HOOK_SPEC, samItem } from '../../../plugins/agents/families/host-hooks'
+import { CODEX_HOOK_SPEC, CURSOR_HOOK_SPEC } from '../../../plugins/agents/families/host-hooks'
+import { jsonHookItem } from '../../../plugins/agents/families/json-hooks'
 import { EXIT_FAILED, EXIT_OK, install } from '../../install/install'
 import { LAUNCHCTL } from '../../install/launch-agent'
 import { MCP_SERVER_NAME, claudeMcpEntry, openCodeMcpEntry } from '../../../resources/install-plan/mcp-config'
@@ -144,6 +145,8 @@ test('a program install rewrites only Kinfold entries, keeps foreign ones and ba
     claude: readFileSync(paths.claudeSettings, 'utf8'),
     codex: readFileSync(paths.codexHooks, 'utf8'),
     cursor: readFileSync(paths.cursorHooks, 'utf8'),
+    codexServer: readFileSync(join(paths.codexDir, 'config.toml'), 'utf8'),
+    cursorServer: readFileSync(join(paths.cursorDir, 'mcp.json'), 'utf8'),
     opencode: readFileSync(config.opencodeConfig, 'utf8'),
   }
   // The checkout install left its own backups; clear them so the move's backup is the one seen here.
@@ -166,14 +169,14 @@ test('a program install rewrites only Kinfold entries, keeps foreign ones and ba
   }
 
   const codex = JSON.parse(readFileSync(paths.codexHooks, 'utf8')) as { hooks: Record<string, unknown[]> }
-  expect(codex.hooks.SessionStart).toEqual([FOREIGN_CODEX_HOOK, samItem(CODEX_HOOK_SPEC, 'SessionStart', { entry: entryCommand(program, 'hook', w.dataDir, 'codex') })])
+  expect(codex.hooks.SessionStart).toEqual([FOREIGN_CODEX_HOOK, jsonHookItem(CODEX_HOOK_SPEC, 'SessionStart', { entry: entryCommand(program, 'hook', w.dataDir, 'codex') })])
   for (const event of ['UserPromptSubmit', 'PostToolUse', 'Stop', 'SessionEnd'] as const) {
-    expect(codex.hooks[event]).toEqual([samItem(CODEX_HOOK_SPEC, event, { entry: entryCommand(program, 'hook', w.dataDir, 'codex') })])
+    expect(codex.hooks[event]).toEqual([jsonHookItem(CODEX_HOOK_SPEC, event, { entry: entryCommand(program, 'hook', w.dataDir, 'codex') })])
   }
 
   const cursor = JSON.parse(readFileSync(paths.cursorHooks, 'utf8')) as { version: number; hooks: Record<string, unknown[]> }
   expect(cursor.version).toBe(1)
-  expect(cursor.hooks.beforeSubmitPrompt).toEqual([FOREIGN_CURSOR_HOOK, samItem(CURSOR_HOOK_SPEC, 'beforeSubmitPrompt', { entry: entryCommand(program, 'hook', w.dataDir, 'cursor') })])
+  expect(cursor.hooks.beforeSubmitPrompt).toEqual([FOREIGN_CURSOR_HOOK, jsonHookItem(CURSOR_HOOK_SPEC, 'beforeSubmitPrompt', { entry: entryCommand(program, 'hook', w.dataDir, 'cursor') })])
 
   const opencode = JSON.parse(readFileSync(config.opencodeConfig, 'utf8')) as { $schema: string; mcp: Record<string, unknown> }
   expect(opencode.$schema).toBe('https://opencode.ai/config.json')
@@ -189,10 +192,12 @@ test('a program install rewrites only Kinfold entries, keeps foreign ones and ba
     [paths.claudeSettings, checkoutTexts.claude],
     [paths.codexHooks, checkoutTexts.codex],
     [paths.cursorHooks, checkoutTexts.cursor],
+    [join(paths.codexDir, 'config.toml'), checkoutTexts.codexServer],
+    [join(paths.cursorDir, 'mcp.json'), checkoutTexts.cursorServer],
     [config.opencodeConfig, checkoutTexts.opencode],
   ]
   for (const [path, before] of backups) {
-    const names = backupNames(dirname(path))
+    const names = backupNames(dirname(path)).filter((name) => name.startsWith(`${basename(path)}.`))
     expect(names).toHaveLength(1)
     expect(readFileSync(join(dirname(path), names[0]!), 'utf8')).toBe(before)
   }
@@ -290,8 +295,8 @@ test('a checkout install afterwards moves the wiring back', async () => {
 
   const hookTarget = { entry: entryCommand(checkout, 'hook', w.dataDir) }
   expect(JSON.parse(readFileSync(paths.claudeSettings, 'utf8')).hooks.SessionStart).toEqual([FOREIGN_CLAUDE_HOOK, samHookGroup('SessionStart', hookTarget)])
-  expect(JSON.parse(readFileSync(paths.codexHooks, 'utf8')).hooks.SessionStart).toEqual([FOREIGN_CODEX_HOOK, samItem(CODEX_HOOK_SPEC, 'SessionStart', { entry: entryCommand(checkout, 'hook', w.dataDir, 'codex') })])
-  expect(JSON.parse(readFileSync(paths.cursorHooks, 'utf8')).hooks.beforeSubmitPrompt).toEqual([FOREIGN_CURSOR_HOOK, samItem(CURSOR_HOOK_SPEC, 'beforeSubmitPrompt', { entry: entryCommand(checkout, 'hook', w.dataDir, 'cursor') })])
+  expect(JSON.parse(readFileSync(paths.codexHooks, 'utf8')).hooks.SessionStart).toEqual([FOREIGN_CODEX_HOOK, jsonHookItem(CODEX_HOOK_SPEC, 'SessionStart', { entry: entryCommand(checkout, 'hook', w.dataDir, 'codex') })])
+  expect(JSON.parse(readFileSync(paths.cursorHooks, 'utf8')).hooks.beforeSubmitPrompt).toEqual([FOREIGN_CURSOR_HOOK, jsonHookItem(CURSOR_HOOK_SPEC, 'beforeSubmitPrompt', { entry: entryCommand(checkout, 'hook', w.dataDir, 'cursor') })])
   expect(readFileSync(paths.opencodePlugin, 'utf8')).toBe(shimContent(paths.pluginEntry, w.dataDir))
   expect(JSON.parse(readFileSync(config.opencodeConfig, 'utf8')).mcp[MCP_SERVER_NAME]).toEqual(openCodeMcpEntry(mcpTarget(w.env)))
   const claudeUser = JSON.parse(readFileSync(config.claudeUserConfig, 'utf8')) as { mcpServers: Record<string, unknown> }

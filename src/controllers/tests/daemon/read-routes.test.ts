@@ -119,12 +119,11 @@ test('reads and ingest key the same cwd the same way', async () => {
 
 test('the read routes take the token only', async () => {
   auth.holdLease('R'.repeat(43), 'print')
-  const secret = auth.redeemCode(auth.issueCode('R'.repeat(43))!.code)
-  expect(secret).not.toBeNull()
-  const cookie = sessionCookie(secret!).split(';')[0]!
+  const signedIn = auth.redeemCode(auth.issueCode('R'.repeat(43))!.code)!
+  const cookie = sessionCookie(signedIn.session).split(';')[0]!
   const body = { args: SEARCH, cwd: CWD }
   expect((await request('/read/search', { body, headers: {} })).status).toBe(401)
-  expect((await request('/read/search', { body, headers: { cookie, origin: `http://127.0.0.1:${PORT}` } })).status).toBe(401)
+  expect((await request('/read/search', { body, headers: { cookie, origin: `http://127.0.0.1:${PORT}`, 'x-sam-request': signedIn.pageKey } })).status).toBe(401)
   expect((await request('/read/search', { body, headers: { authorization: `Bearer ${'0'.repeat(64)}` } })).status).toBe(401)
 })
 

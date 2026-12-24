@@ -1,7 +1,8 @@
 import { Link, Outlet } from '@tanstack/react-router'
 import { Monitor, Moon, Sun } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { api, errorText, watchClosed } from '../lib/api'
+import { LOGIN_PATH, api, errorText, navigation, watchClosed } from '../lib/api'
+import { forgetPageKey } from '../lib/page-key'
 import { type ThemeChoice, followSystem, readTheme, saveTheme } from '../lib/theme'
 import { useCentral, useUpdate } from '../lib/queries'
 import { Button } from './ui/button'
@@ -58,7 +59,10 @@ export function AppShell() {
   useEffect(() => watchClosed(), [])
   useEffect(() => followSystem(), [])
   const signOut = (): void => {
-    api('POST', '/dashboard/logout').then(() => location.assign('/dashboard/login'), (error: unknown) => setSignOutError(errorText(error)))
+    api('POST', '/dashboard/logout').then(() => {
+      forgetPageKey()
+      navigation.assign(LOGIN_PATH)
+    }, (error: unknown) => setSignOutError(errorText(error)))
   }
   return (
     <div className="min-h-dvh">

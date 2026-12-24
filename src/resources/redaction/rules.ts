@@ -1,7 +1,7 @@
 // What the edge pipeline treats as secret. Bump RULES_VERSION whenever a rule
 // changes, so the leak scanner knows to re-check rows stored under older rules.
 
-export const RULES_VERSION = 3
+export const RULES_VERSION = 4
 
 export type EntropyMode = 'keyed' | 'strict'
 
@@ -146,25 +146,8 @@ export interface FormatRule {
   readonly pattern: RegExp
 }
 
-/** A line break inside a key: a real one, or the backslash-n a JSON string holds. */
-const PEM_BREAK = String.raw`(?:\r?\n|(?:\\r)?\\n)`
-/** The line number a file reader puts before each line: `     2<tab>` or `2→`. */
-const LINE_NUMBER = String.raw`(?:[ \t]*\d+(?:\t|→))?`
-/**
- * A whole key block, or one cut off before its END line (a Read with a limit,
- * `head`, part of an Edit): then every following line that is only base64,
- * and nothing after them. A passphrase-protected key has `Proc-Type:` and
- * `DEK-Info:` lines and a blank one before its body, which are taken with it.
- * The header alone, as prose mentions it, is no key.
- */
-const PEM_HEADERS = String.raw`(?:${PEM_BREAK}${LINE_NUMBER}[ \t]*[A-Za-z-]{1,32}: [^\r\n\\"]{0,200}){1,4}(?:${PEM_BREAK}${LINE_NUMBER}[ \t]*)?`
-const PEM_PRIVATE_KEY = new RegExp(
-  String.raw`-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----|(?:${PEM_HEADERS})?(?:${PEM_BREAK}${LINE_NUMBER}[ \t]*[A-Za-z0-9+/=]+[ \t]*(?=${PEM_BREAK}|"|$))+)`,
-  'g',
-)
-
+/** Private key blocks are not here: one pattern for them was quadratic, so pem-keys.ts walks the text for them first. */
 export const FORMAT_RULES: readonly FormatRule[] = [
-  { name: 'pem_private_key', pattern: PEM_PRIVATE_KEY },
   { name: 'anthropic_key', pattern: /\bsk-ant-[A-Za-z0-9_-]{20,}/g },
   { name: 'openrouter_key', pattern: /\bsk-or-(?:v1-)?[A-Za-z0-9]{32,}/g },
   { name: 'openai_key', pattern: /\bsk-(?!ant-|or-)(?:proj-)?[A-Za-z0-9_-]{20,}/g },
@@ -172,6 +155,10 @@ export const FORMAT_RULES: readonly FormatRule[] = [
   { name: 'github_token', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})/g },
   { name: 'slack_token', pattern: /\bxox[abposr]-[A-Za-z0-9-]{10,}/g },
   { name: 'google_api_key', pattern: /\bAIza[0-9A-Za-z_-]{35}/g },
+  { name: 'stripe_key', pattern: /\b[rs]k_live_[A-Za-z0-9]{16,}/g },
+  { name: 'gitlab_token', pattern: /\bglpat-[A-Za-z0-9_-]{20,}/g },
+  // The length keeps settings such as npm_config_registry out.
+  { name: 'npm_token', pattern: /\bnpm_[A-Za-z0-9]{36,}/g },
   { name: 'jwt', pattern: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
   // Runs after the full-format rules, so what it finds is a fragment: a model
   // quoting `sk-or-v1-` plus the first few characters of a real key (seen live).
@@ -187,20 +174,44 @@ export const FORMAT_RULES: readonly FormatRule[] = [
 // it, which on a long dotted or base64url run took seconds to minutes (the capture hook was
 // killed and the event lost). The rest of the name after the word is capped at
 // KEY_NAME_TAIL_CHARS for the same reason; no real key name comes near it.
-const KEY_WORD = String.raw`password|passwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credential`
+const KEY_WORD = String.raw`password|passwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|account[_-]?key|credential`
 const KEY_NAME_TAIL_CHARS = 256
 
 /** A key name that suggests its value is a secret: the word anywhere in the text, or a name ending in _pwd. */
 export const SECRET_KEY_NAME = new RegExp(String.raw`${KEY_WORD}|[A-Za-z0-9_]_pwd(?![A-Za-z0-9])`, 'i')
 
+/** Words a quoted value may have and still be taken whole as a passphrase; a longer one is a sentence, and is read as if unquoted. */
+const MAX_PASSPHRASE_WORDS = 8
+
+/**
+ * A value inside `quote`, up to the closing one: spaces and punctuation are
+ * part of it, a line break is not. `escaped` is the same inside a JSON string,
+ * where both quotes have a backslash before them. No match, so the value is
+ * read as if unquoted, when the quote is never closed, when the value starts as
+ * code or a variable does (`"token=" + id + "..."`, `"$TOKEN"`), and when it
+ * already holds a marker, which the closing quote would cut in half.
+ */
+function quotedValue(quote: string, escaped: boolean): string {
+  const plain = String.raw`[^${quote}\\\s]`
+  const escape = escaped ? String.raw`\\(?!${quote})` : String.raw`\\[^\r\n]`
+  const word = `(?:${plain}|${escape})${plain}*(?:${escape}${plain}*)*`
+  const open = escaped ? String.raw`(?<=\\${quote})` : String.raw`(?<=(?<!\\)${quote})`
+  const close = escaped ? String.raw`(?=\\${quote})` : `(?=${quote})`
+  const isValue = String.raw`(?![\s"'\x60,;{}<>$+()\[\]&|?:.=])(?![^${quote}\r\n]*<redacted )`
+  return String.raw`${open}${isValue}${word}(?:[ \t]+${word}){0,${MAX_PASSPHRASE_WORDS - 1}}[ \t]*${close}`
+}
+
+const QUOTED_VALUES = [quotedValue('"', false), quotedValue("'", false), quotedValue('"', true), quotedValue("'", true)].join('|')
+
 export const PREFIXED_RULES: readonly FormatRule[] = [
+  // A raw @ belongs to the password up to the last one before the host, which ends at a `/`, `?`, `#` or quote.
   // Starts at `://` and looks back for the scheme, for the reason above: eating a dotted run first and then looking for `://` was quadratic.
-  { name: 'url_credentials', pattern: /((?<=\b[a-z][a-z0-9+.-]*):\/\/[^\s:/@]+:)([^\s@/]+)(?=@)/gi },
+  { name: 'url_credentials', pattern: /((?<=\b[a-z][a-z0-9+.-]*):\/\/[^\s:/@]+:)([^\s@/]+(?:@[^\s@/?#\\\"'\x60<>]+)*)(?=@)/gi },
   { name: 'bearer_token', pattern: /(\b(?:Bearer|Basic)\s+)([A-Za-z0-9._~+/=-]{16,})/g },
   {
     name: 'keyed_value',
     // Group 1 starts at the word; the part of the name before it is left in place either way, since group 1 is kept.
-    pattern: new RegExp(String.raw`((?:(?:${KEY_WORD})s?[A-Za-z0-9_.-]{0,${KEY_NAME_TAIL_CHARS}}|(?<=[A-Za-z0-9_])_pwd)\b\s*(?:["']\s*)?[:=]\s*["']?)([^\s"'\x60,;{}<>]+)`, 'gi'),
+    pattern: new RegExp(String.raw`((?:(?:${KEY_WORD})s?[A-Za-z0-9_.-]{0,${KEY_NAME_TAIL_CHARS}}|(?<=[A-Za-z0-9_])_pwd)\b\s*(?:\\?["']\s*)?[:=]\s*(?:\\?["'])?)(${QUOTED_VALUES}|[^\s"'\x60,;{}<>]+)`, 'gi'),
   },
 ]
 

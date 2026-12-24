@@ -1,7 +1,7 @@
 // One plain sentence per activity row. The daemon stores kinds, ids and
 // counts only; the words are made here.
 
-import { agentName, deviceName, plural } from './format'
+import { agentName, deviceName, plural, visibleText } from './format'
 import type { ActivityKind, ActivityRow } from './types'
 
 /** What each summary error class means, in the words the page uses. */
@@ -41,7 +41,7 @@ export const KIND_LABELS: Readonly<Record<ActivityKind, string>> = {
   'device-paired': 'Devices joined',
 }
 
-const where = (row: ActivityRow): string => (row.project !== null ? ` in ${row.project}` : '')
+const where = (row: ActivityRow): string => (row.project !== null ? ` in ${visibleText(row.project)}` : '')
 
 export function activitySentence(row: ActivityRow, names: ReadonlyMap<string, string> = new Map()): string {
   const agent = agentName(row.host)

@@ -5,6 +5,7 @@
 // name, never a body, which could echo the input.
 
 import { EmbedError, type Embedder, type FetchFn, parseEmbeddings } from './embedder'
+import { DIRECT } from '../../system/http/direct'
 import { LOCAL_LLM_PREFIX, isLoopbackUrl, llmEndpoint } from './embedding-settings'
 
 export const LOCAL_LLM_TIMEOUT_MS = 60_000
@@ -24,6 +25,7 @@ async function post(fetchFn: FetchFn, endpoint: string, model: string, texts: re
   let response: Response
   try {
     response = await fetchFn(endpoint, {
+      ...DIRECT,
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ model, input: texts, encoding_format: 'float' }),

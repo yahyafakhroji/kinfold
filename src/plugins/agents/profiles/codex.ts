@@ -1,9 +1,11 @@
-// Codex CLI: command hooks in hooks.json under CODEX_HOME (default ~/.codex).
+// Codex CLI: command hooks in hooks.json and the MCP server in config.toml,
+// both under CODEX_HOME (default ~/.codex).
 // Built from the Codex hooks docs (learn.chatgpt.com/docs/hooks, read
-// 2026-10-25) and codex-rs/hooks/src/schema.rs; see src/plugins/adapters/codex.ts.
+// 2026-10-25), codex-rs/hooks/src/schema.rs (see src/plugins/adapters/codex.ts)
+// and the MCP docs (learn.chatgpt.com/docs/extend/mcp, read 2026-12-24).
 // Its observer can run on the user's own `codex` login.
 
-import { CODEX_TRUST_NOTE, codexHookUninstallActions, hostHookInstallActions, hostWiringLine, hostWiringState } from '../host-wiring'
+import { CODEX_TRUST_NOTE, codexInstallActions, codexUninstallActions, codexWiringLine, hostWiringState } from '../host-wiring'
 import type { AgentProfile, Capabilities } from '../profile'
 
 const CAPABILITIES: Capabilities = { capture: 'full', context: { sessionStart: true, prompt: true }, search: true, observer: true }
@@ -18,10 +20,10 @@ export const CODEX_PROFILE: AgentProfile = {
   limit: () => null,
   detection: { binaries: ['codex'], bundles: ['Codex.app'] },
   wiring: {
-    install: async (env) => hostHookInstallActions(env, 'codex'),
-    uninstall: (env) => codexHookUninstallActions(env),
+    install: async (env) => codexInstallActions(env),
+    uninstall: codexUninstallActions,
     state: (env) => hostWiringState(env, 'codex'),
-    line: (env) => hostWiringLine(env, 'codex'),
+    line: codexWiringLine,
   },
   // Codex skips a hook the user has not reviewed in /hooks.
   manualSteps: () => [CODEX_TRUST_NOTE],

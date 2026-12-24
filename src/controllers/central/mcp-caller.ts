@@ -7,6 +7,7 @@ import { readDaemonEndpoint } from '../../resources/daemon-info/daemon-info'
 import { READ_TOOLS } from '../daemon/read-routes'
 import type { ToolCaller, ToolOutcome } from '../mcp/tools'
 import { parseToolOutcome, unavailableOutcome } from '../mcp/outcome'
+import { DIRECT } from '../../system/http/direct'
 
 export const CENTRAL_READ_TIMEOUT_MS = 6_000
 
@@ -32,6 +33,7 @@ export function centralToolCaller(options: CentralCallerOptions): ToolCaller {
     let response: Response
     try {
       response = await fetchFn(`http://127.0.0.1:${endpoint.port}/read/${name}`, {
+        ...DIRECT,
         method: 'POST',
         headers: { authorization: `Bearer ${endpoint.token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ args, cwd: options.cwd }),

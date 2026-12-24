@@ -16,6 +16,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   statSync,
@@ -205,6 +206,41 @@ function removeTemp(temp: string, path: string): void {
   }
 }
 
+/** The temp names a write (writeFileAtomic) and a create below use in the key folder, with the pid that made them. */
+const TEMP_NAME = /^\.[a-z0-9][a-z0-9._-]*\.key\.kinfold-(?:tmp-(\d+)|new-(\d+)-[0-9a-f]+)$/
+
+/** False only when the system says no process has this pid. */
+function mayBeRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error: unknown) {
+    return errnoOf(error) !== 'ESRCH'
+  }
+}
+
+/**
+ * Removes the temp files of runs that were killed before their rename or link:
+ * each holds a whole key. The run that wrote one never got an answer from the
+ * store, so no memory.db depends on it. A live run's file stays. Tidying only:
+ * a failure never stops the write it runs before.
+ */
+function sweepTemps(dir: string): void {
+  try {
+    for (const name of readdirSync(dir)) {
+      const match = TEMP_NAME.exec(name)
+      if (match === null || mayBeRunning(Number(match[1] ?? match[2]))) continue
+      try {
+        unlinkSync(join(dir, name))
+      } catch {
+        // Gone already, or not ours to remove; the next write looks again.
+      }
+    }
+  } catch {
+    // A folder that cannot be listed can still be written to.
+  }
+}
+
 export function createKeyFileStore(dir: string, options: KeyFileOptions): KeyStore {
   const trace = options.trace ?? (() => {})
   const pathOf = (account: string) => keyFilePath(dir, account)
@@ -227,7 +263,10 @@ export function createKeyFileStore(dir: string, options: KeyFileOptions): KeySto
 
   /** Makes the leaf at 0700 when missing; parents get the default mode and are never chmodded. */
   const ensureFolder = (op: string): void => {
-    if (folderExists(op)) return
+    if (folderExists(op)) {
+      sweepTemps(dir)
+      return
+    }
     trace('mkdir folder')
     fsCall(op, dir, () => {
       mkdirSync(dirname(dir), { recursive: true })

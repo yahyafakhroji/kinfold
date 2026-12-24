@@ -25,7 +25,7 @@ import { dbKeyStoreOf } from '../../resources/sqlite/keys'
 import { fileState, maintenancePath } from '../../resources/sqlite/open'
 import { RecoveryCodeError, decodeRecoveryCode, encodeRecoveryCode } from '../../resources/sqlite/recovery'
 import { DATA_DIR_MODE, DATA_FILE_MODE, DB_FILE } from '../../resources/store/data-dir'
-import { type UpdateLock, acquireLock, lockHolder } from '../update/lock'
+import type { UpdateLock } from '../update/lock'
 import { VERSION } from '../../system/version'
 import type { BackupArgs } from './args'
 import { checkHealth, readDaemonInfo } from './daemon-client'
@@ -34,10 +34,10 @@ import { EXIT_FAILED, EXIT_OK } from './install'
 import { keyStoreOf } from './key-store-choice'
 import type { CommandBusy } from '../../resources/install-plan/ports'
 import { PromptCancelled } from './prompt/prompts'
+import { acquireRestoreLock, restoreLockedText } from './restore-lock'
+import { DIRECT } from '../../system/http/direct'
 
 class Refusal extends Error {}
-
-export const RESTORE_LOCK_FILE = 'restore.lock'
 
 export const STATUS_POLL_MS = 500
 /** A restore waits up to 36 s for agent sessions and then copies; past this the command stops watching, the daemon does not stop working. */
@@ -85,7 +85,7 @@ function backedUp(env: InstallEnv, dest: string, manifest: BackupManifest, busy:
 }
 
 async function backupThroughDaemon(env: InstallEnv, daemon: Endpoint, dest: string): Promise<BackupManifest> {
-  const response = await env.fetch(`${daemon.base}/backup`, { headers: { authorization: `Bearer ${daemon.token}` } })
+  const response = await env.fetch(`${daemon.base}/backup`, { ...DIRECT, headers: { authorization: `Bearer ${daemon.token}` } })
   if (response.status !== 200 || response.body === null) throw await refusalOf(response, 'GET /backup')
   const partial = `${dest}.partial`
   rmSync(partial, { force: true })
@@ -177,13 +177,13 @@ function sayOutcome(env: InstallEnv, lines: readonly string[], busy: CommandBusy
 
 async function restoreThroughDaemon(env: InstallEnv, daemon: Endpoint, file: string, key: string | null, busy: CommandBusy | undefined): Promise<void> {
   const authorization = `Bearer ${daemon.token}`
-  const uploaded = await env.fetch(`${daemon.base}/restore/upload`, { method: 'POST', headers: { authorization, 'content-type': 'application/octet-stream' }, body: Bun.file(file) })
+  const uploaded = await env.fetch(`${daemon.base}/restore/upload`, { ...DIRECT, method: 'POST', headers: { authorization, 'content-type': 'application/octet-stream' }, body: Bun.file(file) })
   if (uploaded.status !== 200) throw await refusalOf(uploaded, 'POST /restore/upload')
   const answer: unknown = await uploaded.json()
   if (!isRecord(answer) || typeof answer.upload !== 'string') throw new Refusal('the daemon did not name the upload')
   // The code travels in this one request body, in its canonical spelling, and nowhere else.
   const body = JSON.stringify(key === null ? { upload: answer.upload } : { upload: answer.upload, code: encodeRecoveryCode(key) })
-  const started = await env.fetch(`${daemon.base}/restore`, { method: 'POST', headers: { authorization, 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+  const started = await env.fetch(`${daemon.base}/restore`, { ...DIRECT, method: 'POST', headers: { authorization, 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
   if (started.status !== 202) throw await refusalOf(started, 'POST /restore')
   await followDaemon(env, daemon, busy, 'the restore')
 }
@@ -193,7 +193,7 @@ async function followDaemon(env: InstallEnv, daemon: Endpoint, busy: CommandBusy
   const authorization = `Bearer ${daemon.token}`
   const deadline = env.now() + STATUS_WAIT_MS
   for (;;) {
-    const response = await env.fetch(`${daemon.base}/restore/status`, { headers: { authorization }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+    const response = await env.fetch(`${daemon.base}/restore/status`, { ...DIRECT, headers: { authorization }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
     const status = response.status === 200 ? statusOf(await response.json().catch(() => null)) : null
     if (status?.state === 'done') {
       sayOutcome(env, status.lines, busy)
@@ -208,10 +208,9 @@ async function followDaemon(env: InstallEnv, daemon: Endpoint, busy: CommandBusy
 /** Two restores with the daemon down would share restore-staging/: one at a time. */
 function takeRestoreLock(env: InstallEnv): UpdateLock {
   mkdirSync(env.dataDir, { recursive: true, mode: DATA_DIR_MODE })
-  const lock = acquireLock(env.dataDir, RESTORE_LOCK_FILE)
+  const lock = acquireRestoreLock(env.dataDir)
   if (lock !== null) return lock
-  const holder = lockHolder(env.dataDir, RESTORE_LOCK_FILE)
-  throw new Refusal(`another kinfold restore is running${holder === null ? '' : ` (pid ${holder})`}; wait for it to finish, then restore again. Nothing was changed`)
+  throw new Refusal(restoreLockedText(env.dataDir))
 }
 
 async function restoreIntoStore(env: InstallEnv, file: string, key: string | null, busy: CommandBusy | undefined): Promise<void> {
@@ -230,10 +229,11 @@ async function restore(env: InstallEnv, file: string): Promise<void> {
   if (existsSync(maintenancePath(join(env.dataDir, DB_FILE)))) throw new Refusal(CUT_SHORT)
   const daemon = await runningDaemon(env)
   if (manifest.encrypted && daemon === null && keyStoreOf(env) === null) throw new Refusal('this backup is encrypted, and there is no key store here to keep its key in')
-  // Taken before the code is asked for, so a second restore is refused at once; the daemon serialises its own.
+  // Taken before the code is asked for, so a second restore is refused at once; the daemon takes it for its own.
   const lock = daemon === null ? takeRestoreLock(env) : null
   try {
     const key = manifest.encrypted ? await readKey(env) : null
+    if (lock?.held() === false) throw new Refusal('the recovery code took too long, or another restore started meanwhile; nothing was changed. Run it again')
     const busy = env.ui?.busy('restoring the memory')
     try {
       if (daemon === null) await restoreIntoStore(env, source, key, busy)
@@ -258,7 +258,7 @@ async function undo(env: InstallEnv): Promise<void> {
       sayOutcome(env, outcome.lines, busy)
       env.out('the daemon is not running; start it when you are ready')
     } else {
-      const started = await env.fetch(`${daemon.base}/restore/undo`, { method: 'POST', headers: { authorization: `Bearer ${daemon.token}` }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      const started = await env.fetch(`${daemon.base}/restore/undo`, { ...DIRECT, method: 'POST', headers: { authorization: `Bearer ${daemon.token}` }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
       if (started.status !== 202) throw await refusalOf(started, 'POST /restore/undo')
       await followDaemon(env, daemon, busy, 'the switch back')
     }

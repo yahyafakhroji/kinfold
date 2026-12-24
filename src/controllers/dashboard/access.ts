@@ -1,14 +1,18 @@
 // Which credential each route accepts, and the extra checks a cookie request
 // must pass. Existing API routes keep the Bearer token and never start taking
 // the cookie; only the routes the dashboard calls take either. A browser
-// sends the cookie on its own, so a state-changing cookie request must also
-// prove it came from our page: an exact Origin and a custom header that a
-// cross-site form or a simple fetch cannot add without a CORS preflight,
-// which this server never answers. A few GETs change something too (a backup
+// sends the cookie on its own, and to every port of 127.0.0.1, so it never
+// counts alone: the page sends its session's page key (auth.ts) in a custom
+// header, which no other page can read, and which a cross-site form or a
+// simple fetch cannot add without a CORS preflight, which this server never
+// answers. A state-changing request also needs our exact Origin. A few GETs change something too (a backup
 // download records a backup, the update view uses up its banner, the central
-// check calls the hub), and the cookie's SameSite rule ignores the port, so a
-// page on another 127.0.0.1 port could send them with the cookie. Those GETs
-// must come from our own origin as the browser itself reports it.
+// check calls the hub, the model list starts a CLI), and the cookie's SameSite
+// rule ignores the port, so a page on another 127.0.0.1 port could send them
+// with the cookie. Those GETs must come from our own origin as the browser
+// itself reports it. Two things the browser asks for itself, with none of the
+// page's headers: the page's own address, which holds no data, and the two
+// files the page offers, which need a one-use ticket the page asked for.
 
 import { type DashboardAuth, sessionFromCookie } from './auth'
 
@@ -38,29 +42,36 @@ export function dashboardOrigin(port: number): string {
   return `http://127.0.0.1:${port}`
 }
 
-/** Origin, custom header; the Host check already ran before this. */
+const hasOwnOrigin = (request: Request, port: number): boolean => request.headers.get('origin') === dashboardOrigin(port)
+
+/** What a sign-in needs, before the page has a key: Origin, custom header; the Host check already ran before this. */
 export function isOwnPageRequest(request: Request, port: number): boolean {
-  return request.headers.get('origin') === dashboardOrigin(port) && request.headers.get(REQUEST_HEADER) === '1'
+  return hasOwnOrigin(request, port) && request.headers.get(REQUEST_HEADER) === '1'
 }
 
 export function isStateChanging(method: string): boolean {
   return !SAFE_METHODS.has(method)
 }
 
-/** GETs with a side effect: /backup snapshots the store and records a backup, /update shows its banner once, /central/status?check=1 calls the hub. */
-const SIDE_EFFECT_READS = new Set(['/backup', '/update', '/central/status'])
+/** The page's own address, in both spellings: the browser opens it with the cookie only. */
+const APP_PAGES: ReadonlySet<string> = new Set(['/dashboard', '/dashboard/'])
+
+/** The files the page offers. With the cookie each needs `?ticket=`; the CLI's token needs none. */
+export const DOWNLOADS: ReadonlySet<string> = new Set(['/backup', '/dashboard/daemon-log'])
+
+/** GETs with a side effect: /backup snapshots the store and records a backup, /update shows its banner once, /central/status?check=1 calls the hub, /observer/models starts an agent's CLI or asks a model service. */
+const SIDE_EFFECT_READS = new Set(['/backup', '/update', '/central/status', '/observer/models'])
 
 /**
  * Whether a GET came from our own page. Sec-Fetch-Site is set by the browser
  * and a page cannot change it; a page on another port of 127.0.0.1 reads
  * `same-site`, never `same-origin`. A browser too old to send it must show
- * our page's header and Origin, or a Referer on our origin (the Download
- * link is a plain navigation, which carries neither of the first two).
+ * our Origin, or a Referer on it.
  */
 export function isOwnPageRead(request: Request, port: number): boolean {
   const site = request.headers.get('sec-fetch-site')
   if (site !== null) return site === 'same-origin'
-  if (isOwnPageRequest(request, port)) return true
+  if (hasOwnOrigin(request, port)) return true
   return request.headers.get('referer')?.startsWith(`${dashboardOrigin(port)}/`) === true
 }
 
@@ -81,10 +92,21 @@ export function checkAccess(request: Request, access: Access, deps: AccessDeps):
     if (access === 'cookie' || !deps.hasToken(authorization)) return { ok: false, status: 401, error: 'unauthorized' }
     return { ok: true, via: 'token' }
   }
-  if (access === 'token' || !deps.auth.hasSession(sessionFromCookie(request.headers.get('cookie')))) {
-    return { ok: false, status: 401, error: 'unauthorized' }
+  const session = sessionFromCookie(request.headers.get('cookie'))
+  if (access === 'token' || !deps.auth.hasSession(session)) return { ok: false, status: 401, error: 'unauthorized' }
+  return checkPage(request, session, deps)
+}
+
+/** What a request with a live session must show besides the cookie. */
+function checkPage(request: Request, session: string | null, deps: AccessDeps): AccessResult {
+  const url = new URL(request.url)
+  const changes = isStateChanging(request.method)
+  if (changes ? !hasOwnOrigin(request, deps.port) : SIDE_EFFECT_READS.has(url.pathname) && !isOwnPageRead(request, deps.port)) return { ok: false, status: 403, error: 'forbidden origin' }
+  if (!changes && APP_PAGES.has(url.pathname)) return { ok: true, via: 'cookie' }
+  if (!changes && DOWNLOADS.has(url.pathname)) {
+    return deps.auth.redeemDownload(session, url.pathname, url.searchParams.get('ticket'))
+      ? { ok: true, via: 'cookie' }
+      : { ok: false, status: 401, error: 'this download was already started or waited too long; start it again from the dashboard' }
   }
-  if (isStateChanging(request.method) && !isOwnPageRequest(request, deps.port)) return { ok: false, status: 403, error: 'forbidden origin' }
-  if (!isStateChanging(request.method) && SIDE_EFFECT_READS.has(new URL(request.url).pathname) && !isOwnPageRead(request, deps.port)) return { ok: false, status: 403, error: 'forbidden origin' }
-  return { ok: true, via: 'cookie' }
+  return deps.auth.hasPageKey(session, request.headers.get(REQUEST_HEADER)) ? { ok: true, via: 'cookie' } : { ok: false, status: 401, error: 'unauthorized' }
 }

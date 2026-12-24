@@ -4,8 +4,9 @@
 // that was killed. It names states and choices only; a key never goes in it.
 
 import { readFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { isRecord } from '../../system/contract/event'
-import { writeFileAtomic } from '../../system/fs/atomic'
+import { syncDirectoryIfPossible, writeFileAtomic } from '../../system/fs/atomic'
 import { maintenancePath } from '../sqlite/open'
 import { DATA_FILE_MODE } from '../store/data-dir'
 import type { BackupManifest } from './archive'
@@ -28,8 +29,15 @@ export interface RestoreJournal {
   abandoned?: boolean
 }
 
+/** The name too, before the run's next step: after a power loss the journal must not be older than what the files and keys show. */
+function writeJournal(dbPath: string, journal: RestoreJournal | UndoJournal): void {
+  const marker = maintenancePath(dbPath)
+  writeFileAtomic(marker, `${JSON.stringify(journal)}\n`, DATA_FILE_MODE)
+  syncDirectoryIfPossible(dirname(marker))
+}
+
 export function writeRestoreJournal(dbPath: string, journal: RestoreJournal): void {
-  writeFileAtomic(maintenancePath(dbPath), `${JSON.stringify(journal)}\n`, DATA_FILE_MODE)
+  writeJournal(dbPath, journal)
 }
 
 /** The marker's content when it is a restore's; null for a missing or unreadable marker and for any other operation. */
@@ -76,7 +84,7 @@ export interface UndoJournal {
 }
 
 export function writeUndoJournal(dbPath: string, journal: UndoJournal): void {
-  writeFileAtomic(maintenancePath(dbPath), `${JSON.stringify(journal)}\n`, DATA_FILE_MODE)
+  writeJournal(dbPath, journal)
 }
 
 const isKind = (value: unknown): value is StoreKind => value === 'plain' || value === 'encrypted'

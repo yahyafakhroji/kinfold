@@ -96,7 +96,7 @@ test('the Claude runner runs an npm claude.cmd as node plus its script, with the
   const node = place('node.exe')
   const dataDir = join(npmDir, 'data')
   const seen: SpawnRequest[] = []
-  const reply = JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'OK', modelUsage: {}, usage: {} })
+  const reply = JSON.stringify([{ type: 'system', subtype: 'init', tools: [] }, { type: 'result', subtype: 'success', is_error: false, result: 'OK', modelUsage: {}, usage: {} }])
   const runner = createClaudeCliRunner({
     dataDir, model: 'haiku', which: () => shim, parentEnv: { PATH: npmDir },
     spawn: async (request) => {

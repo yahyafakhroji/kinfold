@@ -5,6 +5,7 @@
 import { readDaemonEndpoint } from '../../resources/daemon-info/daemon-info'
 import type { CentralStatus } from './daemon-central'
 import { centralModeOf } from '../../resources/central/mode'
+import { DIRECT } from '../../system/http/direct'
 
 export interface StatusEnv {
   dataDir: string
@@ -18,7 +19,7 @@ async function askDaemon(env: StatusEnv): Promise<CentralStatus | null> {
   const endpoint = readDaemonEndpoint(env.dataDir)
   if (endpoint === null) return null
   try {
-    const response = await env.fetch(`http://127.0.0.1:${endpoint.port}/central/status?check=1`, { headers: { authorization: `Bearer ${endpoint.token}` }, signal: AbortSignal.timeout(STATUS_TIMEOUT_MS) })
+    const response = await env.fetch(`http://127.0.0.1:${endpoint.port}/central/status?check=1`, { ...DIRECT, headers: { authorization: `Bearer ${endpoint.token}` }, signal: AbortSignal.timeout(STATUS_TIMEOUT_MS) })
     return response.status === 200 ? ((await response.json()) as CentralStatus) : null
   } catch {
     return null

@@ -3,6 +3,7 @@
 // only into the headers the caller builds; no detail written here quotes a
 // header, the request or the answer.
 
+import { directIfLocal } from '../endpoint'
 import { ObserverError } from '../types'
 
 export const DEFAULT_HTTP_TIMEOUT_MS = 120_000
@@ -55,6 +56,7 @@ export async function postJson(request: JsonPost): Promise<unknown> {
   let response: Response
   try {
     response = await request.fetch(request.url, {
+      ...directIfLocal(request.url),
       method: 'POST',
       headers: { ...request.headers, 'content-type': 'application/json' },
       body: JSON.stringify(request.body),

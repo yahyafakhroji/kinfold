@@ -2,13 +2,14 @@ import { afterEach, expect, test } from 'bun:test'
 import { fakeTerminal } from './prompt/fake-terminal'
 import { runFramed } from '../../install/prompt/frame'
 import { decodeKeys } from '../../install/prompt/keys'
-import { copyFileSync, existsSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, fstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { templateStore } from '../../../resources/tests/backup/store-templates.test-support'
 import { seedObservation } from '../../../resources/tests/context/test-support'
 import { T0, seedSession } from '../../../resources/tests/observer/test-support'
 import { DB_KEY_NEXT_REF, DB_KEY_REF } from '../../../resources/secrets/credentials'
 import { backupPath } from '../../../resources/sqlite/convert'
+import { stagingDir } from '../../../resources/backup/restore'
 import { type DbKeyStore, NO_DB_KEYS, newDbKey } from '../../../resources/sqlite/keys'
 import { fileState, maintenancePath, openEncrypted, openPlain } from '../../../resources/sqlite/open'
 import { decodeRecoveryCode, encodeRecoveryCode } from '../../../resources/sqlite/recovery'
@@ -25,6 +26,8 @@ import { stubDiskCheck } from '../../install/disk/stub-check'
 import { recordingKeyStore } from './test-support'
 import { LAUNCHCTL } from '../../install/launch-agent'
 import { LSOF } from '../../install/service/launch-agent-service'
+import { diskSync } from '../../../system/fs/atomic'
+import { posixOnly } from '../../../../test/platform-guards'
 
 const worlds: FakeWorld[] = []
 afterEach(async () => {
@@ -129,6 +132,14 @@ test('if moving the new key into db-key fails after a good rekey, nothing is del
   const next = w.keychainValues.get(DB_KEY_NEXT_REF)!
   expect(w.keychain.has(DB_KEY_NEXT_REF)).toBe(true)
   expect(rows(openEncrypted(path, next))).toBe(10)
+  // The Keychain replaces an item by deleting it first, so db-key is gone too: resume must not need it.
+  expect(w.keychain.has(DB_KEY_REF)).toBe(false)
+  expect(await runKeyCommand(env, 'resume')).toBe(EXIT_OK)
+  expect(w.out).toContain('the rekey had finished; its last step is done now')
+  expect(w.keychainValues.get(DB_KEY_REF)).toBe(next)
+  expect(w.keychain.has(DB_KEY_NEXT_REF)).toBe(false)
+  expect(existsSync(maintenancePath(path))).toBe(false)
+  expect(rows(openEncrypted(path, next))).toBe(10)
 })
 
 test('kinfold decrypt asks for the word, stores plaintext again and deletes the key', async () => {
@@ -185,6 +196,95 @@ test('encrypt waits for an agent session to let go of the store, then converts',
   expect(sleeps).toBe(3)
   expect(w.out.some((line) => line.startsWith('waiting up to 36 s for agent sessions to let go of memory.db'))).toBe(true)
   expect(fileState(path)).toBe('encrypted')
+})
+
+// ---- Another run that finishes while this one waits at a prompt ------------------
+
+/** Puts `key` in the fake Keychain, as another run would. */
+function storeInKeychain(w: FakeWorld, ref: string, key: string): void {
+  w.keychain.add(ref)
+  w.keychainValues.set(ref, key)
+}
+
+test('encrypt left at its prompt while another run encrypts the store refuses, and the other key stays', async () => {
+  const other = newDbKey()
+  const setup = world(null)
+  const { w, path } = setup
+  const env: InstallEnv = { ...setup.env, io: { ...setup.env.io, ask: async (...args) => {
+    storeInKeychain(w, DB_KEY_REF, other)
+    rekeyByHand(path, null, other)
+    return setup.env.io.ask(...args)
+  } } }
+  expect(await runKeyCommand(env, 'encrypt')).toBe(EXIT_FAILED)
+  expect(w.out.at(-1)).toBe('kinfold encrypt: memory.db is already encrypted')
+  expect(w.keychainValues.get(DB_KEY_REF)).toBe(other)
+  expect(rows(openEncrypted(path, other))).toBe(10)
+  expect(existsSync(maintenancePath(path))).toBe(false)
+})
+
+test('encrypt left at its prompt does not write over a db-key that appeared meanwhile', async () => {
+  const other = newDbKey()
+  const setup = world(null)
+  const { w, path } = setup
+  const env: InstallEnv = { ...setup.env, io: { ...setup.env.io, ask: async (...args) => {
+    storeInKeychain(w, DB_KEY_REF, other)
+    return setup.env.io.ask(...args)
+  } } }
+  expect(await runKeyCommand(env, 'encrypt')).toBe(EXIT_FAILED)
+  expect(w.out.at(-1)).toContain(`already holds ${DB_KEY_REF}`)
+  expect(w.keychainValues.get(DB_KEY_REF)).toBe(other)
+  expect(fileState(path)).toBe('plain')
+  expect(existsSync(maintenancePath(path))).toBe(false)
+})
+
+test('a run whose marker appeared during the prompt keeps it, and the keys it wrote', async () => {
+  const old = newDbKey()
+  const next = newDbKey()
+  const setup = world(old)
+  const { w, path } = setup
+  const marker = JSON.stringify({ op: 'restore', pid: process.ppid, startedAt: 0, previous: 'encrypted', encrypted: true, keepPrevious: false, settings: {} })
+  const env: InstallEnv = { ...setup.env, io: { ...setup.env.io, ask: async (...args) => {
+    writeFileSync(maintenancePath(path), marker)
+    storeInKeychain(w, DB_KEY_NEXT_REF, next)
+    return setup.env.io.ask(...args)
+  } } }
+  expect(await runKeyCommand(env, 'rekey')).toBe(EXIT_FAILED)
+  expect(w.out.at(-1)).toBe(`kinfold rekey: a kinfold restore is running (pid ${process.ppid}); wait for it`)
+  expect(readFileSync(maintenancePath(path), 'utf8')).toBe(marker)
+  expect(w.keychainValues.get(DB_KEY_NEXT_REF)).toBe(next)
+  expect(w.keychainValues.get(DB_KEY_REF)).toBe(old)
+})
+
+test('rekey does not write over db-key-next when that is the key that opens the store', async () => {
+  const stale = newDbKey()
+  const { w, env, path } = world(stale)
+  const live = newDbKey()
+  // A rekey that converted the store, whose marker someone removed by hand.
+  rekeyByHand(path, stale, live)
+  storeInKeychain(w, DB_KEY_NEXT_REF, live)
+  expect(await runKeyCommand(env, 'rekey')).toBe(EXIT_FAILED)
+  expect(w.out.at(-1)).toContain('does not open memory.db; nothing changed')
+  expect(w.keychainValues.get(DB_KEY_NEXT_REF)).toBe(live)
+  expect(rows(openEncrypted(path, live))).toBe(10)
+})
+
+posixOnly('folder fsync')('the marker is on disk, whole, before a key is written or the store changes', async () => {
+  const { w, env, path } = world(null)
+  const real = diskSync.fsync
+  const seen: string[] = []
+  diskSync.fsync = (fd) => {
+    if (seen.length < 2) {
+      const marker = JSON.parse(readFileSync(maintenancePath(path), 'utf8')) as Journal
+      seen.push(`${fstatSync(fd).isDirectory() ? 'folder' : 'marker'}: ${marker.op}, key ${w.keychain.has(DB_KEY_REF)}, store ${fileState(path)}`)
+    }
+    real(fd)
+  }
+  try {
+    expect(await runKeyCommand(env, 'encrypt')).toBe(EXIT_OK)
+  } finally {
+    diskSync.fsync = real
+  }
+  expect(seen).toEqual(['marker: encrypt, key false, store plain', 'folder: encrypt, key false, store plain'])
 })
 
 // ---- Runs that were cut short, and kinfold key resume --------------------------
@@ -246,6 +346,52 @@ test('encrypt killed before it touched the file: resume undoes the key and clear
   expect(rows(openPlain(path))).toBe(10)
 })
 
+/** The first part of memory.db under the backup's name, as a kill during the copy leaves it. */
+function cutShortBackup(path: string): void {
+  const whole = readFileSync(path)
+  writeFileSync(backupPath(path), whole.subarray(0, Math.floor(whole.length / 2)))
+}
+
+test('encrypt killed while its backup was being copied: resume proves the store is untouched, removes the part copy and clears the marker', async () => {
+  const { w, env, path } = world(null)
+  storeInKeychain(w, DB_KEY_REF, newDbKey())
+  journal(path, { op: 'encrypt', source: null, target: DB_KEY_REF })
+  cutShortBackup(path)
+  expect(await runKeyCommand(env, 'resume')).toBe(EXIT_OK)
+  expect(w.out).toContain('the encrypt had not changed memory.db; it is as it was, and the unfinished backup is removed')
+  expect(existsSync(backupPath(path))).toBe(false)
+  expect(existsSync(maintenancePath(path))).toBe(false)
+  expect(w.keychain.has(DB_KEY_REF)).toBe(false)
+  expect(fileState(path)).toBe('plain')
+  expect(rows(openPlain(path))).toBe(10)
+})
+
+test('rekey killed while its backup was being copied: the store keeps its key and the new one goes', async () => {
+  const old = newDbKey()
+  const { w, env, path } = world(old)
+  storeInKeychain(w, DB_KEY_NEXT_REF, newDbKey())
+  journal(path, { op: 'rekey', source: DB_KEY_REF, target: DB_KEY_NEXT_REF })
+  cutShortBackup(path)
+  expect(await runKeyCommand(env, 'resume')).toBe(EXIT_OK)
+  expect(existsSync(backupPath(path))).toBe(false)
+  expect(w.keychainValues.get(DB_KEY_REF)).toBe(old)
+  expect(w.keychain.has(DB_KEY_NEXT_REF)).toBe(false)
+  expect(rows(openEncrypted(path, old))).toBe(10)
+})
+
+test('a part backup beside a store that no longer opens with the old key is kept', async () => {
+  const { w, env, path } = world(null)
+  const key = newDbKey()
+  storeInKeychain(w, DB_KEY_REF, key)
+  journal(path, { op: 'encrypt', source: null, target: DB_KEY_REF })
+  cutShortBackup(path)
+  rekeyByHand(path, null, key)
+  expect(await runKeyCommand(env, 'resume')).toBe(EXIT_FAILED)
+  expect(existsSync(backupPath(path))).toBe(true)
+  expect(w.keychainValues.get(DB_KEY_REF)).toBe(key)
+  expect(existsSync(maintenancePath(path))).toBe(true)
+})
+
 test('rekey killed after the conversion, before the key moved: resume moves db-key-next into db-key', async () => {
   const old = newDbKey()
   const { w, env, path } = world(old)
@@ -260,12 +406,53 @@ test('rekey killed after the conversion, before the key moved: resume moves db-k
   expect(rows(openEncrypted(path, key))).toBe(10)
 })
 
+test('decrypt killed after its key went, before the marker did: resume clears the marker', async () => {
+  const { w, env, path } = world(null)
+  journal(path, { op: 'decrypt', source: DB_KEY_REF, target: null })
+  expect(await runKeyCommand(env, 'resume')).toBe(EXIT_OK)
+  expect(w.out).toContain('the decrypt had finished; its last step is done now')
+  expect(existsSync(maintenancePath(path))).toBe(false)
+  expect(rows(openPlain(path))).toBe(10)
+})
+
+test('a backup whose key is gone is kept: resume refuses rather than read it as plaintext', async () => {
+  const key = newDbKey()
+  const { w, env, path } = world(key)
+  w.keychain.delete(DB_KEY_REF)
+  w.keychainValues.delete(DB_KEY_REF)
+  journal(path, { op: 'decrypt', source: DB_KEY_REF, target: null })
+  copyFileSync(path, backupPath(path))
+  expect(await runKeyCommand(env, 'resume')).toBe(EXIT_FAILED)
+  expect(w.out.at(-1)).toBe(`kinfold resume: the Keychain has no ${DB_KEY_REF}`)
+  expect(rows(openEncrypted(backupPath(path), key))).toBe(10)
+  expect(existsSync(maintenancePath(path))).toBe(true)
+})
+
+test('with no run to resume, resume removes the snapshot a killed restore had staged, unless a restore is running', async () => {
+  const { w, env, path } = world(null)
+  const staged = join(stagingDir(w.dataDir), DB_FILE)
+  mkdirSync(stagingDir(w.dataDir), { mode: 0o700 })
+  writeFileSync(staged, 'a staged snapshot')
+  // A live process other than this one: the parent that runs the tests.
+  writeFileSync(join(w.dataDir, 'restore.lock'), `${process.ppid}\n${Date.now()}\n`)
+  expect(await runKeyCommand(env, 'resume')).toBe(EXIT_OK)
+  expect(existsSync(staged)).toBe(true)
+  writeFileSync(join(w.dataDir, 'restore.lock'), `${DEAD_PID}\n${Date.now()}\n`)
+  expect(await runKeyCommand(env, 'resume')).toBe(EXIT_OK)
+  expect(w.out.at(-1)).toBe('removed the copy of a backup that a restore cut short had left; memory.db was not touched')
+  expect(existsSync(stagingDir(w.dataDir))).toBe(false)
+  expect(existsSync(join(w.dataDir, 'restore.lock'))).toBe(false)
+  expect(rows(openPlain(path))).toBe(10)
+})
+
 test('while a run is cut short, the other commands refuse and point at resume; a backup that does not open is never deleted', async () => {
   const { w, env, path } = world(null)
   journal(path, { op: 'encrypt', source: null, target: DB_KEY_REF })
   expect(await runKeyCommand(env, 'encrypt')).toBe(EXIT_FAILED)
   expect(w.out.at(-1)).toBe('kinfold encrypt: a kinfold encrypt was cut short; run kinfold key resume first')
+  // memory.db does not open either, so the backup may be all there is.
   writeFileSync(backupPath(path), Buffer.alloc(4096, 0x11))
+  writeFileSync(path, Buffer.alloc(8192, 0x5a))
   expect(await runKeyCommand(env, 'resume')).toBe(EXIT_FAILED)
   expect(w.out.at(-1)).toContain('does not open with the old key; nothing was changed')
   expect(existsSync(backupPath(path))).toBe(true)

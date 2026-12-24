@@ -140,6 +140,22 @@ test('the probe uses <binary> --version with a 5 s timeout and the child env', a
   expect(probe.env).toEqual(cliEnv(PARENT_ENV, adapter.extraEnv))
 })
 
+test('a run given the CLI build that was checked refuses another version or path, before anything but the probe is spawned', async () => {
+  const { adapter, cleanups } = harness()
+  const checked = { version: '1.2.3', binaryPath: '/opt/bin/fakecli' }
+  expect((await runner(adapter, recordingSpawn([VERSION_OK, { stdout: OK_OUTPUT }])).run(PROMPT, checked)).text).toBe('{"observations":[]}')
+  cleanups.length = 0
+  for (const other of [{ ...checked, version: '1.2.2' }, { ...checked, binaryPath: '/usr/local/bin/fakecli' }]) {
+    const spawn = recordingSpawn([VERSION_OK, { stdout: OK_OUTPUT }])
+    const error = await failure(runner(adapter, spawn).run(PROMPT, other))
+    expect(error.errorClass).toBe('config_invalid')
+    expect(error.detail).toBe('codex-cli changed after its safety check')
+    expect(spawn.requests.map((request) => request.cmd)).toEqual([['/opt/bin/fakecli', '--version']])
+  }
+  expect(cleanups).toEqual([])
+  expect(runFolders()).toEqual([])
+})
+
 // failures: classes, details and the finally paths
 
 test('a parse error throws bad_response, removes the folder, and cleanup gets a null session id', async () => {

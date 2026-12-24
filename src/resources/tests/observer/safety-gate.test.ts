@@ -48,7 +48,8 @@ function harness(probe: () => CliProbe | Promise<CliProbe>, verdict: () => Plant
 }
 
 const KEY = { provider: 'codex-cli', cliVersion: '0.50.0', binaryPath: BINARY } as const
-const probeOk = (): CliProbe => ({ version: KEY.cliVersion, binaryPath: BINARY })
+const CLI: CliProbe = { version: KEY.cliVersion, binaryPath: BINARY }
+const probeOk = (): CliProbe => CLI
 
 test('claude-cli and openrouter pass with no probe and no runner built', async () => {
   const { h, gate } = harness(probeOk, () => ({ ok: true }))
@@ -67,7 +68,7 @@ test('no record: probes, runs the planted check once, records the pass and reset
   markFailed(temp.store.db, [id], T0)
 
   const { h, gate } = harness(probeOk, () => ({ ok: true }))
-  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true })
+  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true, cli: CLI })
   expect(h.probes).toBe(1)
   expect(h.checks).toBe(1)
   expect(getSafety(temp.store.db, KEY)).toEqual({ ...KEY, status: 'passed', errorClass: null, checkedAt: 500 })
@@ -94,7 +95,7 @@ test('a failed record returns not-ok with its class: probe only, no planted chec
 test('a passed record returns ok with no planted check', async () => {
   recordSafety(temp.store.db, KEY, 'passed', null, 1)
   const { h, gate } = harness(probeOk, () => ({ ok: false, errorClass: 'safety_check_failed' }))
-  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true })
+  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true, cli: CLI })
   expect(h.checks).toBe(0)
 })
 
@@ -102,9 +103,9 @@ test('a changed version or binary path is a new key that gets its own planted ch
   recordSafety(temp.store.db, KEY, 'failed', 'tool_attempt', 1)
   let probe = { version: '0.51.0', binaryPath: BINARY }
   const { h, gate } = harness(() => probe, () => ({ ok: true }))
-  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true })
+  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true, cli: probe })
   probe = { version: '0.51.0', binaryPath: '/opt/homebrew/bin/codex' }
-  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true })
+  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true, cli: probe })
   expect(h.checks).toBe(2)
   // the first pass retires the old failed row, leaving one passed row per key
   expect(listSafety(temp.store.db)).toHaveLength(2)
@@ -174,7 +175,7 @@ test('probeFailures lists the last probe failure per provider and drops it once 
   expect(gate.probeFailures()).toEqual([{ provider: 'codex-cli', errorClass: 'cli_missing' }])
   expect(listSafety(temp.store.db)).toEqual([])
   failing = false
-  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true })
+  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true, cli: CLI })
   expect(gate.probeFailures()).toEqual([])
 })
 
@@ -182,7 +183,7 @@ test('a passed version in use again after a newer one failed is the newest row, 
   recordSafety(temp.store.db, KEY, 'passed', null, 1)
   recordSafety(temp.store.db, { ...KEY, cliVersion: '0.51.0' }, 'failed', 'tool_attempt', 2)
   const { h, gate } = harness(probeOk, () => ({ ok: true }))
-  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true })
+  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true, cli: CLI })
   expect(h.checks).toBe(0)
   expect(latestSafety(temp.store.db, 'codex-cli')).toMatchObject({ cliVersion: KEY.cliVersion, status: 'passed' })
   expect(getSafety(temp.store.db, { ...KEY, cliVersion: '0.51.0' })?.status).toBe('failed')
@@ -200,7 +201,7 @@ test('a check cut short by a timeout records no verdict, waits, and is tried aga
   expect(h.checks).toBe(1)
   now += 60_000
   verdict = { ok: true }
-  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true })
+  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true, cli: CLI })
   expect(h.checks).toBe(2)
   expect(gate.probeFailures()).toEqual([])
 })
@@ -222,7 +223,7 @@ test('an unfinished check of one version is forgotten once another version has a
   version = '0.51.0'
   verdict = { ok: true }
   // The old version's wait does not hold the new one back.
-  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true })
+  expect(await gate.check(settings('codex-cli'))).toEqual({ ok: true, cli: { ...CLI, version } })
   expect(gate.probeFailures()).toEqual([])
 })
 

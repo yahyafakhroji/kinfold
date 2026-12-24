@@ -7,11 +7,11 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { type ColumnDef, type RowData, flexRender, tableFeatures, useTable } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react'
-import { type ReactNode, useEffect, useId, useState } from 'react'
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { errorText, get, queryString } from '../lib/api'
 import { cn } from '../lib/cn'
 import { count } from '../lib/format'
-import { type ListSearch, apiParams, withFilter } from '../lib/list-search'
+import { type ListSearch, apiParams, atPage, withFilter } from '../lib/list-search'
 import type { ListPage } from '../lib/types'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -42,7 +42,8 @@ export interface ListViewProps<T> {
   noun: string
   endpoint: string
   search: ListSearch
-  onSearch: (next: ListSearch) => void
+  /** `replace` is for a view the reader never asked for: it takes the place of the current history entry. */
+  onSearch: (next: ListSearch, how?: { replace: boolean }) => void
   columns: ListColumn<T>[]
   rowId: (row: T) => number
   defaultSort: string
@@ -100,6 +101,13 @@ export function ListView<T extends RowData>(props: ListViewProps<T>) {
     queryFn: () => get<ListPage<T>>(`${endpoint}${queryString(params)}`),
     placeholderData: keepPreviousData,
   })
+  // Rows were removed, or the link is old: the page asked for is past the end, so go to the last one there is.
+  const answer = query.isPlaceholderData ? undefined : query.data
+  const lastPage = answer === undefined ? 1 : Math.max(1, Math.ceil(answer.total / answer.pageSize))
+  const isPastEnd = answer !== undefined && answer.rows.length === 0 && answer.total > 0 && (search.page ?? 1) > lastPage
+  useEffect(() => {
+    if (isPastEnd) onSearch(atPage(search, lastPage), { replace: true })
+  }, [isPastEnd, lastPage, onSearch, search])
   const sort = search.sort ?? props.defaultSort
   const dir = search.dir ?? props.defaultDir
   const tableColumns: ColumnDef<typeof FEATURES, T>[] = columns.map((column) => ({ id: column.id, header: column.header, cell: (info) => column.cell(info.row.original) }))
@@ -110,11 +118,14 @@ export function ListView<T extends RowData>(props: ListViewProps<T>) {
     const nextDir = key === sort ? (dir === 'asc' ? 'desc' : 'asc') : key === props.defaultSort ? props.defaultDir : 'asc'
     onSearch(withFilter(search, { sort: key === props.defaultSort && nextDir === props.defaultDir ? undefined : key, dir: key === props.defaultSort && nextDir === props.defaultDir ? undefined : nextDir }))
   }
+  // Kept after the row closes: that is when the keyboard goes back to it.
+  const lastOpened = useRef<HTMLButtonElement | null>(null)
   const openRow = (id: number): void => onSearch({ ...search, open: id })
   const panel = search.open !== undefined && props.panel !== undefined ? props.panel(search.open) : null
 
   return (
-    <div className="space-y-3">
+    // Beside the open panel where there is room; on a narrow screen the panel covers the list, so its controls leave the tab order.
+    <div data-list className={cn('space-y-3', panel !== null && 'max-sm:invisible sm:beside-panel')}>
       <div className="flex flex-wrap items-center gap-2">
         {props.searchLabel !== undefined ? <SearchBox label={props.searchLabel} value={search.q ?? ''} onChange={(q) => onSearch(withFilter(search, { q }))} /> : null}
         {props.filters}
@@ -164,7 +175,7 @@ export function ListView<T extends RowData>(props: ListViewProps<T>) {
                       return (
                         <td key={cell.id} className={cn('px-4 py-2.5 align-top', column?.wide === true && 'hidden md:table-cell', column?.className)}>
                           {index === 0 ? (
-                            <button type="button" aria-pressed={active} onClick={(event) => { event.stopPropagation(); openRow(id) }} className="cursor-pointer text-left hover:underline">{content}</button>
+                            <button ref={active ? (node) => { lastOpened.current = node ?? lastOpened.current } : undefined} type="button" aria-pressed={active} onClick={(event) => { event.stopPropagation(); openRow(id) }} className="cursor-pointer text-left hover:underline">{content}</button>
                           ) : content}
                         </td>
                       )
@@ -177,10 +188,10 @@ export function ListView<T extends RowData>(props: ListViewProps<T>) {
         </div>
         {query.isError ? <div className="p-4"><Notice tone="bad">{errorText(query.error)}</Notice></div> : null}
         {query.data !== undefined && query.data.total === 0 ? <div className="px-4 py-10 text-center text-sm text-muted">{props.empty}</div> : null}
-        {query.data !== undefined ? <Pager page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} noun={noun} onPage={(page) => onSearch({ ...search, page: page > 1 ? page : undefined })} /> : null}
+        {query.data !== undefined ? <Pager page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} noun={noun} onPage={(page) => onSearch(atPage(search, page))} /> : null}
       </div>
       {panel !== null ? (
-        <SidePanel open title={panel.title} subtitle={panel.subtitle} actions={panel.actions} onClose={() => onSearch({ ...search, open: undefined })}>
+        <SidePanel open title={panel.title} subtitle={panel.subtitle} actions={panel.actions} returnFocus={() => lastOpened.current} onClose={() => onSearch({ ...search, open: undefined })}>
           {panel.body}
         </SidePanel>
       ) : null}

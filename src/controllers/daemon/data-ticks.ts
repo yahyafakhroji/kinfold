@@ -19,6 +19,8 @@ export interface DataTickOptions {
   db: Database
   markerKey: () => MarkerKey
   log: (line: string) => void
+  /** The capture spool, whose quarantine can hold a copy of an event that expires. */
+  spoolDir?: string
   now?: () => number
   scanTickMs?: number
   retentionTickMs?: number
@@ -61,7 +63,7 @@ export function startDataTicks(options: DataTickOptions): DataTicks {
   const retentionTick = (): void => {
     void exclusive(() => step('data retention', () => {
       try {
-        const line = describeRetention(applyRetention(db, now()))
+        const line = describeRetention(applyRetention(db, now(), options.spoolDir === undefined ? {} : { spoolDir: options.spoolDir }))
         if (line !== null) {
           log(line)
           options.onRemoved?.()

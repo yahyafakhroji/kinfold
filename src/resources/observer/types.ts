@@ -79,8 +79,12 @@ export interface RunnerResult {
   usage?: RunnerUsage
 }
 
+/** A CLI build as its probe found it. */
+export interface CliProbe { version: string; binaryPath: string }
+
 export interface ObserverRunner {
-  run(prompt: ObserverPrompt): Promise<RunnerResult>
+  /** `checked` is the build the safety gate passed: a CLI login runner that finds another one runs nothing. */
+  run(prompt: ObserverPrompt, checked?: CliProbe): Promise<RunnerResult>
 }
 
 export const OBSERVER_PROVIDERS = [

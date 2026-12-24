@@ -4,7 +4,8 @@ import { inspectSamHooks, mergeSamHooks } from '../../../plugins/agents/families
 import { entryCommand, entryIdentity, entryPath, entryRole, installedProgramPath, isCompiledProgram, isOurEntry, parseEntry, sameEntry } from '../../../resources/install-plan/entry'
 import { cmdCommand, powershellCommand } from '../../../resources/install-plan/hook-shell'
 import { serializeJson } from '../../../resources/install-plan/files'
-import { samCommand, samCommandScript } from '../../../plugins/agents/families/host-hooks'
+import { CODEX_HOOK_SPEC } from '../../../plugins/agents/families/host-hooks'
+import { jsonHookScript, shellCommand } from '../../../plugins/agents/families/json-hooks'
 import { DEFAULT_PORT } from '../../daemon/daemon'
 import { plistContent } from '../../install/launch-agent'
 import { MCP_SERVER_NAME, claudeMcpEntry, inspectMcpEntry, openCodeMcpEntry } from '../../../resources/install-plan/mcp-config'
@@ -105,9 +106,9 @@ describe('a data folder with spaces', () => {
     expect(plist).toContain(`<array><string>${PROGRAM}</string><string>--data-dir</string><string>${DATA_DIR}</string><string>daemon</string></array>`)
     expect(plist).toContain(`<key>KINFOLD_DATA_DIR</key><string>${DATA_DIR}</string>`)
 
-    const written = samCommand({ entry: entryCommand(mode, 'hook', DATA_DIR, 'codex') })
+    const written = shellCommand(entryCommand(mode, 'hook', DATA_DIR, 'codex'))
     expect(written).toBe(`'${PROGRAM}' --data-dir '${DATA_DIR}' hook --host codex`)
-    expect(samCommandScript({ command: written }, 'codex')).toBe(PROGRAM)
+    expect(jsonHookScript(CODEX_HOOK_SPEC, { command: written })).toBe(PROGRAM)
   })
 })
 

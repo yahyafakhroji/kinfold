@@ -1,12 +1,13 @@
 import { afterEach, beforeAll, beforeEach, expect, test } from 'bun:test'
-import { rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DASHBOARD_SESSIONS_FILE } from '../../dashboard/auth'
 import { type TempStore, openTempStore } from '../../../resources/tests/observer/test-support'
 import { IMMUTABLE_ASSET_CACHE, SECURITY_HEADERS } from '../../dashboard/headers'
-import { assetListForTest } from '../../dashboard/routes'
+import { CLOSED_MESSAGE, assetListForTest } from '../../dashboard/routes'
 import { ensureAppBuilt, listAssets } from '../../dashboard/app-files'
-import { type DashboardRig, startRig, RIG_LEASE } from './test-support'
+import { type DashboardRig, pageHeaders, startRig, RIG_LEASE } from './test-support'
 
 let temp: TempStore
 let rig: DashboardRig
@@ -35,7 +36,8 @@ test('login: code with the token, session with the code, then the app page; a co
   expect(expiresInMs).toBe(60_000)
 
   const session = await rig.page('POST', '/dashboard/session', { body: { code } })
-  expect(session.status).toBe(204)
+  expect(session.status).toBe(200)
+  expect(await session.clone().json()).toEqual({ pageKey: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/) })
   const setCookie = session.headers.get('set-cookie') ?? ''
   expect(setCookie).toMatch(/^sam_session=[A-Za-z0-9_-]{43}; HttpOnly; SameSite=Strict; Path=\/; Max-Age=43200$/)
   const cookie = setCookie.split(';')[0]!
@@ -55,7 +57,7 @@ test('a wrong code, a missing code and an extra field are refused', async () => 
   expect((await rig.page('POST', '/dashboard/session', { body: {} })).status).toBe(400)
   const { code } = await rig.issueCode()
   expect((await rig.page('POST', '/dashboard/session', { body: { code, admin: true } })).status).toBe(400)
-  expect((await rig.page('POST', '/dashboard/session', { body: { code } })).status).toBe(204)
+  expect((await rig.page('POST', '/dashboard/session', { body: { code } })).status).toBe(200)
 })
 
 test('the login code needs the token; a cookie cannot mint one', async () => {
@@ -97,15 +99,13 @@ const STATE_CHANGING = [
   ['POST', '/dashboard/logout', undefined],
 ] as const
 
-test('a state-changing cookie request needs the exact Origin and X-SAM-Request', async () => {
+test('a state-changing cookie request needs the exact Origin', async () => {
   const cookie = await rig.login()
   const variants: Record<string, Record<string, string>> = {
     'no origin': { 'x-sam-request': '1' },
     'foreign origin': { origin: 'https://evil.example', 'x-sam-request': '1' },
     'localhost origin': { origin: `http://localhost:${rig.daemon.port}`, 'x-sam-request': '1' },
     'null origin': { origin: 'null', 'x-sam-request': '1' },
-    'no header': { origin: rig.origin },
-    'wrong header': { origin: rig.origin, 'x-sam-request': 'yes' },
   }
   for (const [method, path, body] of STATE_CHANGING) {
     for (const [name, headers] of Object.entries(variants)) {
@@ -116,6 +116,41 @@ test('a state-changing cookie request needs the exact Origin and X-SAM-Request',
   const settings = await rig.page('PUT', '/observer/settings', { cookie, body: STATE_CHANGING[0][2] })
   expect(settings.status).toBe(200)
   expect(rig.logs.some((line) => line === 'request refused status=403 reason=origin method=PUT')).toBe(true)
+})
+
+test('the cookie counts only with the page key that was handed out with it', async () => {
+  const cookie = await rig.login()
+  const otherKey = pageHeaders(rig.origin, await rig.login())['x-sam-request']!
+  const requests = [['GET', '/memory/observations', undefined], ['GET', '/data/size', undefined], ['GET', '/update', undefined], ['GET', '/dashboard/state', undefined], ['POST', '/dashboard/download', { path: '/backup' }], ...STATE_CHANGING] as const
+  // What anything holding the cookie alone could send: our Origin, and the header as a sign-in sends it.
+  const keys: Record<string, Record<string, string>> = { none: {}, 'the sign-in value': { 'x-sam-request': '1' }, 'the cookie itself': { 'x-sam-request': cookie.split('=')[1]! }, 'another session\'s': { 'x-sam-request': otherKey } }
+  for (const [method, path, body] of requests) {
+    for (const [name, headers] of Object.entries(keys)) {
+      const response = await rig.page(method, path, { cookie, body, bare: true, headers: { origin: rig.origin, 'sec-fetch-site': 'same-origin', ...headers } })
+      expect({ path, name, status: response.status }).toEqual({ path, name, status: 401 })
+      expect(await response.json()).toEqual({ error: 'unauthorized' })
+    }
+  }
+  // Refused, so nothing above signed it out. The page's own address is a navigation, which carries the cookie only, and holds no data.
+  expect((await rig.page('GET', '/data/size', { cookie })).status).toBe(200)
+  expect((await rig.page('GET', '/dashboard/', { cookie, bare: true })).status).toBe(200)
+})
+
+test('a tab left open over the update that brought page keys is told the dashboard closed, on its next request and on a reload', async () => {
+  const old = 's'.repeat(43)
+  await rig.bearer('PUT', `/dashboard/lease/${RIG_LEASE}`, { mode: 'print' })
+  await rig.stop()
+  const file = join(temp.dataDir, DASHBOARD_SESSIONS_FILE)
+  const saved = JSON.parse(readFileSync(file, 'utf8')) as { leases: unknown[] }
+  writeFileSync(file, JSON.stringify({ ...saved, sessions: [[createHash('sha256').update(old).digest('hex'), Date.now() + 60_000, RIG_LEASE]] }))
+  rig = startRig(temp.dataDir)
+  const cookie = `sam_session=${old}`
+  const poll = await rig.page('GET', '/dashboard/state', { cookie, bare: true })
+  expect(poll.status).toBe(401)
+  expect(await poll.json()).toEqual({ error: CLOSED_MESSAGE, closed: true })
+  expect((await rig.page('GET', '/dashboard/', { cookie, bare: true })).headers.get('location')).toBe('/dashboard/login#closed')
+  // The command that opened it still runs, so a new sign-in works at once.
+  expect((await rig.page('GET', '/data/size', { cookie: await rig.login() })).status).toBe(200)
 })
 
 test('the token path is unchanged: no Origin needed with the Bearer token', async () => {
@@ -214,14 +249,14 @@ test('no served page, asset or answer contains the daemon token, and logs hold n
   }))
   for (const body of bodies) expect(body).not.toContain(rig.token)
   const log = rig.logs.join('\n')
-  for (const secret of [rig.token, code, cookie.split('=')[1]!, 'distinctquerytext']) expect(log).not.toContain(secret)
+  for (const secret of [rig.token, code, cookie.split('=')[1]!, pageHeaders(rig.origin, cookie)['x-sam-request']!, 'distinctquerytext']) expect(log).not.toContain(secret)
   expect(rig.logs.some((line) => /^dashboard GET \/memory\/observations status=200 ms=\d+$/.test(line))).toBe(true)
 })
 
 test('a cookie GET that changes something is refused from a page on another 127.0.0.1 port, which the cookie alone cannot tell apart', async () => {
   const cookie = await rig.login()
   const fromPage = (path: string, headers: Record<string, string>): Promise<Response> => rig.page('GET', path, { cookie, bare: true, headers })
-  for (const path of ['/backup', '/update', '/central/status?check=1']) {
+  for (const path of ['/backup', '/update', '/central/status?check=1', '/observer/models?preset=nope']) {
     // What <img src> or a no-cors fetch on http://127.0.0.1:<other port> sends: the cookie, and a browser-set same-site.
     expect((await fromPage(path, { 'sec-fetch-site': 'same-site' })).status).toBe(403)
     expect((await fromPage(path, { 'sec-fetch-site': 'cross-site' })).status).toBe(403)
@@ -232,19 +267,51 @@ test('a cookie GET that changes something is refused from a page on another 127.
     expect((await fromPage(path, { referer: `${rig.origin}.evil.example/` })).status).toBe(403)
   }
   expect(rig.logs.filter((line) => line.startsWith('backup written'))).toEqual([])
-  // Our own page: the Download link is a same-origin navigation, and the page's fetches carry its header.
+  // Our own page: the browser reports a same-origin request, and the page's fetches carry its key.
+  const key = { 'x-sam-request': pageHeaders(rig.origin, cookie)['x-sam-request']! }
   const ownPage: Record<string, string>[] = [{ 'sec-fetch-site': 'same-origin' }, { referer: `${rig.origin}/dashboard/` }]
   for (const headers of ownPage) {
-    const download = await fromPage('/backup', headers)
-    expect(download.status).toBe(200)
-    await download.arrayBuffer()
-    expect((await fromPage('/update', headers)).status).toBe(200)
-    expect((await fromPage('/central/status?check=1', headers)).status).toBe(200)
+    expect((await fromPage('/update', { ...key, ...headers })).status).toBe(200)
+    expect((await fromPage('/central/status?check=1', { ...key, ...headers })).status).toBe(200)
+    // Past the check: the made-up preset is refused by the route itself, so this lists nothing.
+    expect((await fromPage('/observer/models?preset=nope', { ...key, ...headers })).status).toBe(400)
   }
   expect((await rig.page('GET', '/update', { cookie })).status).toBe(200)
   // Reads that change nothing, and the token, are as before.
-  expect((await fromPage('/data/size', { 'sec-fetch-site': 'same-site' })).status).toBe(200)
+  expect((await fromPage('/data/size', { ...key, 'sec-fetch-site': 'same-site' })).status).toBe(200)
   expect((await rig.bearer('GET', '/update')).status).toBe(200)
+})
+
+test('a signed-in browser downloads a file only with a ticket the page asked for, and each ticket works once', async () => {
+  const cookie = await rig.login()
+  const other = await rig.login()
+  const navigate = (path: string, as: string = cookie): Promise<Response> => rig.page('GET', path, { cookie: as, bare: true, headers: { 'sec-fetch-site': 'same-origin' } })
+  mkdirSync(join(temp.dataDir, 'logs'), { recursive: true })
+  writeFileSync(join(temp.dataDir, 'logs', 'daemon.log'), 'a line\n')
+  for (const path of ['/backup', '/dashboard/daemon-log']) {
+    for (const wrong of [path, `${path}?ticket=`, `${path}?ticket=${'Z'.repeat(43)}`]) expect({ wrong, status: (await navigate(wrong)).status }).toEqual({ wrong, status: 401 })
+    const link = `${path}?ticket=${await rig.ticket(path, cookie)}`
+    const first = await navigate(link)
+    expect({ path, status: first.status }).toEqual({ path, status: 200 })
+    expect(first.headers.get('content-disposition')).toStartWith('attachment; ')
+    await first.arrayBuffer()
+    expect((await navigate(link)).status).toBe(401)
+    expect((await navigate(`${path}?ticket=${await rig.ticket(path, cookie)}`, other)).status).toBe(401)
+  }
+  // A backup, which is recorded, is refused to a page on another port even with a ticket.
+  expect((await rig.page('GET', `/backup?ticket=${await rig.ticket('/backup', cookie)}`, { cookie, bare: true, headers: { 'sec-fetch-site': 'same-site' } })).status).toBe(403)
+  expect((await navigate(`/backup?ticket=${await rig.ticket('/dashboard/daemon-log', cookie)}`)).status).toBe(401)
+  // The log names the route, never the ticket.
+  expect(rig.logs.join('\n')).not.toContain('ticket=')
+})
+
+test('a ticket is for the two files only, and asking for one needs the page', async () => {
+  const cookie = await rig.login()
+  for (const body of [{}, { path: '/data/size' }, { path: '/backup', extra: 1 }, { path: 7 }]) expect((await rig.page('POST', '/dashboard/download', { cookie, body })).status).toBe(400)
+  expect((await rig.page('GET', '/dashboard/download', { cookie })).status).toBe(405)
+  expect((await rig.page('POST', '/dashboard/download', { cookie, body: { path: '/backup' }, bare: true })).status).toBe(403)
+  expect((await rig.page('POST', '/dashboard/download', { body: { path: '/backup' } })).status).toBe(401)
+  expect((await rig.bearer('POST', '/dashboard/download', { path: '/backup' })).status).toBe(401)
 })
 
 test('a dashboard rebuilt while the daemon runs is served under its new file names, and a made-up name lists nothing', () => {

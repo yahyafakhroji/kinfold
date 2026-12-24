@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { ago } from '../lib/format'
 
-export function PageHeader({ title, children, aside }: { title: string; children?: ReactNode; aside?: ReactNode }) {
+export function PageHeader({ title, children, aside }: { title: ReactNode; children?: ReactNode; aside?: ReactNode }) {
   return (
     <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div className="max-w-2xl">

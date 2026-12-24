@@ -37,7 +37,7 @@ test('every host profile gets a pack built from all hosts, titles only', () => {
     expect(pack.body).toContain('[opencode ·')
     expect(pack.body).toContain('[claude-code ·')
     expect(pack.body).toContain('(also seen by claude-code)')
-    expect(pack.body).toContain('Next steps from the latest session summary: Add the dashboard retry button')
+    expect(pack.body).toContain('Unverified next steps, written by the observer model after the latest session: Add the dashboard retry button')
     expect(pack.body).not.toContain(NARRATIVE_MARKER)
     expect([...pack.observationIds].sort()).toEqual([1, 2, 3])
     expect(pack.builtFromMaxId).toBe(3)

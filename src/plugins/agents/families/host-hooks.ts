@@ -22,11 +22,8 @@ import {
   type Settings,
   type WiringState,
   inspectJsonHooks,
-  jsonHookItem,
-  jsonHookScript,
   mergeJsonHooks,
   removeJsonHooks,
-  shellCommand,
 } from './json-hooks'
 import type { EntryCommand } from '../../../resources/install-plan/entry'
 
@@ -66,19 +63,6 @@ export const CURSOR_HOOK_SPEC: CommandHookSpec = {
 }
 
 export type HostHooksMerge = JsonHooksMerge
-
-export function samCommand(target: HookTarget): string {
-  return shellCommand(target.entry)
-}
-
-/** The hook.ts path or program path an entry of ours runs for `host`, or null when the entry is not ours. */
-export function samCommandScript(entry: unknown, host: CommandHookHost): string | null {
-  return jsonHookScript({ shape: 'command', events: [], hooksKey: 'hooks', timeoutS: HOOK_TIMEOUT_S, host }, entry)
-}
-
-export function samItem(spec: CommandHookSpec, event: string, target: HookTarget): Record<string, unknown> {
-  return jsonHookItem(spec, event, target)
-}
 
 export function mergeHostHooks(spec: CommandHookSpec, settings: Settings, target: HookTarget): HostHooksMerge {
   return mergeJsonHooks(spec, settings, target)

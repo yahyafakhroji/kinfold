@@ -6,7 +6,7 @@ import { startDaemon } from '../../daemon/daemon'
 import { parseArgs, parseDataArgs } from '../../install/args'
 import { EXIT_USAGE } from '../../install/install'
 import { type FakeWorld, createWorld } from '../install/test-support'
-import { planFor } from '../../data-control/cli'
+import { NOT_REACHED, planFor } from '../../data-control/cli'
 
 let world: FakeWorld
 beforeEach(() => {
@@ -205,6 +205,17 @@ test('with no terminal and no --yes purge refuses, names --yes, and sends nothin
   expect(sent).toEqual([])
 })
 
+test('a purge that deleted says which copies it does not reach; a dry run does not', async () => {
+  expect(NOT_REACHED).toBe('not reached: backups you made, and the store a restore replaced (memory.db.kinfold-replaced)')
+  purgeWorld({ events: 3 })
+  expect(await runKinfold(['purge', '--host', 'opencode', '--dry-run'], world.env)).toBe(0)
+  expect(world.out).not.toContain(NOT_REACHED)
+  const term = onTerminal(['y'])
+  expect(await runKinfold(['purge', '--host', 'opencode'], world.env)).toBe(0)
+  expect(drawnLines(term)).toContain(NOT_REACHED)
+  expect(planFor(parsed(['findings', '--redact', '4'])).lines({ resolved: { ...FINDING, action: 'redacted' } })).not.toContain(NOT_REACHED)
+})
+
 test('--plain on a terminal is a run that cannot ask, so it refuses the same way', async () => {
   const { sent } = purgeWorld({ events: 3 })
   onTerminal(['y'])
@@ -215,7 +226,7 @@ test('--plain on a terminal is a run that cannot ask, so it refuses the same way
 test('--yes deletes without asking, with or without a terminal', async () => {
   const { sent } = purgeWorld({ events: 3 })
   expect(await runKinfold(['purge', '--host', 'opencode', '--yes'], world.env)).toBe(0)
-  expect(world.out).toEqual(['removed: events 3', 'packs rebuilt 2'])
+  expect(world.out).toEqual(['removed: events 3', 'packs rebuilt 2', NOT_REACHED])
   const term = onTerminal([])
   expect(await runKinfold(['purge', '--host', 'opencode', '--yes'], world.env)).toBe(0)
   expect(term.output()).not.toContain('Delete')
@@ -313,7 +324,7 @@ test('with no terminal and no --yes, findings --purge refuses, names --yes, and 
 test('findings --purge --yes deletes without asking', async () => {
   const { asked } = findingsWorld()
   expect(await runKinfold(['findings', '--purge', '4', '--yes'], world.env)).toBe(0)
-  expect(world.out).toEqual(['finding resolved: #4 events 12 payload aws-key v2 x1 purged'])
+  expect(world.out).toEqual(['finding resolved: #4 events 12 payload aws-key v2 x1 purged', NOT_REACHED])
   expect(asked).toEqual([RESOLVE])
 })
 

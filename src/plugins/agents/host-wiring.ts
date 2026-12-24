@@ -1,28 +1,35 @@
 // Plan actions for the OpenCode plugin file, the Codex and Cursor hook files
 // and for the host_version record, in the same form install.ts builds for
 // Claude Code: read the file
-// (an unparseable one stops the install untouched), merge ours in with
-// host-hooks.ts, back the original up before the first change, write it
-// atomically. Uninstall takes only our entries out. Planning only reads;
+// (an unparseable one is left untouched and that host's hooks are skipped,
+// with the reason), merge ours in with host-hooks.ts, back the original up
+// before the first change, write it atomically. Uninstall takes only our
+// entries out: the original bytes go back when nothing else changed, and a
+// hooks file Kinfold made goes with them. Planning only reads;
 // nothing here runs unless the host was detected or named by --hosts, so a
 // machine without Codex or Cursor never has those files touched.
-// Codex's file sits under CODEX_HOME when that is set (codex-home.ts). An
+// Codex's MCP server goes into config.toml beside its hooks file
+// (families/toml-file.ts); Cursor's is in profiles/cursor.ts.
+// Codex's files sit under CODEX_HOME when that is set (codex-home.ts). An
 // unusable CODEX_HOME skips Codex with the reason, since Codex would not start
 // with it either; uninstall also cleans ~/.codex, where an install run without
 // CODEX_HOME would have put our entries.
 
 import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { isRecord } from '../../system/contract/event'
 import { normalizeVersion, parseHostVersions, serializeHostVersions, statMtime, type HostVersionRecord, type HostVersionRecords } from '../adapters/host-version'
 import { type EmbeddedAssets, embeddedAssets } from '../../system/runtime/embedded'
 import { DATA_FILE_MODE } from '../../resources/store/data-dir'
 import type { HostDetection } from './detectors'
-import { type InstallEnv, codexHomeProblem, errorMessage, installPaths , noticeOf } from '../../resources/install-plan/env'
-import { describeTextChange, plannedBackup, readJsonObject, readTextOrNull, serializeJson } from '../../resources/install-plan/files'
+import { type InstallEnv, codexHomeProblem, errorMessage, installPaths, noticeOf } from '../../resources/install-plan/env'
+import { type Settings, isLinked, planOrSkip, plannedBackup, readJsonObject, readTextOrNull, requireWritableLink, serializeJson, uninstallText } from '../../resources/install-plan/files'
 import type { WiringState } from './families/claude-hooks'
 import { CODEX_HOOK_SPEC, CURSOR_HOOK_SPEC, type CommandHookHost, type CommandHookSpec, inspectHostHooks, mergeHostHooks, removeHostHooks } from './families/host-hooks'
 import { hookTarget } from './families/json-hooks'
 import type { Action } from '../../resources/install-plan/action'
 import { type PluginFileSpec, isOwnShim, pluginFileActions, pluginFileLine, pluginFileState, pluginFileUninstallActions } from './families/plugin-file'
+import { tomlMcpActions, tomlMcpState, tomlMcpUninstallActions } from './families/toml-file'
 import { PLUGIN_FILE_NAME } from '../../system/names'
 
 const DIR_MODE = 0o755
@@ -51,10 +58,18 @@ export const opencodeWiringState = (env: InstallEnv): WiringState | 'foreign' =>
 /** For status: the plugin file's state with its path. */
 export const opencodeWiringLine = (env: InstallEnv): string => pluginFileLine(env, OPENCODE_PLUGIN_SPEC)
 
-export function hostHookInstallActions(env: InstallEnv, host: CommandHookHost): Action[] {
+const skipLine = (host: CommandHookHost) => (reason: string): string => `${host}: hooks skipped; ${reason}`
+
+export const hostHookInstallActions = (env: InstallEnv, host: CommandHookHost): Action[] =>
+  planOrSkip(noticeOf(env), skipLine(host), () => installActions(env, host))
+
+export const hostHookUninstallActions = (env: InstallEnv, host: CommandHookHost): Action[] =>
+  planOrSkip(noticeOf(env), skipLine(host), () => uninstallActions(env, host))
+
+function installActions(env: InstallEnv, host: CommandHookHost): Action[] {
   const problem = host === 'codex' ? codexHomeProblem(env) : null
   if (problem !== null) {
-    noticeOf(env)(`codex: ${problem}; Codex will not start with it either, so its hooks were not wired. Fix or unset CODEX_HOME and rerun`)
+    noticeOf(env)(`codex: ${problem}; Codex will not start with it either, so its hooks and MCP server were not wired. Fix or unset CODEX_HOME and rerun`)
     return []
   }
   const { dir, file: path } = hostFiles(env, host)
@@ -65,6 +80,7 @@ export function hostHookInstallActions(env: InstallEnv, host: CommandHookHost): 
     env.out(`${host}: hooks already wired in ${path}`)
     return []
   }
+  requireWritableLink(path)
   const backup = plannedBackup(path, env.now())
   const parts = [
     merge.added.length > 0 ? `add Kinfold hooks for ${merge.added.join(', ')}` : '',
@@ -80,16 +96,28 @@ export function hostHookInstallActions(env: InstallEnv, host: CommandHookHost): 
   ]
 }
 
-export function hostHookUninstallActions(env: InstallEnv, host: CommandHookHost): Action[] {
+/** The settings without what our merge adds around the entries and a removal leaves: an empty hooks object and the file's version. */
+function withoutFrame(spec: CommandHookSpec, settings: Settings): Settings {
+  const empty = isRecord(settings.hooks) && Object.keys(settings.hooks).length === 0
+  return Object.fromEntries(Object.entries(settings).filter(([key, value]) => !(key === 'hooks' && empty) && !(key === 'version' && value === spec.version)))
+}
+
+function uninstallActions(env: InstallEnv, host: CommandHookHost): Action[] {
   const { file: path } = hostFiles(env, host)
   const file = readJsonObject(path)
   if (!file.exists) return []
-  const result = removeHostHooks(HOST_HOOK_SPECS[host], file.value)
+  const spec = HOST_HOOK_SPECS[host]
+  const result = removeHostHooks(spec, file.value)
   if (result.removed === 0) return []
+  requireWritableLink(path)
   const backup = plannedBackup(path, env.now())
+  // No backup beside it means there was no file before ours. A link is the user's own either way, and only its file is emptied.
+  if (backup !== null && !isLinked(path) && Object.keys(withoutFrame(spec, result.settings)).length === 0) {
+    return [{ kind: 'remove', path, summary: 'the hooks file Kinfold made, which holds nothing else' }]
+  }
   return [
     ...(backup !== null ? [{ kind: 'backup', from: path, to: backup } as const] : []),
-    { kind: 'write', path, content: serializeJson(result.settings, file.text), before: file.text, mode: file.mode, summary: `remove ${result.removed} Kinfold hook entries; every other key and hook kept` },
+    { kind: 'write', path, content: uninstallText(path, result.settings, file.text, (settings) => withoutFrame(spec, settings)), before: file.text, mode: file.mode, summary: `remove ${result.removed} Kinfold hook entries; every other key and hook kept` },
   ]
 }
 
@@ -99,12 +127,25 @@ function inspectHooks(env: InstallEnv, host: CommandHookHost, settings: Readonly
   return inspectHostHooks(HOST_HOOK_SPECS[host], settings, target.entry, target.windows)
 }
 
+const codexConfigPath = (env: InstallEnv): string => join(installPaths(env).codexDir, 'config.toml')
+
+/** Codex's hooks and its MCP server, two files under one home; an unusable CODEX_HOME gets neither. */
+export function codexInstallActions(env: InstallEnv): Action[] {
+  const hooks = hostHookInstallActions(env, 'codex')
+  return codexHomeProblem(env) === null ? [...hooks, ...tomlMcpActions(env, codexConfigPath(env), 'codex')] : hooks
+}
+
 /** Codex's entries under CODEX_HOME and, when that is elsewhere, under ~/.codex too. */
-export function codexHookUninstallActions(env: InstallEnv): Action[] {
-  const here = hostHookUninstallActions(env, 'codex')
+export function codexUninstallActions(env: InstallEnv): Action[] {
   const fallback = { ...env, codexHomeEnv: undefined }
-  if (installPaths(fallback).codexHooks === installPaths(env).codexHooks) return here
-  return [...here, ...hostHookUninstallActions(fallback, 'codex')]
+  const homes = installPaths(fallback).codexDir === installPaths(env).codexDir ? [env] : [env, fallback]
+  return homes.flatMap((home) => [...hostHookUninstallActions(home, 'codex'), ...tomlMcpUninstallActions(home, codexConfigPath(home), 'codex')])
+}
+
+/** For status: the hooks, then the server search runs on. */
+export function codexWiringLine(env: InstallEnv): string {
+  const hooks = hostWiringLine(env, 'codex')
+  return codexHomeProblem(env) === null ? `${hooks}; MCP ${tomlMcpState(env, codexConfigPath(env), 'codex')} in ${codexConfigPath(env)}` : hooks
 }
 
 /** The wiring state alone, read-only; 'unknown' when the file cannot be read or CODEX_HOME is unusable. */

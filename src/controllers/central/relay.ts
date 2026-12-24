@@ -18,7 +18,7 @@ import type { McpRead } from '../../resources/store/mcp-read-store'
 import type { ProjectKey, ProjectKeyResolver } from '../../resources/store/project-key'
 import { type SpoolEntry, countSpool, createSpoolCursor, quarantineSpoolEntry, removeSpoolEntry } from '../../resources/spool/spool'
 import type { SemanticAnswer, SemanticRequest } from '../../resources/vectors/search'
-import { type HubCall, type HubEndpoint, type HubFailure, callHub } from './client'
+import { type HubCall, type HubEndpoint, type HubFailure, type HubNetwork, callHub } from './client'
 import { centralProjectKey } from './project-key'
 import { type VersionGap, gapLine } from './version-rule'
 import { isRecord } from '../../system/contract/event'
@@ -29,6 +29,9 @@ export const RELAY_BATCH_EVENTS = 200
 export const RELAY_BATCH_BYTES = 1_500_000
 export const CAPTURE_TIMEOUT_MS = 15_000
 export const READ_TIMEOUT_MS = 4_000
+/** After a failed forward: this long before the next, twice as long after each further failure, up to RETRY_MAX_MS. */
+export const RETRY_MIN_MS = 2_000
+export const RETRY_MAX_MS = 60_000
 /** A dashboard page: a report on a large hub can take seconds, and nobody's prompt waits on it. */
 export const VIEW_TIMEOUT_MS = 12_000
 /** What the relay leaves of the hook's wait for its own work and the loopback hop. */
@@ -50,6 +53,8 @@ export interface RelayDeps {
   batchBytes?: number
   /** Test seam: how the spool folder is listed. */
   listSpool?: (dir: string) => string[]
+  /** Test seam: the fetch and interfaces every hub call uses. */
+  network?: HubNetwork
   /** Default VIEW_TIMEOUT_MS. */
   viewTimeoutMs?: number
 }
@@ -69,6 +74,7 @@ export interface RelayState {
 }
 
 export interface Relay {
+  /** Sends what waits in the spool. For a while after a failed forward it does nothing and answers with that failure. */
   forward(): Promise<ForwardResult>
   context(request: ContextRequest): Promise<ContextResult>
   read(tool: string, args: unknown, cwd: string | null): Promise<RouteAnswer>
@@ -111,6 +117,15 @@ export function createRelay(deps: RelayDeps): Relay {
   const now = deps.now ?? Date.now
   let state: Omit<RelayState, 'queued'> = { reachable: null, failure: null, gap: null, lastContactAt: null }
   let forwarding: Promise<ForwardResult> | null = null
+  // A forward lists and reads the spool on the thread that answers hooks, and is asked for every 2 s and on every
+  // capture. While the hub refuses, that work would be done again each time for nothing.
+  let failed: { times: number; at: number; failure: HubFailure } | null = null
+  /** The last failure while its delay runs, else null. A clock set back ends the delay. */
+  const waiting = (): HubFailure | null => {
+    if (failed === null) return null
+    const since = now() - failed.at
+    return since >= 0 && since < Math.min(RETRY_MIN_MS * 2 ** (failed.times - 1), RETRY_MAX_MS) ? failed.failure : null
+  }
 
   const note = (call: HubCall): void => {
     // The hub answered, with or without what was asked: it is reachable. Only a silence is not.
@@ -122,8 +137,10 @@ export function createRelay(deps: RelayDeps): Relay {
   const ask = async (path: string, payload: unknown, timeoutMs: number, quietTimeout = false): Promise<HubCall> => {
     const endpoint = deps.endpoint()
     if (endpoint === null) return { ok: false, reason: 'unpaired' }
-    const call = await callHub(endpoint, path, payload, { timeoutMs })
+    const call = await callHub(endpoint, path, payload, { ...deps.network, timeoutMs })
     if (!(quietTimeout && !call.ok && call.reason === 'timeout')) note(call)
+    // The hub is back, whoever asked: what waits in the spool need not wait out the delay.
+    if (call.ok && call.status < 300) failed = null
     return call
   }
   const scopedFor = (endpoint: HubEndpoint | null) => (cwd: string): ProjectKey => {
@@ -191,7 +208,12 @@ export function createRelay(deps: RelayDeps): Relay {
 
   return {
     forward: () => {
-      forwarding ??= forwardOnce().finally(() => {
+      const failure = forwarding === null ? waiting() : null
+      if (failure !== null) return Promise.resolve({ sent: 0, failure })
+      forwarding ??= forwardOnce().then((result) => {
+        failed = result.failure === null ? null : { times: (failed?.times ?? 0) + 1, at: now(), failure: result.failure }
+        return result
+      }).finally(() => {
         forwarding = null
       })
       return forwarding

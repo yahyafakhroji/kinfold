@@ -4,6 +4,7 @@
 // daemon stays the only writer. Answers carry ids, counts, rule names,
 // sizes and project keys; never stored text. Logs drop project keys too.
 
+import { dirname, join } from 'node:path'
 import type { Parsed } from '../../resources/context/types'
 import { type PurgeReport, describePurge, purge } from '../../resources/data-control/purge'
 import { type PurgeRequest, parseFindingsQuery, parsePurgeBody, parseResolveBody, parseRetentionRequest } from '../../resources/data-control/requests'
@@ -13,6 +14,7 @@ import { type ScanResult, describeScan, scanUntil } from '../../resources/data-c
 import type { SizeReport } from '../../resources/data-control/size'
 import { SizeStillComputingError, createSizeCache } from './size-cache'
 import type { Database } from '../../resources/sqlite/types'
+import { SPOOL_DIR } from '../../resources/store/data-dir'
 import { type DataSettings, type DataSettingsChange, readDataSettings, writeDataSettings } from '../../resources/store/data-settings-store'
 import { type DisplayChange, type DisplaySettings, readDisplaySettings, writeDisplaySettings } from '../../resources/store/display-settings'
 import { type Finding, type FindingQuery, getFinding, listFindings, pendingByRule } from '../../resources/store/findings-store'
@@ -85,6 +87,8 @@ export function parseDisplayChange(body: unknown): Parsed<DisplayChange> {
 
 export function dataHandlers(deps: DataDeps): DataHandlers {
   const { db, log } = deps
+  // The spool sits beside the store in the data folder.
+  const spoolDir = join(dirname(deps.dbPath), SPOOL_DIR)
   const displayView = (settings: DisplaySettings): DisplayView => ({ ...settings, holdoutHosts: deps.holdoutHosts ?? [] })
   const sizes = createSizeCache(() => (deps.reports ?? inlineStoreReader(db, deps.dbPath)).run('dataSize', {}), { now: deps.now })
   /** Rows are gone: the size report and whatever the daemon keeps of the store's counts are out of date. */
@@ -109,7 +113,7 @@ export function dataHandlers(deps: DataDeps): DataHandlers {
     retention: () => readDataSettings(db),
     putRetention: (change) => {
       const saved = writeDataSettings(db, change, deps.now())
-      const applied = applyRetention(db, deps.now())
+      const applied = applyRetention(db, deps.now(), { spoolDir })
       removed()
       log(`data retention saved events=${saved.retention.events} prompts=${saved.retention.prompts} observations=${saved.retention.observations} summaries=${saved.retention.summaries} warn_bytes=${saved.warnBytes}`)
       const line = describeRetention(applied)
@@ -129,13 +133,13 @@ export function dataHandlers(deps: DataDeps): DataHandlers {
     findings: (query) => ({ findings: listFindings(db, query), pendingByRule: pendingByRule(db) }),
     finding: (id) => getFinding(db, id),
     resolve: (id, action) => {
-      const outcome = resolveFinding(db, id, action, { ...deps.markerKey(), now: deps.now })
+      const outcome = resolveFinding(db, id, action, { ...deps.markerKey(), now: deps.now, spoolDir })
       if (outcome.ok && outcome.purge !== null) removed()
       log(`data finding resolve id=${id} action=${action} ${outcome.ok ? 'ok' : `refused=${outcome.status}`}`)
       return outcome
     },
     purge: (request) => {
-      const report = purge(db, request.target, { dryRun: request.dryRun, now: deps.now })
+      const report = purge(db, request.target, { dryRun: request.dryRun, now: deps.now, spoolDir })
       if (!request.dryRun) removed()
       log(describePurge(request.target, report))
       return report

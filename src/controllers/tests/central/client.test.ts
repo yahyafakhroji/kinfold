@@ -159,3 +159,17 @@ test('IPv6 addresses are bracketed in the URL', () => {
   expect(hostPart('100.64.0.1')).toBe('100.64.0.1')
   expect(hostPart('mini.tail1234.ts.net')).toBe('mini.tail1234.ts.net')
 })
+
+test('neither pairing nor a call opens a connection to a Tailscale address while this machine is not on the tailnet', async () => {
+  const asked: string[] = []
+  const network = { interfaces: () => ({}), fetch: async (url: string): Promise<Response> => {
+    asked.push(url)
+    return Response.json({})
+  } }
+  const endpoint = { ...await paired(), hub: '100.101.102.103' }
+  expect(await callHub(endpoint, '/central/hello', {}, network)).toEqual({ ok: false, reason: 'unreachable' })
+  expect(await callHub({ ...endpoint, hub: 'fd7a:115c:a1e0::1' }, '/central/hello', {}, network)).toEqual({ ok: false, reason: 'unreachable' })
+  const result = await pairWithHub({ dataDir: deviceDir, hub: '100.101.102.103', port: 37_812, code: 'KF-0000-0000', deviceName: 'laptop', version: '0.6.0', ...network })
+  expect(result).toEqual({ ok: false, error: 'Tailscale is not up on this device, so nothing was sent to the hub at 100.101.102.103:37812; start Tailscale, then run the same command again' })
+  expect(asked).toEqual([])
+})

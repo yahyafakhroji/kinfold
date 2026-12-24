@@ -43,11 +43,18 @@ export function addDevice(dataDir: string, device: PairedDevice): void {
   save(dataDir, [...listDevices(dataDir).filter((each) => each.id !== device.id), device])
 }
 
-/** Removes the device named by id, or else by name; returns it, or null when none matched. */
-export function removeDevice(dataDir: string, idOrName: string): PairedDevice | null {
+export interface Removal {
+  /** Null when nothing was removed: no device matched, or more than one did. */
+  removed: PairedDevice | null
+  matches: number
+}
+
+/** Removes the device with this id, or else the one with this name. Names are not unique (the default is the host name), so a shared one removes nothing. */
+export function removeDevice(dataDir: string, idOrName: string): Removal {
   const devices = listDevices(dataDir)
-  const target = devices.find((device) => device.id === idOrName) ?? devices.find((device) => device.name === idOrName)
-  if (target === undefined) return null
-  save(dataDir, devices.filter((device) => device !== target))
-  return target
+  const byId = devices.filter((device) => device.id === idOrName)
+  const matching = byId.length > 0 ? byId : devices.filter((device) => device.name === idOrName)
+  const target = matching.length === 1 ? matching[0]! : null
+  if (target !== null) save(dataDir, devices.filter((device) => device !== target))
+  return { removed: target, matches: matching.length }
 }

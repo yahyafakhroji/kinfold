@@ -1,11 +1,24 @@
 // Reads several pages share. TanStack Query keeps each answer per key, so a
 // page shows what it had at once and refreshes behind it.
 
-import { useQuery } from '@tanstack/react-query'
+import { type Query, type QueryClient, useQuery } from '@tanstack/react-query'
 import { get } from './api'
 import type { CentralStatus, DeviceRow, Facets, Kept, Overview, UpdateView } from './types'
 
 const MINUTE = 60_000
+
+const showsRecords = (query: Query): boolean => /^\/(memory|data)\//.test(String(query.queryKey[0]))
+
+/**
+ * After stored records were removed or rewritten: what is on screen is asked
+ * for again, and what other pages kept is dropped, so no page shows a removed
+ * record while it waits for the new answer. Other answers stay as they are;
+ * the daemon gives the update notice only once.
+ */
+export function recordsRemoved(client: QueryClient): void {
+  client.removeQueries({ type: 'inactive', predicate: showsRecords })
+  void client.invalidateQueries({ predicate: showsRecords })
+}
 
 export function useCentral() {
   return useQuery({ queryKey: ['/central/status'], queryFn: () => get<CentralStatus>('/central/status'), staleTime: MINUTE })

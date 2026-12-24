@@ -88,7 +88,7 @@ export function displayChangeOf(args: Pick<CliArgs, 'showRecall' | 'noShowRecall
   }
 }
 
-const BOOLEAN_FLAGS: Readonly<Record<string, { key: BooleanFlag; commands: readonly Command[] }>> = {
+export const BOOLEAN_FLAGS: Readonly<Record<string, { key: BooleanFlag; commands: readonly Command[] }>> = {
   '--dry-run': { key: 'dryRun', commands: ['install', 'uninstall', 'update'] },
   '--yes': { key: 'yes', commands: ['install'] },
   '--skip-check': { key: 'skipCheck', commands: ['install'] },
@@ -114,8 +114,11 @@ const BOOLEAN_FLAGS: Readonly<Record<string, { key: BooleanFlag; commands: reado
   '--remove-hmac-keys': { key: 'removeHmacKeys', commands: ['uninstall'] },
 }
 
+/** The flags that take a value. */
+export const VALUE_FLAGS: readonly string[] = ['--hosts', '--observer-endpoint', '--observer-mode', '--observer-fallback-endpoint', '--observer-fallback', '--observer', '--port', '--embeddings', '--updates', '--staged', '--central-code', '--central']
+
 export const USAGE = [
-  'usage: kinfold <install|uninstall|status|update|size|retention|scan|findings|purge|dashboard|watch|backup|restore|encrypt|decrypt|rekey|key|central|hook|mcp|daemon|observe> [--data-dir <path>] [--version] [flags]',
+  'usage: kinfold <install|uninstall|status|update|size|retention|scan|findings|purge|dashboard|watch|backup|restore|encrypt|decrypt|rekey|key|project|central|hook|mcp|daemon|observe> [--data-dir <path>] [--version] [flags]',
   '  install    [--dry-run] [--yes] [--hosts <host>,<host>,...] [--observer <host>=<provider>:<model>|local:<model>|openrouter-free:<id>|off]...',
   '             [--observer-mode <host>=default|save|off]... (default: memories after every turn; save: one summary when the session ends;',
   '             off: capture only, no summaries)',
@@ -157,18 +160,29 @@ export const USAGE = [
   '  decrypt    store memory.db in plaintext again and delete its key',
   '  rekey      give memory.db a new key and a new recovery code',
   '  key show-recovery | key recover   show the recovery code, or put the key back from one (on stdin or typed)',
-  '  key resume finish or undo a kinfold encrypt, decrypt, rekey or restore that was cut short',
+  '  key resume   finish or undo a kinfold encrypt, decrypt, rekey or restore that was cut short',
   '  central    serve [--port <n>] | serve --off | invite | devices | remove <device>   on the hub: share its memory over Tailscale',
-  '             join <hub>[:<port>] <code> | leave | import --project <key>   on a device: use the hub\'s memory, or go back to its own',
-  '  hook       [--host codex|cursor]   record one host hook payload from stdin, Claude Code by default',
+  '             join <hub>[:<port>] | leave | import --project <key>   on a device: use the hub\'s memory, or go back to its own',
+  '  hook       [--host <agent>]   record one host hook payload from stdin, Claude Code by default',
   '  mcp        answer the MCP stdio protocol on stdin and stdout',
   '  daemon     run the local daemon on loopback',
   '  observe    <session-id>   run the observer once for one session',
   '  --data-dir <path>   the data folder for this process; wins over KINFOLD_DATA_DIR; may come before or after the command',
   '  --plain    print plain lines even on a terminal, as into a pipe; may come before or after the command',
-  '  --help     print this usage; a bare kinfold runs install',
+  '  --help     print this usage, or only the part for the command it is given with; a bare kinfold runs install',
   '  --version  print the version of this build',
 ].join('\n')
+
+/** One command's lines of USAGE and the flags every command takes; null when there is no such command. */
+export function usageOf(command: string): string | null {
+  // An entry starts two columns in; the lines under it are indented further.
+  const entries = USAGE.split('\n').slice(1).reduce<string[][]>((all, line) => (/^ {2}\S/.test(line) ? [...all, [line]] : [...all.slice(0, -1), [...(all.at(-1) ?? []), line]]), [])
+  const named = (name: string): string[][] => entries.filter(([first]) => first?.trim().split(' ')[0] === name)
+  const own = command.startsWith('-') ? [] : named(command)
+  if (own.length === 0) return null
+  const shared = entries.filter(([first]) => first?.startsWith('  --') === true)
+  return [`usage: kinfold ${command} [--data-dir <path>] [flags]`, ...own.flat(), ...shared.flat()].join('\n')
+}
 
 // ---- Data control: `kinfold size|retention|scan|findings|purge` -----------------
 // A separate dispatch from install/uninstall/status: these only talk to the
@@ -567,7 +581,7 @@ export function parseArgs(argv: readonly string[]): Parsed<CliArgs> {
       index += 1
       continue
     }
-    const name = ['--hosts', '--observer-endpoint', '--observer-mode', '--observer-fallback-endpoint', '--observer-fallback', '--observer', '--port', '--embeddings', '--updates', '--staged', '--central-code', '--central'].find((flag) => arg === flag || arg.startsWith(`${flag}=`))
+    const name = VALUE_FLAGS.find((flag) => arg === flag || arg.startsWith(`${flag}=`))
     if (name === undefined) return { ok: false, error: `unknown argument ${JSON.stringify(arg)}\n${USAGE}` }
     if (args.command !== (name === '--staged' ? 'update' : 'install')) return { ok: false, error: `${name} does not apply to ${args.command}` }
     const found = valueOf(argv, index, name)

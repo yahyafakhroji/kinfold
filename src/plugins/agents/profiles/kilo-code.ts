@@ -16,34 +16,31 @@
 //   kilo.ai/docs/automate/mcp/using-in-kilo-code (servers under `mcp` in
 //     ~/.config/kilo/kilo.json(c), { type: "local", command: [...], environment })
 // The docs name no Windows folder and no variable that moves the config
-// folder, so the folder is ~/.config/kilo on every OS (the way OpenCode's is)
-// and detection is `kilo --version`. Kilo's plugin is JS that Kilo itself
+// folder. Kilo's source does (packages/core/src/global.ts in
+// github.com/Kilo-Org/kilocode, read 2026-12-24): `kilo` under XDG_CONFIG_HOME,
+// or under ~/.config, on every OS, the way OpenCode's is. KILO_CONFIG_DIR is
+// not followed. Detection is `kilo --version`. Kilo's plugin is JS that Kilo itself
 // runs, so no shell quoting is involved on Windows.
 // Kilo's docs say its config is kilo.json(c) "or the legacy opencode.json(c)"
 // and that it no longer reads .opencode folders, so we cannot assume Kilo reads
 // OpenCode's file: Kilo always gets its own `mcp.kinfold` in kilo.json. Both
 // files use the same server key, so even a merged read cannot register twice.
-// Unverified, and said so in limit() and manualSteps(): the Windows config
-// folder (the docs say it may differ), any variable that moves the config
-// folder (none documented), and kilo.jsonc (a JSONC file can't be merged
-// safely, so with one present we write no kilo.json and leave the MCP entry
-// to the user).
+// Said in manualSteps(): kilo.jsonc (a JSONC file can't be merged safely, so
+// with one present we write no kilo.json and leave the MCP entry to the user).
 
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { type InstallEnv, errorMessage } from '../../../resources/install-plan/env'
+import { type InstallEnv, errorMessage, xdgEnvs } from '../../../resources/install-plan/env'
 import { openCodeMcpEntry } from '../../../resources/install-plan/mcp-config'
 import { MCP_HOST_ENV } from '../../../resources/reads/read-reporter'
 import { PLUGIN_FILE_NAME } from '../../../system/names'
 import { type PluginFileSpec, pluginFileActions, pluginFileLine, pluginFileState, pluginFileUninstallActions } from '../families/plugin-file'
-import { kiloTuiInstallActions, kiloTuiLine, kiloTuiUninstallActions } from '../families/kilo-tui'
+import { kiloDir, kiloTuiInstallActions, kiloTuiLine, kiloTuiUninstallActions } from '../families/kilo-tui'
 import { type JsonAgentFile, jsonAgentFileInstallActions, jsonAgentFileUninstallActions, mcpEntryText } from '../families/json-agent'
 import { mcpEntryState } from '../families/mcp-entry'
 import { type AgentProfile, type Capabilities, NO_TOOLS_OFF } from '../profile'
 
 const CAPABILITIES: Capabilities = { capture: 'full', context: { sessionStart: true, prompt: true }, search: true, observer: false }
-
-const kiloDir = (env: InstallEnv): string => join(env.homeDir, '.config', 'kilo')
 
 export const KILO_PLUGIN_SPEC: PluginFileSpec = { dir: (env) => join(kiloDir(env), 'plugin'), fileName: PLUGIN_FILE_NAME, host: 'kilo-code', label: 'Kilo Code', plugin: 'kilo' }
 
@@ -64,11 +61,7 @@ export const KILO_CODE_PROFILE: AgentProfile = {
   family: 'opencode-plugin',
   verification: 'live',
   capabilities: () => CAPABILITIES,
-  limit: (os) =>
-    os === 'windows'
-      ? 'Windows config folder unverified (the Kilo docs say it may differ); no config-folder variable honoured'
-      : 'no config-folder variable honoured',
-  shortLimit: (os) => (os === 'windows' ? 'The Windows config folder is unconfirmed, and no environment variable moves it.' : "The config folder can't be moved with an environment variable."),
+  limit: () => null,
   detection: { binaries: ['kilo'] },
   wiring: {
     install: async (env, options) => {
@@ -83,7 +76,7 @@ export const KILO_CODE_PROFILE: AgentProfile = {
       env.out(`kilo-code: ${jsoncPath(env)} found; add the kinfold MCP entry there by hand, no kilo.json was written`)
       return [...plugin, ...toast]
     },
-    uninstall: (env) => [...pluginFileUninstallActions(env, KILO_PLUGIN_SPEC), ...kiloTuiUninstallActions(env), ...jsonAgentFileUninstallActions(env, 'kilo-code', KILO_MCP_FILE)],
+    uninstall: (env) => xdgEnvs(env).flatMap((each) => [...pluginFileUninstallActions(each, KILO_PLUGIN_SPEC), ...kiloTuiUninstallActions(each), ...jsonAgentFileUninstallActions(each, 'kilo-code', KILO_MCP_FILE)]),
     // A plugin file by our name that is not ours is not our wiring.
     state: (env) => {
       const state = pluginFileState(env, KILO_PLUGIN_SPEC)
@@ -97,6 +90,6 @@ export const KILO_CODE_PROFILE: AgentProfile = {
     },
   },
   manualSteps: (_os, env) => [
-    `kilo-code: if your Kilo settings live in kilo.jsonc, add the kinfold MCP server under "mcp" there by hand (Kinfold never edits JSONC): ${KILO_MCP_FILE.mcp === undefined ? '' : mcpEntryText(KILO_MCP_FILE.mcp, env, 'kilo-code')}; a folder variable or a non-default Windows config folder is not followed`,
+    `kilo-code: if your Kilo settings live in kilo.jsonc, add the kinfold MCP server under "mcp" there by hand (Kinfold never edits JSONC): ${KILO_MCP_FILE.mcp === undefined ? '' : mcpEntryText(KILO_MCP_FILE.mcp, env, 'kilo-code')}`,
   ],
 }

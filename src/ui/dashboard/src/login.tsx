@@ -1,13 +1,14 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { LOGIN_MESSAGES, type LoginOutcome, signIn } from './lib/login'
+import { savePageKey } from './lib/page-key'
 import { applyTheme, readTheme } from './lib/theme'
 import './styles.css'
 
 applyTheme(readTheme())
 
 // Read before React renders anything, so the code leaves the address bar at once.
-const attempt = signIn({ fetch: (input, init) => fetch(input, init), hash: location.hash, forget: () => history.replaceState(null, '', '/dashboard/login') })
+const attempt = signIn({ fetch: (input, init) => fetch(input, init), hash: location.hash, forget: () => history.replaceState(null, '', '/dashboard/login'), keep: savePageKey })
 
 function Login() {
   const [outcome, setOutcome] = useState<LoginOutcome | null>(null)

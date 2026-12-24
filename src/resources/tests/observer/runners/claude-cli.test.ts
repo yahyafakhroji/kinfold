@@ -23,14 +23,19 @@ const PARENT_ENV = {
   KINFOLD_DATA_DIR: '/elsewhere',
 }
 
-const CLI_RESULT = JSON.stringify({
+/** What claude 2.1.354 prints with --output-format stream-json: one event per line, the loaded tools in the first. */
+const INIT = { type: 'system', subtype: 'init', tools: [] as string[], mcp_servers: [], model: 'claude-haiku-5-5', claude_code_version: '2.1.354' }
+const ANSWER = { type: 'assistant', message: { content: [{ type: 'text', text: '{"observations":[],"summary":null}' }] } }
+const RESULT = {
   type: 'result',
   subtype: 'success',
   is_error: false,
   result: '{"observations":[],"summary":null}',
   usage: { input_tokens: 12, output_tokens: 34 },
   modelUsage: { 'claude-haiku-5-5': { inputTokens: 12 } },
-})
+}
+const stream = (...events: readonly unknown[]): string => `${events.map((event) => JSON.stringify(event)).join('\n')}\n`
+const CLI_RESULT = stream(INIT, ANSWER, RESULT)
 
 function capture(result: { exitCode?: number; stdout?: string; timedOut?: boolean; stderr?: string } = {}): { spawn: SpawnFn; requests: SpawnRequest[] } {
   const requests: SpawnRequest[] = []
@@ -49,7 +54,7 @@ test('spawns claude in print mode with haiku, no tools, no settings, no MCP and 
   const { spawn, requests } = capture()
   await runner(spawn).run(PROMPT)
   expect(requests[0]!.cmd).toEqual([
-    '/opt/bin/claude', '--print', '--model', 'haiku', '--output-format', 'json', '--tools', '', '--setting-sources', '',
+    '/opt/bin/claude', '--print', '--model', 'haiku', '--output-format', 'stream-json', '--verbose', '--tools', '', '--setting-sources', '',
     '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands', '--system-prompt', 'SYSTEM RULES',
   ])
   expect(requests[0]!.stdin).toBe('EVENTS')
@@ -122,6 +127,34 @@ test.each([
 ])('a failed run %p is a named failure', async (result, message) => {
   const { spawn } = capture(result)
   expect(await failure(runner(spawn).run(PROMPT))).toStartWith(message)
+})
+
+test.each([
+  ['a build that ignores --tools', stream({ ...INIT, tools: ['Read', 'Bash'] }, ANSWER, RESULT), 'config_invalid: claude loaded 2 tool(s) although Kinfold turns them off'],
+  // Loaded tools stop the provider and keep the events queued, so they are named before the attempt.
+  ['loaded tools that ran', stream({ ...INIT, tools: ['Read'] }, { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read' }] } }, RESULT), 'config_invalid: claude loaded 1 tool(s)'],
+  ['a tool call with none loaded', stream(INIT, { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read' }] } }, RESULT), 'tool_attempt: claude output showed 1 tool event(s)'],
+  ['a server tool call', stream(INIT, { type: 'assistant', message: { content: [{ type: 'server_tool_use', name: 'web_search' }] } }, RESULT), 'tool_attempt: claude output showed 1 tool event(s)'],
+  ['no list of tools', stream(ANSWER, RESULT), 'config_invalid: claude did not say which tools it loaded'],
+  ['a list of tools that cannot be read', stream({ ...INIT, tools: 'none' }, ANSWER, RESULT), 'config_invalid: claude did not say which tools it loaded'],
+])('%s refuses the reply', async (_name, stdout, message) => {
+  const { spawn } = capture({ stdout })
+  expect(await failure(runner(spawn).run(PROMPT))).toStartWith(message)
+})
+
+test('a run that failed after it loaded tools names the tools, not the exit', async () => {
+  const { spawn } = capture({ exitCode: 1, stdout: stream({ ...INIT, tools: ['Read'] }) })
+  expect(await failure(runner(spawn).run(PROMPT))).toStartWith('config_invalid: claude loaded 1 tool(s)')
+})
+
+test('a refusal never quotes a tool name or the reply', async () => {
+  const { spawn } = capture({ stdout: stream({ ...INIT, tools: ['PLANTED-NAME'] }, { ...RESULT, result: 'PLANTED-REPLY' }) })
+  expect(await failure(runner(spawn).run(PROMPT))).not.toContain('PLANTED')
+})
+
+test('a notice line before the events is skipped', async () => {
+  const { spawn } = capture({ stdout: `Warning: notice\n${CLI_RESULT}` })
+  expect((await runner(spawn).run(PROMPT)).text).toBe('{"observations":[],"summary":null}')
 })
 
 const TOKEN = 'sk-ant-oat01-FAKE-TEST-TOKEN-0000000000'

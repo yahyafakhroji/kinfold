@@ -115,39 +115,37 @@ What Kinfold wires for each agent on macOS and Linux. **Observer** is `yes` when
 | Qwen Code | yes | start, prompt | yes | no | docs | same |
 | Factory Droid | yes | start, prompt | yes | no | docs | search only <sup>1</sup> |
 | Devin <sup>2</sup> | yes | start, prompt | yes | no | docs | search only <sup>1</sup> |
-| Kilo Code <sup>3</sup> | yes | start, prompt | yes | no | live | same <sup>4</sup> |
-| Cline <sup>5</sup> | yes | prompt | yes | no | docs | search only <sup>6</sup> |
+| Kilo Code | yes | start, prompt | yes | no | live | same |
+| Cline <sup>3</sup> | yes | prompt | yes | no | docs | search only <sup>4</sup> |
 | GitHub Copilot | yes | start | yes | no | docs | same |
-| Antigravity <sup>7</sup> | yes | start | yes | no | docs | search only <sup>1</sup> |
-| Junie <sup>8</sup> | yes | prompt | yes | no | docs | same |
-| Kiro <sup>9</sup> | yes | no | yes | no | docs | search only <sup>1</sup> |
-| Amp <sup>10</sup> | yes | start, prompt | yes | no | docs | same |
-| Kimi Code <sup>11</sup> | yes | prompt | yes | no | docs | search only <sup>1</sup> |
-| Auggie <sup>12</sup> | yes | no | yes | no | docs | same |
-| Goose <sup>13</sup> | tool results | no | no | yes | docs | none <sup>14</sup> |
-| Crush <sup>15</sup> | no | no | yes | no | docs | same |
-| Zed <sup>16</sup> | no | no | yes | no | docs | same <sup>17</sup> |
-| Continue <sup>18</sup> | no | no | no | no | docs | same |
-| Warp <sup>16</sup> | no | no | yes | no | docs | same |
+| Antigravity <sup>5</sup> | yes | start | yes | no | docs | search only <sup>1</sup> |
+| Junie <sup>6</sup> | yes | prompt | yes | no | docs | same |
+| Kiro <sup>7</sup> | yes | no | yes | no | docs | search only <sup>1</sup> |
+| Amp <sup>8</sup> | yes | start, prompt | yes | no | docs | same |
+| Kimi Code <sup>9</sup> | yes | prompt | yes | no | docs | search only <sup>1</sup> |
+| Auggie <sup>10</sup> | yes | no | yes | no | docs | same |
+| Goose <sup>11</sup> | tool results | no | no | yes | docs | none <sup>12</sup> |
+| Crush <sup>13</sup> | no | no | yes | no | docs | same |
+| Zed <sup>14</sup> | no | no | yes | no | docs | same <sup>15</sup> |
+| Continue <sup>16</sup> | no | no | no | no | docs | same |
+| Warp <sup>14</sup> | no | no | yes | no | docs | same |
 
 1. Hooks stay off on Windows until the hook command is checked against the shell the agent runs them in.
 2. Runs Claude Code's hooks when Claude Code is wired; not yet checked on a live run.
-3. The config folder can't be moved with an environment variable.
-4. The Windows config folder is unconfirmed, and no environment variable moves it.
-5. Context on each prompt reaches the VS Code extension only, not the Cline CLI.
-6. The agent's hooks don't run on Windows.
-7. Tool calls are recorded without their output; later prompts in a conversation may be missed.
-8. Events without a session id are not recorded; the docs show one only on session start and prompts.
-9. Needs Kiro CLI V3; tool output is recorded only if the agent sends it.
-10. Run `amp plugins list` to check that the plugin loaded.
-11. Session-start output is dropped, so context arrives with each prompt.
-12. Hook output never reaches the agent, and the assistant's reply is not recorded.
-13. Records tool calls only; search needs the MCP server added to config.yaml by hand.
-14. Nothing is wired on Windows; search needs the MCP server added to config.yaml by hand.
-15. Hooks live in crushrc, which Kinfold can't edit safely; add the `hook add` lines by hand to record tool calls.
-16. The agent has no hooks.
-17. The agent has no hooks; add the MCP entry by hand, no Windows settings path is documented.
-18. The agent has no hooks; search needs the MCP block added to ~/.continue/config.yaml by hand.
+3. Context on each prompt reaches the VS Code extension only, not the Cline CLI.
+4. The agent's hooks don't run on Windows.
+5. Tool calls are recorded without their output; later prompts in a conversation may be missed.
+6. Events without a session id are not recorded; the docs show one only on session start and prompts.
+7. Needs Kiro CLI V3; tool output is recorded only if the agent sends it.
+8. Run `amp plugins list` to check that the plugin loaded.
+9. Session-start output is dropped, so context arrives with each prompt.
+10. Hook output never reaches the agent, and the assistant's reply is not recorded.
+11. Records tool calls only; search needs the MCP server added to config.yaml by hand.
+12. Nothing is wired on Windows; search needs the MCP server added to config.yaml by hand.
+13. Hooks live in crushrc, which Kinfold can't edit safely; add the `hook add` lines by hand to record tool calls.
+14. The agent has no hooks.
+15. The agent has no hooks; add the MCP entry by hand, no Windows settings path is documented.
+16. The agent has no hooks; search needs the MCP block added to ~/.continue/config.yaml by hand.
 <!-- agents:end -->
 
 </details>
@@ -163,6 +161,7 @@ kinfold uninstall
 - It also removes the `~/.local/bin/kinfold` link if it still points at Kinfold, the marked block from your shell's startup file, and the Windows `PATH` entry.
 - Your memory stays in `~/.kinfold` until you delete it, and the stored credentials and HMAC keys stay unless you pass `--remove-credentials` or `--remove-hmac-keys`.
 - A claude-cli token from `claude setup-token` is always removed.
+- The copies Kinfold made of your agents' config files before its first change stay beside them, named `<file>.kinfold-backup-<date>`. Delete them when you no longer need them.
 
 ## Documentation
 

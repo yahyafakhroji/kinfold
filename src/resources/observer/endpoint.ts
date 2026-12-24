@@ -10,6 +10,7 @@
 
 import type { Parsed } from '../context/types'
 import type { EndpointProvider } from './types'
+import { DIRECT } from '../../system/http/direct'
 
 export const DASHSCOPE_DEFAULT_ENDPOINT = 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1'
 export const MAX_ENDPOINT_CHARS = 500
@@ -39,6 +40,11 @@ function isLoopbackHost(hostname: string): boolean {
 export function isLoopbackEndpoint(text: string): boolean {
   const url = parseUrl(text)
   return url !== null && isLoopbackHost(url.hostname)
+}
+
+/** Request options that keep a model on this machine away from a proxy; none for a service on the internet. */
+export function directIfLocal(url: string): Partial<typeof DIRECT> {
+  return isLoopbackEndpoint(url) ? DIRECT : {}
 }
 
 /** The trimmed URL without a trailing slash, or the rule it breaks. */

@@ -11,7 +11,7 @@ import { Select } from '../../components/ui/input'
 import { Notice } from '../../components/ui/notice'
 import { Skeleton } from '../../components/ui/skeleton'
 import { Switch } from '../../components/ui/switch'
-import { api, errorText, get } from '../../lib/api'
+import { api, errorText, get, pageHeader } from '../../lib/api'
 import { dateOnly } from '../../lib/format'
 import type { UpdateView } from '../../lib/types'
 import { Field, Section } from './section'
@@ -61,7 +61,7 @@ const LIVE: InstallDeps = {
   // renews its lease, and api() would leave for the closed screen in the middle of a good install.
   state: async () => {
     try {
-      const response = await fetch('/update/install', { credentials: 'same-origin', cache: 'no-store' })
+      const response = await fetch('/update/install', { credentials: 'same-origin', cache: 'no-store', headers: pageHeader() })
       return response.ok ? ((await response.json()) as { install: InstallRun | null }).install : null
     } catch {
       return null

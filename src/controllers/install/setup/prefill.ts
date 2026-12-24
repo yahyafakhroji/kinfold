@@ -21,7 +21,7 @@ import { type ObserverSettingsInput, listObserverSettings } from '../../../resou
 import type { WiringState } from '../../../plugins/agents/families/claude-hooks'
 import { getObserverSettings, readDaemonInfo } from '../daemon-client'
 import { INSTALL_HOSTS, type InstallHost } from '../detect'
-import type { InstallEnv } from '../../../resources/install-plan/env'
+import { type InstallEnv, xdgEnvs } from '../../../resources/install-plan/env'
 import { keyStoreOf } from '../key-store-choice'
 import { ChoiceError, type ObserverFlag } from '../observer-choice'
 import { serviceOf } from '../service/control'
@@ -254,7 +254,7 @@ export async function readSetupState(env: InstallEnv, options: SetupStateOptions
   const record = found?.record ?? null
   const installed = found !== null
   const at: InstallEnv = { ...env, dataDir }
-  const wiredHosts = INSTALL_HOSTS.filter((host) => isWired(hostState(at, host)))
+  const wiredHosts = INSTALL_HOSTS.filter((host) => xdgEnvs(at).some((each) => isWired(hostState(each, host))))
   // Whatever `installed` says: a store with saved rows and no install.json (a pre-wizard install off macOS) must not read as empty.
   const observers = await savedObservers(at, dataDir)
   return {

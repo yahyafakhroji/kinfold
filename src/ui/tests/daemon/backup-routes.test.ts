@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readArchive } from '../../../resources/backup/archive'
 import { BACKUP_TMP_DIR, createBackup } from '../../../resources/backup/create'
 import { readBackupRecord } from '../../../resources/backup/record'
-import { applyRestore, inspectBackup, replacedPath, stageSnapshot } from '../../../resources/backup/restore'
+import { applyRestore, inspectBackup, replacedPath, stageSnapshot, stagingDir } from '../../../resources/backup/restore'
 import { snapshotInto } from '../../../resources/backup/snapshot'
 import { templateStore } from '../../../resources/tests/backup/store-templates.test-support'
-import { type DashboardRig, startRig } from '../../../controllers/tests/dashboard/test-support'
+import { type DashboardRig, pageHeaders, startRig } from '../../../controllers/tests/dashboard/test-support'
 import { type RecordingKeyStore, recordingKeyStore } from '../../../controllers/tests/install/test-support'
 import { PROJECT_A, seedMcpObservation, seedMcpSession } from '../../../controllers/tests/mcp/test-support'
 import { DB_KEY_REF, DB_KEY_REPLACED_REF } from '../../../resources/secrets/credentials'
@@ -162,9 +162,9 @@ test('the download takes the dashboard cookie too, and nothing without a credent
   const { rig } = box({ titles: ['one'] })
   expect((await fetch(rig.url('/backup'))).status).toBe(401)
   const cookie = await rig.login()
-  // The page's Download link is a same-origin navigation; the cookie alone, as another local page could send it, is not enough.
+  // The page starts the download with a one-use ticket; the cookie alone, as another local page could send it, is not enough.
   expect((await rig.page('GET', '/backup', { cookie, bare: true })).status).toBe(403)
-  const response = await rig.page('GET', '/backup', { cookie, bare: true, headers: { 'sec-fetch-site': 'same-origin' } })
+  const response = await rig.download('/backup', cookie)
   expect(response.status).toBe(200)
   await response.arrayBuffer()
   expect((await rig.bearer('POST', '/backup')).status).toBe(405)
@@ -233,6 +233,63 @@ test('the upload limit is enforced by counting, whatever the request declares', 
   expect(fits.status).toBe(400)
 })
 
+/** A data folder with a staged snapshot in it, as a restore killed before its marker leaves it. */
+function stagedLeftover(prepare: (dataDir: string) => void = () => {}): string {
+  serial += 1
+  const dataDir = join(root, `data-${serial}`)
+  templateStore('plain', dataDir)
+  mkdirSync(stagingDir(dataDir), { mode: 0o700 })
+  writeFileSync(join(stagingDir(dataDir), DB_FILE), 'a staged snapshot')
+  prepare(dataDir)
+  rigs.push(startRig(dataDir, { dbKeys: dbKeyStoreOf(null), keyStore: null }))
+  return dataDir
+}
+
+test('a daemon start removes the snapshot a killed restore had staged', () => {
+  const dataDir = stagedLeftover()
+  expect(existsSync(stagingDir(dataDir))).toBe(false)
+  expect(existsSync(join(dataDir, 'restore.lock'))).toBe(false)
+})
+
+test('a daemon start leaves the staged snapshot of a restore that is running', () => {
+  // A live process other than this one: the parent that runs the tests.
+  const lock = `${process.ppid}\n${Date.now()}\n`
+  const dataDir = stagedLeftover((dir) => writeFileSync(join(dir, 'restore.lock'), lock))
+  expect(readFileSync(join(stagingDir(dataDir), DB_FILE), 'utf8')).toBe('a staged snapshot')
+  expect(readFileSync(join(dataDir, 'restore.lock'), 'utf8')).toBe(lock)
+})
+
+test('a restore in the daemon holds the restore lock until it ends, and refuses while another process has it', async () => {
+  let release: () => void = () => {}
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let sleeps = 0
+  const { rig, dataDir } = box({ encrypted: false, titles: ['mine'], backup: { sleep: () => (sleeps += 1, waiting), lockAttempts: 2 } })
+  const lock = join(dataDir, 'restore.lock')
+  const source = await backupFile({ encrypted: false })
+  const id = await uploaded(rig, source.file)
+  writeFileSync(lock, `${process.ppid}\n${Date.now()}\n`)
+  const refused = await rig.bearer('POST', '/restore', { upload: id })
+  expect(refused.status).toBe(409)
+  expect(((await refused.json()) as { error: string }).error).toContain('another kinfold restore is running')
+  expect(existsSync(stagingDir(dataDir))).toBe(false)
+  rmSync(lock)
+  const holder = openPlain(join(dataDir, DB_FILE))
+  holder.query('SELECT count(*) FROM observations').get()
+  try {
+    expect((await rig.bearer('POST', '/restore', { upload: id })).status).toBe(202)
+    for (let tries = 0; sleeps === 0 && tries < 400; tries += 1) await Bun.sleep(5)
+    expect(readFileSync(lock, 'utf8').split('\n')[0]).toBe(String(process.pid))
+  } finally {
+    holder.close()
+    release()
+  }
+  expect((await settled(rig)).state).toBe('done')
+  expect(existsSync(lock)).toBe(false)
+  expect(await titlesOver(rig)).toContain('from the backup')
+})
+
 test('a wrong recovery code is refused before anything changes, and is never echoed or logged', async () => {
   const { rig, dataDir, keyStore, key } = box({ titles: ['mine'] })
   const { file } = await backupFile()
@@ -271,7 +328,7 @@ test('a restore inside the daemon: the session survives, the store is replaced, 
   const source = await backupFile({ titles: ['from the backup'] })
   const code = encodeRecoveryCode(source.key!)
   const cookie = await rig.login()
-  const page = { cookie, origin: rig.origin, 'x-sam-request': '1' }
+  const page = { cookie, ...pageHeaders(rig.origin, cookie) }
   const sent = await upload(rig, readFileSync(source.file), page)
   expect(sent.status).toBe(200)
   const { upload: id } = (await sent.json()) as { upload: string }
@@ -284,7 +341,7 @@ test('a restore inside the daemon: the session survives, the store is replaced, 
   expect(status.lines.join('\n')).toContain(replacedPath(join(dataDir, DB_FILE)))
 
   // The same cookie still works, and reads the restored memory.
-  const after = await titlesOver(rig, { cookie })
+  const after = await titlesOver(rig, page)
   expect(after).toContain('from the backup')
   expect(after).not.toContain('mine')
   expect(keyStore.values.get(DB_KEY_REF)).toBe(source.key!)
@@ -447,13 +504,13 @@ test('GET /restore/status says when the last backup was made, for the overview',
 test('POST /restore/undo switches back inside the daemon: the session survives and the stores change places', async () => {
   const { rig, dataDir, keyStore, key, sourceKey } = await restoredBox()
   const cookie = await rig.login()
-  expect(await titlesOver(rig, { cookie })).toContain('from the backup')
+  expect(await titlesOver(rig, { cookie, ...pageHeaders(rig.origin, cookie) })).toContain('from the backup')
   const started = await rig.page('POST', '/restore/undo', { cookie })
   expect(started.status).toBe(202)
   const status = await settled(rig)
   expect(status).toMatchObject({ state: 'done', error: null })
   expect(status.lines.join('\n')).toContain('switched back')
-  const after = await titlesOver(rig, { cookie })
+  const after = await titlesOver(rig, { cookie, ...pageHeaders(rig.origin, cookie) })
   expect(after).toContain('mine')
   expect(after).not.toContain('from the backup')
   expect(keyStore.values.get(DB_KEY_REF)).toBe(key!)

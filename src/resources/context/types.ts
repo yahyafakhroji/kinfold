@@ -38,6 +38,12 @@ export interface ContextRequest {
    * and no injection is recorded.
    */
   displayOnly?: true
+  /**
+   * When the caller sent this, in epoch ms: its wait starts there, while the
+   * daemon's own timer starts only once its thread is free to read the
+   * request. Absent from an older caller.
+   */
+  sentAt?: number
 }
 
 /**
@@ -142,6 +148,8 @@ export function estimateTokens(text: string): number {
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string }
 
+const isEpochMs = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+
 /** Validates a POST /context body; error messages name the field, never echo its value. */
 export function parseContextRequest(body: unknown): Parsed<ContextRequest> {
   if (!isRecord(body)) return { ok: false, error: 'body must be a JSON object' }
@@ -152,9 +160,10 @@ export function parseContextRequest(body: unknown): Parsed<ContextRequest> {
     return { ok: false, error: 'hostSessionId must be a non-empty string' }
   }
   if (!CONTEXT_CHANNELS.includes(channel as ContextChannel)) return { ok: false, error: 'channel must be session_start, request or prompt' }
-  const { prompt, displayOnly } = body
+  const { prompt, displayOnly, sentAt } = body
   if (displayOnly !== undefined && (displayOnly !== true || channel !== 'session_start')) return { ok: false, error: 'displayOnly must be true, on session_start' }
-  const extras: Pick<ContextRequest, 'displayOnly'> = displayOnly === true ? { displayOnly: true } : {}
+  if (sentAt !== undefined && !isEpochMs(sentAt)) return { ok: false, error: 'sentAt must be a time in whole ms' }
+  const extras: Pick<ContextRequest, 'displayOnly' | 'sentAt'> = { ...(displayOnly === true ? { displayOnly: true } : {}), ...(sentAt !== undefined ? { sentAt } : {}) }
   if (prompt === undefined) return { ok: true, value: { host, cwd, hostSessionId, channel: channel as ContextChannel, ...extras } }
   if (channel !== 'prompt') return { ok: false, error: 'prompt is only for the prompt channel' }
   if (typeof prompt !== 'string' || prompt.length > MAX_CONTEXT_PROMPT_CHARS) {

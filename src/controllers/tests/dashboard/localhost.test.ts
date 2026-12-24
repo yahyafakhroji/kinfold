@@ -39,7 +39,7 @@ test('a login code sent to localhost is not redeemed and sets no cookie; it stil
   expect(onLocalhost.status).toBe(303)
   expect(onLocalhost.headers.get('set-cookie')).toBeNull()
   const onLoopback = await rig.page('POST', '/dashboard/session', { body: { code } })
-  expect(onLoopback.status).toBe(204)
+  expect(onLoopback.status).toBe(200)
   expect(onLoopback.headers.get('set-cookie')).toStartWith('sam_session=')
 })
 

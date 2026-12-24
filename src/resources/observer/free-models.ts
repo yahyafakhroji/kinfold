@@ -3,7 +3,7 @@
 // OpenRouter offers for free. The OpenRouter listing sends no key.
 
 import type { HttpFetch } from '../install-plan/env'
-import { isLoopbackEndpoint } from './endpoint'
+import { directIfLocal, isLoopbackEndpoint } from './endpoint'
 
 export type Preset = 'local-ollama' | 'openrouter-free'
 
@@ -83,7 +83,7 @@ function toLocalModel(entry: unknown): LocalModel | null {
 async function getJson(fetch: HttpFetch, url: string, timeoutMs: number): Promise<{ kind: 'down' } | { kind: 'bad' } | { kind: 'ok'; body: unknown }> {
   let response: Response
   try {
-    response = await fetch(url, { method: 'GET', headers: { accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) })
+    response = await fetch(url, { ...directIfLocal(url), method: 'GET', headers: { accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) })
   } catch {
     return { kind: 'down' }
   }

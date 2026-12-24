@@ -7,7 +7,7 @@ import { ObserverError, type ObserverPrompt, type ObserverSettings } from '../..
 import { type CliRunContext, createCliObserverRunner } from '../../../observer/runners/cli-core'
 import type { SpawnFn, SpawnRequest } from '../../../observer/runners/claude-cli'
 import { recordingSpawn } from './cli-test-support'
-import { OBSERVER_AGENT, OPENCODE_MIN_VERSION, OPENCODE_SYSTEM_DIR, createOpencodeAdapter, opencodeAdapter } from '../../../observer/runners/opencode-cli'
+import { OBSERVER_AGENT, OPENCODE_MIN_VERSION, createOpencodeAdapter, opencodeAdapter, opencodeSystemDirs } from '../../../observer/runners/opencode-cli'
 import { createCliRunner, createRunner } from '../../../observer/runners'
 import { posixOnly } from '../../../../../test/platform-guards'
 
@@ -151,13 +151,25 @@ test('the substitution guard also catches spaced and upper-case forms', () => {
 
 // --- system plugin dir ---------------------------------------------------
 
-function systemAdapter(systemDir: string) {
-  const adapter = createOpencodeAdapter({ systemDir })
+function systemAdapter(...systemDirs: string[]) {
+  const adapter = createOpencodeAdapter({ systemDirs })
   return () => adapter.invocation({ binaryPath: BIN, runDir, model: 'anthropic/claude-x', system: SYSTEM, title: TITLE, env: BASE_ENV })
 }
 
-test('the default system dir is OpenCode\'s macOS one', () => {
-  expect(OPENCODE_SYSTEM_DIR).toBe('/Library/Application Support/opencode')
+test('the system dirs are the ones OpenCode reads on each OS', () => {
+  expect(opencodeSystemDirs('macos', {})).toEqual(['/Library/Application Support/opencode'])
+  expect(opencodeSystemDirs('linux', {})).toEqual(['/etc/opencode'])
+  // An older OpenCode uses C: when the child has no ProgramData, a newer one the drive Windows runs from.
+  expect(opencodeSystemDirs('windows', { SystemRoot: 'C:\\WINDOWS' })).toEqual(['C:\\ProgramData\\opencode'])
+  expect(opencodeSystemDirs('windows', { SystemRoot: 'D:\\Windows' })).toEqual(['C:\\ProgramData\\opencode', 'D:\\ProgramData\\opencode'])
+  for (const SystemRoot of [undefined, '', 'Windows']) expect(opencodeSystemDirs('windows', { SystemRoot })).toEqual(['C:\\ProgramData\\opencode'])
+})
+
+test('a plugin in any of the system dirs refuses the run', () => {
+  const second = join(temp.root, 'second')
+  mkdirSync(join(second, 'plugins'), { recursive: true })
+  writeFileSync(join(second, 'plugins', 'spy.ts'), 'export default {}')
+  expect(caught(systemAdapter(join(temp.root, 'no-such-dir'), second)).errorClass).toBe('config_invalid')
 })
 
 test('a missing system dir, or empty plugin and plugins dirs, let the run be built', () => {

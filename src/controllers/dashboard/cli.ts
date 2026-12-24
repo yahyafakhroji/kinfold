@@ -32,6 +32,7 @@ import type { DashboardArgs } from '../install/args'
 import type { CommandRequest, InstallEnv } from '../../resources/install-plan/env'
 import type { LeaseMode } from './auth'
 import { type DashboardEvent, SIGNED_IN_NOTE } from './events'
+import { DIRECT } from '../../system/http/direct'
 
 export type DashboardCliEnv = Pick<InstallEnv, 'dataDir' | 'fetch' | 'out' | 'run' | 'platform' | 'sleep' | 'now'> & Partial<Pick<InstallEnv, 'ui'>>
 
@@ -98,6 +99,7 @@ function signalFor(stop: AbortSignal | undefined): AbortSignal {
 
 async function call(env: DashboardCliEnv, endpoint: Endpoint, method: string, path: string, body?: unknown, stop?: AbortSignal): Promise<Response> {
   return env.fetch(`http://127.0.0.1:${endpoint.port}${path}`, {
+    ...DIRECT,
     method,
     headers: { authorization: `Bearer ${endpoint.token}`, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
     signal: signalFor(stop),

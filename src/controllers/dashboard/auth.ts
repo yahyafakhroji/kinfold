@@ -7,11 +7,18 @@
 // for a session cookie (12 h). The running command instead offers one sign-in
 // bound to a claim secret it made itself: the daemon is given only the
 // secret's SHA-256, and the page that was opened with the secret in its
-// address fragment claims the session with it (60 s, single use). A session counts only while the lease it was
-// made under is live. A lapse is not a revocation: the command that made the
-// id can renew it after a daemon restart longer than 15 s or a suspended
-// terminal, and its sessions count again; only the id's holder knows it.
-// Releasing the lease (or --close) ends its sessions for good. Codes live in memory;
+// address fragment claims the session with it (60 s, single use). A browser
+// sends the cookie to every port of 127.0.0.1, so the cookie alone is not
+// enough: each sign-in also makes a page key, which the page keeps in storage
+// only this address can read and sends with every request. A session counts
+// only while the lease it was made under is live. A lapse is not a revocation:
+// the command that made the id can renew it after a daemon restart longer than
+// 15 s or a suspended terminal, and its sessions count again; only the id's
+// holder knows it.
+// Releasing the lease (or --close) ends its sessions for good. A file the page
+// offers is a plain browser download, so a backup of any size goes to disk and
+// never through the page; the page first asks for a ticket (60 s, single use)
+// bound to its session and that one file. Codes and tickets live in memory;
 // sessions and leases are also kept in <data>/dashboard-sessions.json (0600)
 // so the daemon restart an update causes does not close the dashboard
 // mid-install. Codes and sessions are keyed by the SHA-256 of the secret, so a
@@ -26,12 +33,15 @@ import { writeFileAtomic } from '../../system/fs/atomic'
 export const LOGIN_CODE_TTL_MS = 60_000
 export const PENDING_SIGN_IN_TTL_MS = 60_000
 export const SESSION_TTL_MS = 43_200_000
+/** The browser starts the download at once; how long the file then takes does not count. */
+export const DOWNLOAD_TICKET_TTL_MS = 60_000
 export const LIVE_LEASE_TTL_MS = 15_000
 export const PRINT_LEASE_TTL_MS = 43_200_000
 export const SESSION_COOKIE = 'sam_session'
 export const MAX_LOGIN_CODES = 16
 export const MAX_SESSIONS = 64
 export const MAX_LEASES = 16
+export const MAX_DOWNLOAD_TICKETS = 16
 const SECRET_BYTES = 32
 const SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/
 const DIGEST_PATTERN = /^[0-9a-f]{64}$/
@@ -47,6 +57,14 @@ const LEASE_TTL: Readonly<Record<LeaseMode, number>> = { live: LIVE_LEASE_TTL_MS
 export interface SessionRecord {
   expiresAt: number
   lease: string
+  /** The page key's SHA-256. */
+  pageKey: string
+}
+
+/** What a sign-in hands the browser: the cookie's secret, and the key its page sends beside it. */
+export interface NewSession {
+  session: string
+  pageKey: string
 }
 
 export interface LeaseRecord {
@@ -57,22 +75,26 @@ export interface LeaseRecord {
 export interface SavedAuth {
   sessions: ReadonlyMap<string, SessionRecord>
   leases: ReadonlyMap<string, LeaseRecord>
+  /** Sessions saved before page keys existed. Their pages cannot send one, so they are over; kept so those pages are told. */
+  outdated: ReadonlyMap<string, { expiresAt: number }>
 }
 
 /** Where session and lease records outlive the daemon. Session keys are SHA-256 digests, so the file cannot be replayed as a cookie. */
 export interface SessionStore {
   load(): SavedAuth
-  save(saved: SavedAuth): void
+  save(saved: Omit<SavedAuth, 'outdated'>): void
 }
 
-const EMPTY: SavedAuth = { sessions: new Map(), leases: new Map() }
+const EMPTY: SavedAuth = { sessions: new Map(), leases: new Map(), outdated: new Map() }
 const memoryStore: SessionStore = { load: () => EMPTY, save: () => {} }
 
+const isDigest = (value: unknown): value is string => typeof value === 'string' && DIGEST_PATTERN.test(value)
 const isLeaseId = (value: unknown): value is string => typeof value === 'string' && SECRET_PATTERN.test(value)
 
-function parseRows<V>(rows: unknown, cap: number, read: (row: unknown[]) => [string, V] | null): Map<string, V> | null {
+/** Null unless every row has this many columns and reads. */
+function parseRows<V>(rows: unknown, cap: number, columns: number, read: (row: unknown[]) => [string, V] | null): Map<string, V> | null {
   if (!Array.isArray(rows) || rows.length > cap) return null
-  const parsed = rows.map((row: unknown) => (Array.isArray(row) && row.length === 3 ? read(row) : null))
+  const parsed = rows.map((row: unknown) => (Array.isArray(row) && row.length === columns ? read(row) : null))
   return parsed.every((entry) => entry !== null) ? new Map(parsed as [string, V][]) : null
 }
 
@@ -80,12 +102,14 @@ function parseSaved(text: string): SavedAuth {
   const parsed: unknown = JSON.parse(text)
   if (typeof parsed !== 'object' || parsed === null) return EMPTY
   const { sessions, leases } = parsed as { sessions?: unknown; leases?: unknown }
-  const sessionRows = parseRows<SessionRecord>(sessions, MAX_SESSIONS, ([key, expiresAt, lease]) =>
-    typeof key === 'string' && DIGEST_PATTERN.test(key) && Number.isSafeInteger(expiresAt) && isLeaseId(lease) ? [key, { expiresAt: expiresAt as number, lease }] : null)
-  const leaseRows = parseRows<LeaseRecord>(leases, MAX_LEASES, ([id, expiresAt, mode]) =>
+  const sessionRows = parseRows<SessionRecord>(sessions, MAX_SESSIONS, 4, ([key, expiresAt, lease, pageKey]) =>
+    isDigest(key) && Number.isSafeInteger(expiresAt) && isLeaseId(lease) && isDigest(pageKey) ? [key, { expiresAt: expiresAt as number, lease, pageKey }] : null)
+  const outdated = sessionRows !== null ? new Map<string, { expiresAt: number }>() : parseRows<{ expiresAt: number }>(sessions, MAX_SESSIONS, 3, ([key, expiresAt, lease]) =>
+    isDigest(key) && Number.isSafeInteger(expiresAt) && isLeaseId(lease) ? [key, { expiresAt: expiresAt as number }] : null)
+  const leaseRows = parseRows<LeaseRecord>(leases, MAX_LEASES, 3, ([id, expiresAt, mode]) =>
     isLeaseId(id) && Number.isSafeInteger(expiresAt) && (mode === 'live' || mode === 'print') ? [id, { expiresAt: expiresAt as number, mode }] : null)
   // A file from before leases has two-column session rows: it reads as empty, which is a closed dashboard.
-  return sessionRows === null || leaseRows === null ? EMPTY : { sessions: sessionRows, leases: leaseRows }
+  return outdated === null || leaseRows === null ? EMPTY : { sessions: sessionRows ?? new Map(), leases: leaseRows, outdated }
 }
 
 /** A damaged or unreadable file signs everyone out and closes the dashboard. */
@@ -101,7 +125,7 @@ export function fileSessionStore(dataDir: string, log: (line: string) => void = 
       }
     },
     save: (saved) => {
-      const sessions = [...saved.sessions].map(([key, record]) => [key, record.expiresAt, record.lease])
+      const sessions = [...saved.sessions].map(([key, record]) => [key, record.expiresAt, record.lease, record.pageKey])
       const leases = [...saved.leases].map(([id, record]) => [id, record.expiresAt, record.mode])
       try {
         writeFileAtomic(path, JSON.stringify({ sessions, leases }), SESSIONS_FILE_MODE)
@@ -116,6 +140,11 @@ export type SessionState = 'live' | 'closed' | 'none'
 
 export interface IssuedCode {
   code: string
+  expiresInMs: number
+}
+
+export interface IssuedTicket {
+  ticket: string
   expiresInMs: number
 }
 
@@ -143,13 +172,19 @@ export interface DashboardAuth {
    * a secret this long cannot be guessed, and dropping the offer on a wrong
    * one would let any local process cancel the user's sign-in.
    */
-  claimSignIn(claimSecret: string | null): string | null
+  claimSignIn(claimSecret: string | null): NewSession | null
   /** 'closed' when the session's own lease ended or lapsed, even while another lease keeps the dashboard open. */
   sessionState(secret: string | null): SessionState
-  /** The new session secret, or null for a wrong, used or expired code or a lease that ended. The code is gone either way. */
-  redeemCode(code: string): string | null
+  /** The new session, or null for a wrong, used or expired code or a lease that ended. The code is gone either way. */
+  redeemCode(code: string): NewSession | null
   hasSession(secret: string | null): boolean
+  /** True for a live session's own page key. */
+  hasPageKey(secret: string | null, pageKey: string | null): boolean
   endSession(secret: string | null): void
+  /** A single-use ticket for one download by this session, or null without a live one; the oldest outstanding ticket is dropped past the cap. */
+  issueDownload(secret: string | null, path: string): IssuedTicket | null
+  /** True once for a ticket this session asked for, for this path. The ticket is gone either way. */
+  redeemDownload(secret: string | null, path: string, ticket: string | null): boolean
   /** Writes the leases' latest expiry if a renewal is unwritten; the daemon calls it on stop, since renewals are not written one by one. */
   flush(): void
 }
@@ -177,8 +212,9 @@ export function createDashboardAuth(now: () => number = Date.now, store: Session
   let codes = new Map<string, { expiresAt: number; lease: string }>()
   // Keyed by lease, newest last; holds the claim secret's digest, never the secret.
   let offers = new Map<string, { expiresAt: number; claimDigest: Buffer }>()
-  // Sessions a released lease ended, kept until they would have expired so their page can say the dashboard closed. Memory only.
-  let closedSessions = new Map<string, { expiresAt: number }>()
+  let downloads = new Map<string, { expiresAt: number; session: string; path: string }>()
+  // Sessions a released lease or an update ended, kept until they would have expired so their page can say the dashboard closed. Memory only.
+  let closedSessions = without(saved.outdated, (_, record) => record.expiresAt <= now())
   let sessions = without(saved.sessions, (_, record) => record.expiresAt <= now())
   let leases = without(saved.leases, (_, record) => record.expiresAt <= now())
   const valid = (secret: string | null): secret is string => secret !== null && SECRET_PATTERN.test(secret)
@@ -189,11 +225,12 @@ export function createDashboardAuth(now: () => number = Date.now, store: Session
     unsaved = false
     store.save({ sessions, leases })
   }
-  const startSession = (lease: string): string => {
-    const secret = newSecret()
-    sessions = new Map([...pruned(sessions, now(), MAX_SESSIONS), [digest(secret), { expiresAt: now() + SESSION_TTL_MS, lease }]])
+  const startSession = (lease: string): NewSession => {
+    const session = newSecret()
+    const pageKey = newSecret()
+    sessions = new Map([...pruned(sessions, now(), MAX_SESSIONS), [digest(session), { expiresAt: now() + SESSION_TTL_MS, lease, pageKey: digest(pageKey) }]])
     save()
-    return secret
+    return { session, pageKey }
   }
   const endLeases = (ended: ReadonlySet<string>): number => {
     const before = sessions.size
@@ -205,6 +242,11 @@ export function createDashboardAuth(now: () => number = Date.now, store: Session
     codes = without(codes, (_, record) => ended.has(record.lease))
     save()
     return before - sessions.size
+  }
+  const hasSession = (secret: string | null): secret is string => {
+    if (!valid(secret)) return false
+    const record = sessions.get(digest(secret))
+    return record !== undefined && record.expiresAt > now() && leaseLive(record.lease)
   }
   return {
     holdLease: (id, mode) => {
@@ -261,11 +303,8 @@ export function createDashboardAuth(now: () => number = Date.now, store: Session
       if (record !== undefined && record.expiresAt > now()) return leaseLive(record.lease) ? 'live' : 'closed'
       return (closedSessions.get(key)?.expiresAt ?? 0) > now() ? 'closed' : 'none'
     },
-    hasSession: (secret) => {
-      if (!valid(secret)) return false
-      const record = sessions.get(digest(secret))
-      return record !== undefined && record.expiresAt > now() && leaseLive(record.lease)
-    },
+    hasSession,
+    hasPageKey: (secret, pageKey) => hasSession(secret) && valid(pageKey) && sessions.get(digest(secret))?.pageKey === digest(pageKey),
     endSession: (secret) => {
       if (!valid(secret)) return
       const key = digest(secret)
@@ -274,6 +313,19 @@ export function createDashboardAuth(now: () => number = Date.now, store: Session
         sessions = kept
         save()
       }
+    },
+    issueDownload: (secret, path) => {
+      if (!hasSession(secret)) return null
+      const ticket = newSecret()
+      downloads = new Map([...pruned(downloads, now(), MAX_DOWNLOAD_TICKETS), [digest(ticket), { expiresAt: now() + DOWNLOAD_TICKET_TTL_MS, session: digest(secret), path }]])
+      return { ticket, expiresInMs: DOWNLOAD_TICKET_TTL_MS }
+    },
+    redeemDownload: (secret, path, ticket) => {
+      if (!valid(ticket)) return false
+      const key = digest(ticket)
+      const issued = downloads.get(key)
+      downloads = without(downloads, (other) => other === key)
+      return issued !== undefined && issued.expiresAt > now() && issued.path === path && hasSession(secret) && issued.session === digest(secret)
     },
     flush: () => {
       if (unsaved) save()

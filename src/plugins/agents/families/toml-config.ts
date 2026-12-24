@@ -1,14 +1,17 @@
-// Kinfold's entries in a TOML config such as Kimi Code's ~/.kimi-code/config.toml,
-// whose hooks are [[hooks]] tables of event, matcher, command and timeout
-// (kimi.com/code/docs/en/kimi-code-cli/customization/hooks.html, checked
-// 2026-11-13). Only a subset of TOML is read: tables, arrays of tables, keys
+// Kinfold's entries in a TOML config: the hooks in Kimi Code's
+// ~/.kimi-code/config.toml, [[hooks]] tables of event, matcher, command and
+// timeout (kimi.com/code/docs/en/kimi-code-cli/customization/hooks.html,
+// checked 2026-11-13), and the MCP server in Codex's ~/.codex/config.toml, a
+// [mcp_servers.<name>] table with command, args and env, and tables below it
+// for what the user sets per tool (learn.chatgpt.com/docs/extend/mcp, checked
+// 2026-12-24). Only a subset of TOML is read: tables, arrays of tables, keys
 // (bare, quoted or dotted), single-line strings, decimal numbers, booleans and
 // arrays of those, with comments. Anything else (inline tables, multi-line
 // strings, dates, hex numbers) makes readTomlConfig return null, so the file
 // is refused rather than half understood. So does a document TOML itself
 // rejects for defining one name twice: a table header repeated, a table and
 // an array of tables under one name, or a header and a key (plain or dotted)
-// claiming the same table. Kimi would not load such a file, and the blocks
+// claiming the same table. The agent would not load such a file, and the blocks
 // here would give one table's keys to two owners.
 //
 // The document is kept as its own lines, split into blocks at each header, so
@@ -18,8 +21,10 @@
 // bytes when nothing else changed. Ours are found by what their command runs
 // (entry.ts), never by position.
 
-import { MCP_SERVER_NAME, mcpServerScript } from '../../../resources/install-plan/mcp-config'
+import { MCP_SERVER_NAME, type McpEntryState, mcpServerScript } from '../../../resources/install-plan/mcp-config'
 import { entryRole } from '../../../resources/install-plan/entry'
+import { MCP_HOST_ENV } from '../../../resources/reads/read-reporter'
+import type { AgentId } from '../profile'
 import type { HookTarget } from './json-hooks'
 import { shellCommand } from './json-hooks'
 
@@ -42,11 +47,15 @@ export interface TomlDoc {
 
 export interface McpTomlTarget {
   entry: HookTarget['entry']
+  /** Named in the entry's env, so the server's read reports say which agent fetched. */
+  host: AgentId
 }
 
 const HOOK_TIMEOUT_S = 10
 const HOOKS = 'hooks'
-const MCP_TABLE = `mcpServers.${MCP_SERVER_NAME}`
+const MCP_TABLE = `mcp_servers.${MCP_SERVER_NAME}`
+const MCP_ENV_TABLE = `${MCP_TABLE}.env`
+const MCP_HOST_KEY = `env.${MCP_HOST_ENV}`
 const BARE_KEY = /^[A-Za-z0-9_-]+$/
 const NUMBER = /[+-]?(?:0|[1-9](?:_?\d)*)(?:\.\d(?:_?\d)*)?(?:[eE][+-]?\d(?:_?\d)*)?/y
 const SIMPLE_ESCAPES: Readonly<Record<string, string>> = { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', '"': '"', '\\': '\\' }
@@ -339,10 +348,6 @@ function isOurHook(block: TomlBlock): boolean {
   return block.kind === 'array' && block.name === HOOKS && typeof command === 'string' && entryRole(command, []) === 'hook'
 }
 
-function isOurMcp(block: TomlBlock): boolean {
-  return block.kind === 'table' && block.name === MCP_TABLE && mcpServerScript({ command: block.values.command, args: block.values.args }) !== null
-}
-
 /**
  * Drops the matching tables. For each run of them, the blank line our append
  * put before the run goes too, and the lines that closed the run (the
@@ -393,8 +398,16 @@ function hookTable(event: string, target: HookTarget): string[] {
   return ['[[hooks]]', `event = ${tomlString(event)}`, `command = ${tomlString(shellCommand(target.entry))}`, `timeout = ${HOOK_TIMEOUT_S}`]
 }
 
-function mcpTable(target: McpTomlTarget): string[] {
-  return [`[${MCP_TABLE}]`, `command = ${tomlString(target.entry.command)}`, `args = [${target.entry.args.map(tomlString).join(', ')}]`]
+function tomlValue(value: TomlValue): string {
+  if (typeof value === 'string') return tomlString(value)
+  return typeof value === 'object' ? `[${value.map(tomlValue).join(', ')}]` : String(value)
+}
+
+const ownMcpValues = (target: McpTomlTarget): Record<string, TomlValue> => ({ command: target.entry.command, args: target.entry.args, [MCP_HOST_KEY]: target.host })
+
+/** Our server's table, one key a line; `extra` is what the user or the agent set on it. */
+export function mcpTable(target: McpTomlTarget, extra: Readonly<Record<string, TomlValue>> = {}): string[] {
+  return [`[${MCP_TABLE}]`, ...Object.entries({ ...ownMcpValues(target), ...extra }).map(([key, value]) => `${key} = ${tomlValue(value)}`)]
 }
 
 const underHooks = (name: string): boolean => name.startsWith(`${HOOKS}.`)
@@ -421,16 +434,45 @@ export function mergeTomlHooks(doc: TomlDoc, events: readonly string[], target: 
   return appendBlocks(removeBlocks(doc, isOurHook), desired)
 }
 
-/** Our [mcpServers.kinfold] table; a table by that name that runs anything else is an error, never overwritten. */
-export function mergeTomlMcp(doc: TomlDoc, target: McpTomlTarget): TomlDoc {
-  const named = doc.blocks.filter((block) => block.kind === 'table' && block.name === MCP_TABLE)
-  if (named.some((block) => !isOurMcp(block))) throw new Error(`config.toml [${MCP_TABLE}] is not ours; rename or remove it by hand first`)
-  const desired = mcpTable(target)
-  if (named.length === 1 && named[0] !== undefined && sameLines(contentLines(named[0]), desired)) return doc
-  return appendBlocks(removeBlocks(doc, isOurMcp), [desired])
+/** The keys of our server, its env table's among them as env.<name>; null when the document has no table by our name. */
+function mcpValues(doc: TomlDoc): Readonly<Record<string, TomlValue>> | null {
+  const main = doc.blocks.find((block) => block.kind === 'table' && block.name === MCP_TABLE)
+  if (main === undefined) return null
+  const env = doc.blocks.find((block) => block.kind === 'table' && block.name === MCP_ENV_TABLE)?.values ?? {}
+  return { ...main.values, ...Object.fromEntries(Object.entries(env).map(([key, value]) => [`env.${key}`, value])) }
 }
 
-/** Only Kinfold's tables out, hooks and MCP; every other byte stays. */
-export function removeTomlOurs(doc: TomlDoc): TomlDoc {
-  return removeBlocks(doc, (block) => isOurHook(block) || isOurMcp(block))
+/** By value: what the user or the agent set on the table besides ours does not make it stale. */
+export function inspectTomlMcp(doc: TomlDoc, target: McpTomlTarget): McpEntryState {
+  const values = mcpValues(doc)
+  if (values === null) return 'no'
+  if (mcpServerScript({ command: values.command, args: values.args }) === null) return 'foreign'
+  return Object.entries(ownMcpValues(target)).every(([key, value]) => JSON.stringify(values[key]) === JSON.stringify(value)) ? 'yes' : 'stale'
+}
+
+/**
+ * Our [mcp_servers.kinfold] table, added or refreshed; what else is set on it
+ * and the tables below it stay. A table by that name that runs anything else
+ * is an error, never overwritten.
+ */
+export function mergeTomlMcp(doc: TomlDoc, target: McpTomlTarget): TomlDoc {
+  const state = inspectTomlMcp(doc, target)
+  if (state === 'yes') return doc
+  if (state === 'foreign') throw new Error(`config.toml [${MCP_TABLE}] is not ours; rename or remove it by hand first`)
+  const own = ownMcpValues(target)
+  const extra = Object.fromEntries(Object.entries(mcpValues(doc) ?? {}).filter(([key]) => !Object.hasOwn(own, key)))
+  // The env table goes into the one written here: a table and dotted keys may not both define env.
+  return appendBlocks(state === 'no' ? doc : removeBlocks(doc, (block) => block.name === MCP_TABLE || block.name === MCP_ENV_TABLE), [mcpTable(target, extra)])
+}
+
+/** Only Kinfold's [[hooks]] tables out; every other byte stays. */
+export function removeTomlHooks(doc: TomlDoc): TomlDoc {
+  return removeBlocks(doc, isOurHook)
+}
+
+/** Our server out with every table below it, since one left behind would be a server with no command; a foreign one stays. */
+export function removeTomlMcp(doc: TomlDoc): TomlDoc {
+  const values = mcpValues(doc)
+  if (values === null || mcpServerScript({ command: values.command, args: values.args }) === null) return doc
+  return removeBlocks(doc, (block) => block.name === MCP_TABLE || block.name.startsWith(`${MCP_TABLE}.`))
 }

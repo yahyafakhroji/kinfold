@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { QUARANTINE_DIR } from '../../spool/spool'
 import { seedObservation } from '../context/test-support'
 import { type TempStore, T0, openTempStore, seedEvent, seedSession } from '../observer/test-support'
 import { DEFAULT_RETENTION, readDataSettings, writeDataSettings } from '../../store/data-settings-store'
@@ -112,4 +115,18 @@ test('keep (null) turns a table off again', () => {
   seedEvent(temp.store, session, { kind: 'tool_result', at: T0, tool: { name: 'Bash', output: 'kept' } })
   expect(applyRetention(temp.store.db, NOW).events).toBe(0)
   expect(readDataSettings(temp.store.db)).toEqual({ retention: { ...DEFAULT_RETENTION, events: null }, warnBytes: 1_000 })
+})
+
+test('the copy of an expired event in the spool\'s quarantine goes too, also one whose event expired earlier; the others stay', () => {
+  const seed = (at: number): string => seedEvent(temp.store, session, { kind: 'tool_result', at, promptNumber: 1, tool: { name: 'Bash', output: `qx${at}`, exitCode: 0 } })
+  const [old, before, fresh] = [seed(NOW - 32 * DAY_MS), seed(NOW - 31 * DAY_MS), seed(NOW - DAY_MS)]
+  temp.store.db.query("UPDATE events SET observer_state = 'done'").run()
+  const spoolDir = join(temp.dataDir, 'spool')
+  const quarantine = join(spoolDir, QUARANTINE_DIR)
+  mkdirSync(quarantine, { recursive: true })
+  const fileOf = (id: string): string => `${String(T0).padStart(13, '0')}-${id}.json`
+  applyRetention(temp.store.db, NOW - DAY_MS - 1)
+  for (const id of [old, before, fresh, 'never-stored']) writeFileSync(join(quarantine, fileOf(id)), '{}')
+  applyRetention(temp.store.db, NOW, { spoolDir })
+  expect(readdirSync(quarantine).sort()).toEqual([fileOf(fresh), fileOf('never-stored')].sort())
 })

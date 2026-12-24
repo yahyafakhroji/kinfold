@@ -21,10 +21,10 @@
 // src/plugins/adapters/crush.ts.
 
 import { existsSync } from 'node:fs'
-import { isAbsolute, join } from 'node:path'
+import { join } from 'node:path'
 import { CRUSH_EVENTS } from '../../adapters/crush'
 import { entryCommand } from '../../../resources/install-plan/entry'
-import type { InstallEnv } from '../../../resources/install-plan/env'
+import { type InstallEnv, xdgConfigDir, xdgEnvs } from '../../../resources/install-plan/env'
 import type { WiringState } from '../families/claude-hooks'
 import { MCP_HOST_ENV } from '../../../resources/reads/read-reporter'
 import { AGENT_HOOK_TIMEOUT_S, type JsonAgentFile, jsonAgentFileInstallActions, jsonAgentFileUninstallActions, stdioMcpEntry } from '../families/json-agent'
@@ -38,11 +38,7 @@ const CAPABILITIES: Capabilities = { capture: 'none', context: { sessionStart: f
 
 const LIMIT = 'Crush\'s hooks live in crushrc, a Bash script Kinfold can\'t merge safely; add the `hook add` lines by hand to record tool calls and turn ends; Crush sends no prompt text and takes no context at session start or on a prompt'
 
-/** XDG_CONFIG_HOME counts only as an absolute path, as the XDG spec has it. */
-export function crushConfigDir(env: InstallEnv): string {
-  const xdg = env.xdgConfigHomeEnv
-  return xdg !== undefined && xdg !== '' && isAbsolute(xdg) ? join(xdg, 'crush') : join(env.homeDir, '.config', 'crush')
-}
+export const crushConfigDir = (env: InstallEnv): string => join(xdgConfigDir(env), 'crush')
 
 const configPath = (env: InstallEnv): string => join(crushConfigDir(env), 'crush.json')
 const crushrcPath = (env: InstallEnv): string => join(crushConfigDir(env), 'crushrc')
@@ -54,9 +50,6 @@ export const CRUSH_MCP_FILE: JsonAgentFile = {
 
 /** Writing crush.json beside the user's crushrc would add a second config Crush warns about. */
 const crushrcOnly = (env: InstallEnv): boolean => existsSync(crushrcPath(env)) && !existsSync(configPath(env))
-
-/** Where an install without XDG_CONFIG_HOME wrote. */
-const defaultEnv = (env: InstallEnv): InstallEnv => ({ ...env, xdgConfigHomeEnv: undefined })
 
 function mcpState(env: InstallEnv): WiringState | 'unknown' {
   if (CRUSH_MCP_FILE.mcp === undefined) return 'no'
@@ -96,13 +89,7 @@ export const CRUSH_PROFILE: AgentProfile = {
       env.out(`${HOST}: ${crushrcPath(env)} found; add the kinfold MCP server there by hand with \`mcp add\`, no crush.json was written`)
       return []
     },
-    uninstall: (env) => {
-      const moved = configPath(env) !== configPath(defaultEnv(env))
-      return [
-        ...jsonAgentFileUninstallActions(env, HOST, CRUSH_MCP_FILE),
-        ...(moved ? jsonAgentFileUninstallActions(defaultEnv(env), HOST, CRUSH_MCP_FILE) : []),
-      ]
-    },
+    uninstall: (env) => xdgEnvs(env).flatMap((each) => jsonAgentFileUninstallActions(each, HOST, CRUSH_MCP_FILE)),
     state: mcpState,
     line: (env) => (crushrcOnly(env) ? `MCP skipped (${crushrcPath(env)} found; add the entry by hand)` : `MCP ${mcpState(env)} in ${configPath(env)}`),
   },

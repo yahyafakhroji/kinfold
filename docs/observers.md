@@ -34,6 +34,7 @@ Keys go in the system key store (Keychain, Credential Manager or libsecret, or a
 - A CLI provider is offered only when its CLI is installed.
 
 - `claude-cli` uses your Claude login.
+  - Kinfold turns every tool off for these runs and reads which tools `claude` says it loaded. It refuses the reply when there are any, and your events stay queued.
   - If that login keeps expiring on the machine that runs the observer (another Claude Code session refreshing it can do that), give it a long-lived token instead.
   - Run `claude setup-token` in a terminal, then paste the token into Agents and summaries on the dashboard's Settings page, or run `kinfold install --observer-token-stdin` and pass the token on stdin.
   - Kinfold keeps it in the system key store and hands it to the observer's `claude` run only, in `CLAUDE_CODE_OAUTH_TOKEN`.
@@ -85,8 +86,10 @@ The wizard says why an agent's own CLI is not offered. Most agent CLIs have no s
 - That text can include web pages and files someone else wrote.
 - An API provider gets no tools in its request, so no tool can run, and an answer that asks for one is refused.
 - Every login-based observer runs with its tools off, from a private folder, without your settings, hooks, plugins or MCP servers.
+- OpenCode loads the plugins in its system-wide folder in every run, so Kinfold refuses it as an observer while that folder holds any: `/Library/Application Support/opencode` on macOS, `/etc/opencode` on Linux, `C:\ProgramData\opencode` on Windows.
 - Before Kinfold uses Codex, OpenCode or Goose as an observer, it plants an instruction to read a file.
 - If the model calls a tool or repeats the file's contents, Kinfold stops that observer until its version or path changes, or you press Check again in the dashboard.
+- `kinfold observe` runs the same check, and a CLI that was updated between its check and a batch gets no session text until the new version passes.
 - A test cut short by a timeout or a usage limit decides nothing: Kinfold runs it again on its own: within ten minutes after a timeout, and once the provider's wait ends after a usage limit.
 
 ## Summary modes

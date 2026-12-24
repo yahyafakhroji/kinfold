@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { FAKE_SECRETS } from '../../../../test/fixtures/secrets'
+import { markerRefs, refMatches } from '../../../resources/redaction/redact'
 import { openStore } from '../../../resources/store/db'
+import { loadHmacKey } from '../../../resources/store/hmac-key'
 import { type TempStore, T0, fakeRunner, openTempStore, seedEvent, seedSession } from '../../../resources/tests/observer/test-support'
 import type { SafetyGate } from '../../../resources/observer/safety-gate'
 import { type RunningDaemon, startDaemon } from '../../daemon/daemon'
@@ -42,6 +45,28 @@ test('with observer options the daemon recovers interrupted work, then observes 
   } finally {
     reader.db.close()
   }
+})
+
+test('an observing daemon adds the index its pending reads need to a store that lacks it', async () => {
+  const indexes = () => temp.store.db.query("SELECT name FROM sqlite_schema WHERE type = 'index' AND name = 'events_pending_reads'").all()
+  expect(indexes()).toEqual([])
+  daemon = startDaemon({ dataDir: temp.dataDir, port: 0, fallbackDrainMs: 60_000, log: () => {}, observer: { runnerFor: () => fakeRunner([]), tickMs: 60_000 } })
+  await daemon.observer!.whenIdle()
+  expect(indexes()).toEqual([{ name: 'events_pending_reads' }])
+})
+
+test('a secret in an observer reply is stored as a marker under the daemon\'s own key', async () => {
+  const session = seedSession(temp.store, 'claude-code', 's1')
+  seedEvent(temp.store, session, { kind: 'turn_end', at: T0, promptNumber: null })
+  const runner = fakeRunner([(prompt) => JSON.stringify({ observations: [{ type: 'change', title: `Set ${FAKE_SECRETS.anthropic}`, narrative: '', facts: [], files: [], evidence: { strength: 'interpretation', sourceEventIds: [prompt.eventIds[0]] } }], summary: null })])
+  daemon = startDaemon({ dataDir: temp.dataDir, port: 0, fallbackDrainMs: 60_000, log: () => {}, observer: { runnerFor: () => runner, tickMs: 60_000 } })
+  await daemon.observer!.whenIdle()
+
+  const { title } = temp.store.db.query<{ title: string }, []>('SELECT title FROM observations').get()!
+  expect(title).not.toContain(FAKE_SECRETS.anthropic)
+  const ref = /ref="([^"]*)"/.exec(title)![1]!
+  expect(markerRefs(title)[0]!.epoch).toBe(0)
+  expect(refMatches(FAKE_SECRETS.anthropic, ref, () => loadHmacKey(temp.dataDir))).toBe(true)
 })
 
 test('startDaemon passes the safety gate through: a blocked CLI observer is blocked end to end', async () => {

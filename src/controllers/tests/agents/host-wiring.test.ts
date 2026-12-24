@@ -5,7 +5,8 @@ import { readHostVersions, recordedHostVersion } from '../../../plugins/adapters
 import type { EmbeddedAssets } from '../../../system/runtime/embedded'
 import { installPaths } from '../../../resources/install-plan/env'
 import { cmdCommand, powershellCommand } from '../../../resources/install-plan/hook-shell'
-import { CODEX_HOOK_SPEC, CURSOR_HOOK_SPEC, mergeHostHooks, samItem } from '../../../plugins/agents/families/host-hooks'
+import { CODEX_HOOK_SPEC, CURSOR_HOOK_SPEC, mergeHostHooks } from '../../../plugins/agents/families/host-hooks'
+import { jsonHookItem } from '../../../plugins/agents/families/json-hooks'
 import { CODEX_TRUST_NOTE, hostHookInstallActions, hostHookUninstallActions, hostWiringLine, hostWiringState, opencodeInstallActions } from '../../../plugins/agents/host-wiring'
 import { EXIT_OK, install } from '../../install/install'
 import { inspectShim, pluginFileContent, shimContent } from '../../install/opencode-shim'
@@ -70,11 +71,11 @@ test('detected Codex (CLI) and Cursor (app): wired with backups, foreign entries
   expect(await install(w.env, YES)).toBe(EXIT_OK)
 
   const codex = JSON.parse(readFileSync(paths.codexHooks, 'utf8')) as { hooks: Record<string, unknown[]> }
-  for (const event of CODEX_HOOK_SPEC.events) expect(codex.hooks[event]).toEqual([samItem(CODEX_HOOK_SPEC, event, { entry: entryCommand(w.env.mode, 'hook', w.dataDir, 'codex') })])
+  for (const event of CODEX_HOOK_SPEC.events) expect(codex.hooks[event]).toEqual([jsonHookItem(CODEX_HOOK_SPEC, event, { entry: entryCommand(w.env.mode, 'hook', w.dataDir, 'codex') })])
   const cursor = JSON.parse(readFileSync(paths.cursorHooks, 'utf8')) as { version: number; hooks: Record<string, unknown[]> }
   expect(cursor.version).toBe(1)
-  expect(cursor.hooks.beforeSubmitPrompt).toEqual([FOREIGN_CURSOR, samItem(CURSOR_HOOK_SPEC, 'beforeSubmitPrompt', { entry: entryCommand(w.env.mode, 'hook', w.dataDir, 'cursor') })])
-  expect(cursor.hooks.sessionStart).toEqual([samItem(CURSOR_HOOK_SPEC, 'sessionStart', { entry: entryCommand(w.env.mode, 'hook', w.dataDir, 'cursor') })])
+  expect(cursor.hooks.beforeSubmitPrompt).toEqual([FOREIGN_CURSOR, jsonHookItem(CURSOR_HOOK_SPEC, 'beforeSubmitPrompt', { entry: entryCommand(w.env.mode, 'hook', w.dataDir, 'cursor') })])
+  expect(cursor.hooks.sessionStart).toEqual([jsonHookItem(CURSOR_HOOK_SPEC, 'sessionStart', { entry: entryCommand(w.env.mode, 'hook', w.dataDir, 'cursor') })])
   expect(readdirSync(paths.codexDir).filter((name) => name.includes('.kinfold-backup-'))).toHaveLength(1)
   expect(readdirSync(paths.cursorDir).filter((name) => name.includes('.kinfold-backup-'))).toHaveLength(1)
   expect(w.out).toContain(CODEX_TRUST_NOTE)
@@ -88,23 +89,24 @@ test('detected Codex (CLI) and Cursor (app): wired with backups, foreign entries
 
   w.out.length = 0
   expect(await status(w.env)).toBe(EXIT_OK)
-  expect(w.out).toContain(`  codex: detected codex-cli 0.120.0; wired: yes in ${paths.codexHooks}; captures, context at start and on each prompt, search`)
-  expect(w.out).toContain(`  cursor: detected 2.4.21; wired: yes in ${paths.cursorHooks}; captures, context at start, search (update news shows in kinfold status, the dashboard and kinfold watch, not in the agent)`)
+  expect(w.out).toContain(`  codex: detected codex-cli 0.120.0; wired: yes in ${paths.codexHooks}; MCP yes in ${join(paths.codexDir, 'config.toml')}; captures, context at start and on each prompt, search`)
+  expect(w.out).toContain(`  cursor: detected 2.4.21; wired: yes in ${paths.cursorHooks}; MCP yes in ${join(paths.cursorDir, 'mcp.json')}; captures, context at start, search (update news shows in kinfold status, the dashboard and kinfold watch, not in the agent)`)
 
   expect(await uninstall(w.env, { dryRun: false, removeCredentials: false })).toBe(EXIT_OK)
   expect(JSON.parse(readFileSync(paths.codexHooks, 'utf8'))).toEqual(CODEX_FILE)
   expect(JSON.parse(readFileSync(paths.cursorHooks, 'utf8'))).toEqual(CURSOR_FILE)
 })
 
-test('an unparseable Cursor hooks.json stops the install and stays untouched', async () => {
+test('an unparseable Cursor hooks.json skips the Cursor hooks and stays untouched', async () => {
   const w = createWorld({ cursorVersion: '2.4.21', keychainRefs: ['openrouter'] })
   world = w
   const paths = installPaths(w.env)
   mkdirSync(paths.cursorDir, { recursive: true })
   writeFileSync(paths.cursorHooks, '{ not json')
-  expect(await install(w.env, YES)).not.toBe(EXIT_OK)
+  expect(await install(w.env, YES)).toBe(EXIT_OK)
+  expect(w.out).toContain(`cursor: hooks skipped; ${paths.cursorHooks} is not valid JSON; leaving it untouched`)
   expect(readFileSync(paths.cursorHooks, 'utf8')).toBe('{ not json')
-  expect(readdirSync(paths.cursorDir)).toEqual(['hooks.json'])
+  expect(readdirSync(paths.cursorDir).sort()).toEqual(['hooks.json', 'mcp.json'])
 })
 
 posixOnly('POSIX paths')('host_version is recorded for all four hosts, pinned to the binary or app, and a re-run writes nothing', async () => {
@@ -238,6 +240,6 @@ test('on Windows, Codex gets the cmd form and Cursor the PowerShell form, and an
     expect(hostWiringState(w.env, host)).toBe('yes')
     expect(hostWiringLine(w.env, host)).toStartWith('yes in ')
     expect(hostHookInstallActions(w.env, host)).toEqual([])
-    expect(hostHookUninstallActions(w.env, host).some((action) => action.kind === 'write')).toBe(true)
+    expect(hostHookUninstallActions(w.env, host).map((action) => action.kind)).toEqual(['remove'])
   }
 })

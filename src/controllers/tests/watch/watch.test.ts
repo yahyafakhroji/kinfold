@@ -16,6 +16,7 @@ import { type WatchEnv, formatWatchLine, runWatch } from '../../watch/cli'
 import { idsInLine } from '../../../resources/context/recall-line'
 import { WATCH_SETTLE_MS, latestInjectionId, latestPromptId, watchRoute, watchRows, watchStarts } from '../../watch/reads'
 import { registerProject } from '../../../resources/store/project-merge'
+import { fakeEmbedder } from '../../../resources/tests/vectors/test-support'
 
 const MINUTE = 60_000
 let temp: TempStore
@@ -347,6 +348,29 @@ test('GET /watch carries the update the user is owed, without using up a notice'
   const body = (await (await fetch(`http://127.0.0.1:${daemon.port}/watch`, { headers: { authorization: `Bearer ${token}` } })).json()) as { update: unknown }
   expect(body.update).toEqual({ version: '0.6.0', message: 'Kinfold 0.6.0 is available. Run `kinfold update`.' })
   expect(readUpdateState(temp.dataDir).notified).toEqual({})
+})
+
+test('GET /watch still carries the update after a settings change restarted the store', async () => {
+  writeFileSync(join(temp.dataDir, 'install.json'), JSON.stringify({ channel: 'curl', updateCheck: true, autoUpdate: true, firstInstalledAt: 1 }))
+  writeUpdateState(temp.dataDir, { lastAttemptAt: T0, latestVersion: '0.6.0', checkedAt: T0, notified: {} })
+  let cores = 0
+  daemon = startDaemon({
+    dataDir: temp.dataDir, port: 0, fallbackDrainMs: 60_000, log: () => {}, version: '0.5.0', updateCheck: { fetch: () => new Promise<Response>(() => undefined), envVars: () => ({}) },
+    vectors: { embedders: () => ((cores += 1), { target: fakeEmbedder(`fake-${cores}`), others: [], reason: '' }) },
+  })
+  const headers = { authorization: `Bearer ${readFileSync(join(temp.dataDir, 'daemon.token'), 'utf8').trim()}`, 'content-type': 'application/json' }
+  const base = `http://127.0.0.1:${daemon.port}`
+  expect((await fetch(`${base}/embedding/settings`, { method: 'PUT', headers, body: JSON.stringify({ provider: 'openrouter' }) })).status).toBe(200)
+  // The route answers 503 until the new store core is in place. Whether that core was built is read before each request: an earlier answer is the old one's.
+  let rebuilt = false
+  let answer = await fetch(`${base}/watch`, { headers })
+  for (let i = 0; i < 200 && !(rebuilt && answer.status === 200); i += 1) {
+    await Bun.sleep(20)
+    rebuilt = cores >= 2
+    answer = await fetch(`${base}/watch`, { headers })
+  }
+  expect(cores).toBe(2)
+  expect(((await answer.json()) as { update: unknown }).update).toEqual({ version: '0.6.0', message: 'Kinfold 0.6.0 is available. Run `kinfold update`.' })
 })
 
 test('a project merge is said once in the watch, whichever poll carries it', async () => {

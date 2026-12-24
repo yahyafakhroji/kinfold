@@ -8,9 +8,9 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { isRecord } from '../../system/contract/event'
-import type { InstallEnv } from './env'
+import { type InstallEnv, noticeOf, xdgConfigDir } from './env'
 import { entryCommand, entryIdentity } from './entry'
-import { plannedBackup, readJsonObject, serializeJson } from './files'
+import { planOrSkip, plannedBackup, readJsonObject, requireWritableLink, serializeJson, uninstallText } from './files'
 import { LEGACY_MCP_SERVER_NAME } from '../../system/names'
 import { MCP_HOST_ENV } from '../reads/read-reporter'
 import { MCP_SERVER_NAME, type McpEntryState, type McpTarget, claudeMcpEntry, hasOurMcpEntryNamed, openCodeMcpEntry, inspectMcpEntry, mergeMcpEntry, removeMcpEntry, removeMcpEntryNamed } from './mcp-config'
@@ -26,8 +26,8 @@ export interface McpPaths {
   opencodeDir: string
 }
 
-export function mcpPaths(env: Pick<InstallEnv, 'homeDir'>): McpPaths {
-  const opencodeDir = join(env.homeDir, '.config', 'opencode')
+export function mcpPaths(env: Pick<InstallEnv, 'homeDir'> & Partial<Pick<InstallEnv, 'xdgConfigHomeEnv'>>): McpPaths {
+  const opencodeDir = join(xdgConfigDir(env), 'opencode')
   return { claudeUserConfig: join(env.homeDir, '.claude.json'), opencodeConfig: join(opencodeDir, 'opencode.json'), opencodeDir }
 }
 
@@ -123,8 +123,14 @@ export function claudeMcpInstallActions(env: InstallEnv): Action[] {
  * Our `mcp` entry in opencode.json, in one write that also drops our entry
  * under the pre-rename name, so the file never lacks a memory server and is
  * never written twice by one plan. A foreign kinfold entry leaves the old one too.
+ * A file that cannot be read is left as it is, and the line carries the entry to add by hand.
  */
 export function opencodeMcpInstallActions(env: InstallEnv): Action[] {
+  const byHand = `add it under "mcp" there by hand: ${JSON.stringify({ [MCP_SERVER_NAME]: openCodeMcpEntry(mcpTarget(env)) })}`
+  return planOrSkip(noticeOf(env), (reason) => `opencode: MCP server skipped; ${reason}; ${byHand}`, () => opencodeInstall(env))
+}
+
+function opencodeInstall(env: InstallEnv): Action[] {
   const paths = mcpPaths(env)
   const file = readJsonObject(paths.opencodeConfig)
   // Settings kept in opencode.jsonc are the user's file, and Kinfold never edits JSONC: a second opencode.json beside it would only confuse.
@@ -144,6 +150,7 @@ export function opencodeMcpInstallActions(env: InstallEnv): Action[] {
     env.out(`opencode: an MCP server named ${MCP_SERVER_NAME} that is not ours is in ${paths.opencodeConfig}; left alone`)
     return []
   }
+  requireWritableLink(paths.opencodeConfig)
   const merged = mergeMcpEntry(legacy ? removeMcpEntryNamed(config, 'opencode', LEGACY_MCP_SERVER_NAME).config : config, 'opencode', mcpTarget(env))
   const backup = file.exists ? plannedBackup(paths.opencodeConfig, env.now()) : null
   const parts = [
@@ -171,17 +178,21 @@ export function claudeMcpUninstallActions(env: InstallEnv): Action[] {
   return state === 'yes' || state === 'stale' ? [claudeRemove] : []
 }
 
-export function opencodeMcpUninstallActions(env: InstallEnv): Action[] {
+export const opencodeMcpUninstallActions = (env: InstallEnv): Action[] =>
+  planOrSkip(noticeOf(env), (reason) => `opencode: MCP server skipped; ${reason}`, () => opencodeUninstall(env))
+
+function opencodeUninstall(env: InstallEnv): Action[] {
   const path = mcpPaths(env).opencodeConfig
   const file = readJsonObject(path)
   if (!file.exists) return []
   const state = inspectMcpEntry(file.value, 'opencode', mcpTarget(env))
   if (state !== 'yes' && state !== 'stale') return []
+  requireWritableLink(path)
   const removed = removeMcpEntry(file.value, 'opencode')
   const backup = plannedBackup(path, env.now())
   return [
     ...(backup !== null ? [{ kind: 'backup', from: path, to: backup } as const] : []),
-    { kind: 'write', path, content: serializeJson(removed.config, file.text), before: file.text, mode: file.mode, summary: 'remove the Kinfold MCP server; every other key kept' },
+    { kind: 'write', path, content: uninstallText(path, removed.config, file.text), before: file.text, mode: file.mode, summary: 'remove the Kinfold MCP server; every other key kept' },
   ]
 }
 

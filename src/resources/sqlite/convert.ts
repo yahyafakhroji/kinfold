@@ -4,7 +4,7 @@
 //   1. refuse unless the free space holds a full copy, twice over;
 //   2. checkpoint and leave WAL mode, which fails while any other process
 //      still has the file open, so nothing else can be mid-write;
-//   3. copy the file to a backup (0600);
+//   3. copy the file to a backup (0600), synced to disk before anything else;
 //   4. PRAGMA rekey, then back to WAL;
 //   5. reopen the result as it should now be and compare every table's row
 //      count with the one before, plus integrity_check and the FTS check;
@@ -12,8 +12,9 @@
 // Deleting the backup does not wipe its blocks on an SSD, and snapshots or
 // backups may hold copies; `kinfold encrypt` says so.
 
-import { chmodSync, copyFileSync, existsSync, renameSync, rmSync, statSync, statfsSync } from 'node:fs'
+import { chmodSync, closeSync, copyFileSync, existsSync, openSync, renameSync, rmSync, statSync, statfsSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { diskSync, syncDirectoryIfPossible } from '../../system/fs/atomic'
 import { fileState, maintenancePath, openEncrypted, openPlain } from './open'
 import { type Database, SqliteError } from './types'
 
@@ -115,6 +116,18 @@ export function sameCounts(a: ReadonlyMap<string, number>, b: ReadonlyMap<string
   return a.size === b.size && [...a].every(([table, count]) => b.get(table) === count)
 }
 
+/** The rekey rewrites memory.db in place, so after a power loss this copy may be the only whole one: its bytes and its name go to disk first. */
+function syncBackup(backup: string): void {
+  // Read-write: Windows syncs no file opened for reading.
+  const fd = openSync(backup, 'r+')
+  try {
+    diskSync.fsync(fd)
+  } finally {
+    closeSync(fd)
+  }
+  syncDirectoryIfPossible(dirname(backup))
+}
+
 export function convertStore(input: ConvertInput): ConvertResult {
   const started = performance.now()
   const { path, log } = input
@@ -149,6 +162,7 @@ export function convertStore(input: ConvertInput): ConvertResult {
   try {
     copyFileSync(path, backup)
     chmodSync(backup, 0o600)
+    syncBackup(backup)
   } catch (error: unknown) {
     db.close()
     rmSync(backup, { force: true })

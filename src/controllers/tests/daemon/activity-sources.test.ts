@@ -57,7 +57,7 @@ test('the daemon log downloads for a signed-in page as plain text, its newest 2 
   expect((await rig.page('GET', '/dashboard/daemon-log')).status).toBe(401)
   expect((await rig.bearer('GET', '/dashboard/daemon-log')).status).toBe(401)
   const cookie = await rig.login()
-  const response = await rig.page('GET', '/dashboard/daemon-log', { cookie })
+  const response = await rig.download('/dashboard/daemon-log', cookie)
   expect(response.status).toBe(200)
   expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8')
   expect(response.headers.get('content-disposition')).toBe('attachment; filename="kinfold-daemon.log"')
@@ -69,7 +69,7 @@ test('the daemon log downloads for a signed-in page as plain text, its newest 2 
 test('with no daemon log yet the download says so', async () => {
   rig = startRig(dataDir)
   const cookie = await rig.login()
-  expect((await rig.page('GET', '/dashboard/daemon-log', { cookie })).status).toBe(404)
+  expect((await rig.download('/dashboard/daemon-log', cookie)).status).toBe(404)
 })
 
 test('a central device keeps its own sign-ins in memory, apart from the hub\'s activity, and writes nothing to its kept store', async () => {

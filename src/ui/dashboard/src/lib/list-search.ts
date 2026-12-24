@@ -44,6 +44,12 @@ export function apiParams(search: ListSearch): Record<string, string | number | 
   return rest
 }
 
+/** The same view at another page; the first one has no number in the URL. */
+export function atPage(search: ListSearch, page: number): ListSearch {
+  const { page: _page, ...rest } = search
+  return page > 1 ? { ...rest, page } : rest
+}
+
 /** A filter or sort change goes back to the first page. */
 export function withFilter(search: ListSearch, change: Partial<ListSearch>): ListSearch {
   const next: ListSearch = { ...search, ...change }

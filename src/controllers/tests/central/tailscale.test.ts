@@ -1,8 +1,8 @@
 import { afterAll, expect, test } from 'bun:test'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { type NetworkInterfaceInfo, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { TAILSCALE_MISSING, TAILSCALE_STOPPED, type TailscaleRunner, cachedWhois, cliTailscale, firstLine, isLoopbackAddress, isTailscaleAddress, processRunner, sameOwner } from '../../central/tailscale'
+import { TAILSCALE_MISSING, TAILSCALE_STOPPED, type TailscaleRunner, cachedWhois, cliTailscale, firstLine, isLoopbackAddress, isTailscaleAddress, onTailnet, processRunner, sameOwner } from '../../central/tailscale'
 
 const WHOIS = JSON.stringify({
   Node: { ID: 7, StableID: 'nLAPTOP1', Name: 'laptop.tail1234.ts.net.', Tags: null },
@@ -168,4 +168,22 @@ test('a successful lookup is reused for a minute; a failed one is asked again', 
   now = 61_000
   await whois('100.64.0.5')
   expect(asked).toBe(4)
+})
+
+const address = (family: 'IPv4' | 'IPv6', ip: string, netmask: string) => ({ address: ip, family, netmask, mac: '00:00:00:00:00:00', internal: false, cidr: null, ...(family === 'IPv6' ? { scopeid: 0 } : {}) }) as NetworkInterfaceInfo
+
+test('this machine is on the tailnet only while an interface holds an address the way Tailscale gives one', () => {
+  const v4 = address('IPv4', '100.101.102.103', '255.255.255.255')
+  const v6 = address('IPv6', 'fd7a:115c:a1e0::1', 'ffff:ffff:ffff::')
+  const lan = address('IPv4', '192.168.1.20', '255.255.255.0')
+  expect(onTailnet(() => ({ en0: [lan], utun7: [v4, v6] }))).toBe(true)
+  // Either family alone will do: IPv6 can be off on a machine, and IPv4 off on a tailnet.
+  expect(onTailnet(() => ({ tailscale0: [v4] }))).toBe(true)
+  expect(onTailnet(() => ({ Tailscale: [v6] }))).toBe(true)
+  expect(onTailnet(() => ({ en0: [lan] }))).toBe(false)
+  expect(onTailnet(() => ({}))).toBe(false)
+  // A carrier or a cloud network may use 100.64.0.0/10 too, but as a subnet: Tailscale's address stands alone.
+  expect(onTailnet(() => ({ en0: [address('IPv4', '100.72.3.4', '255.192.0.0')] }))).toBe(false)
+  expect(onTailnet(() => ({ en0: [address('IPv4', '100.72.3.4', '255.255.255.0')] }))).toBe(false)
+  expect(onTailnet(() => { throw new Error('no interface list here') })).toBe(false)
 })

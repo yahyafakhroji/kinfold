@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { CODEX_HOOK_SPEC, CURSOR_HOOK_SPEC, inspectHostHooks, mergeHostHooks, removeHostHooks, samCommand, samCommandScript, samItem } from '../../../agents/families/host-hooks'
+import { CODEX_HOOK_SPEC, CURSOR_HOOK_SPEC, inspectHostHooks, mergeHostHooks, removeHostHooks } from '../../../agents/families/host-hooks'
+import { jsonHookItem, jsonHookScript, shellCommand } from '../../../agents/families/json-hooks'
 
 const TARGET = { bunPath: '/Users/dev/.bun/bin/bun', hookScript: '/Users/dev/sam/src/controllers/cli/hook.ts', entry: { command: '/Users/dev/.bun/bin/bun', args: ['/Users/dev/sam/src/controllers/cli/hook.ts'] } }
 const OLD = { bunPath: '/Users/dev/.bun/bin/bun', hookScript: "/Users/dev/old's checkout/src/controllers/cli/hook.ts", entry: { command: '/Users/dev/.bun/bin/bun', args: ["/Users/dev/old's checkout/src/controllers/cli/hook.ts"] } }
@@ -18,19 +19,19 @@ const codexFile = () => ({ description: 'mine', hooks: { PreToolUse: [FOREIGN_CO
 
 describe('our command', () => {
   test('quotes both paths and names the host; recognised for that host only', () => {
-    expect(samCommand(forHost(TARGET, 'codex'))).toBe("'/Users/dev/.bun/bin/bun' '/Users/dev/sam/src/controllers/cli/hook.ts' --host codex")
-    expect(samCommandScript({ command: samCommand(forHost(TARGET, 'codex')) }, 'codex')).toBe(TARGET.hookScript)
-    expect(samCommandScript({ command: samCommand(forHost(TARGET, 'codex')) }, 'cursor')).toBeNull()
-    expect(samCommandScript({ command: samCommand(forHost(OLD, 'cursor')) }, 'cursor')).toBe(OLD.hookScript)
-    expect(samCommandScript({ command: 'bun /a/src/controllers/cli/hook.ts --host cursor' }, 'cursor')).toBe('/a/src/controllers/cli/hook.ts')
-    expect(samCommandScript(FOREIGN_CURSOR, 'cursor')).toBeNull()
-    expect(samCommandScript({ command: 'bun /a/src/controllers/cli/hook.ts' }, 'codex')).toBeNull()
+    expect(shellCommand(forHost(TARGET, 'codex').entry)).toBe("'/Users/dev/.bun/bin/bun' '/Users/dev/sam/src/controllers/cli/hook.ts' --host codex")
+    expect(jsonHookScript(CODEX_HOOK_SPEC, { command: shellCommand(forHost(TARGET, 'codex').entry) })).toBe(TARGET.hookScript)
+    expect(jsonHookScript(CURSOR_HOOK_SPEC, { command: shellCommand(forHost(TARGET, 'codex').entry) })).toBeNull()
+    expect(jsonHookScript(CURSOR_HOOK_SPEC, { command: shellCommand(forHost(OLD, 'cursor').entry) })).toBe(OLD.hookScript)
+    expect(jsonHookScript(CURSOR_HOOK_SPEC, { command: 'bun /a/src/controllers/cli/hook.ts --host cursor' })).toBe('/a/src/controllers/cli/hook.ts')
+    expect(jsonHookScript(CURSOR_HOOK_SPEC, FOREIGN_CURSOR)).toBeNull()
+    expect(jsonHookScript(CODEX_HOOK_SPEC, { command: 'bun /a/src/controllers/cli/hook.ts' })).toBeNull()
   })
 
   test('Codex groups carry no matcher; PostToolUse is async; SessionEnd fits the 3 s cap', () => {
-    expect(samItem(CODEX_HOOK_SPEC, 'PostToolUse', forHost(TARGET, 'codex'))).toEqual({ hooks: [{ type: 'command', command: samCommand(forHost(TARGET, 'codex')), timeout: 10, async: true }] })
-    expect(samItem(CODEX_HOOK_SPEC, 'SessionEnd', forHost(TARGET, 'codex'))).toEqual({ hooks: [{ type: 'command', command: samCommand(forHost(TARGET, 'codex')), timeout: 3 }] })
-    expect(samItem(CURSOR_HOOK_SPEC, 'stop', forHost(TARGET, 'cursor'))).toEqual({ command: samCommand(forHost(TARGET, 'cursor')), timeout: 10 })
+    expect(jsonHookItem(CODEX_HOOK_SPEC, 'PostToolUse', forHost(TARGET, 'codex'))).toEqual({ hooks: [{ type: 'command', command: shellCommand(forHost(TARGET, 'codex').entry), timeout: 10, async: true }] })
+    expect(jsonHookItem(CODEX_HOOK_SPEC, 'SessionEnd', forHost(TARGET, 'codex'))).toEqual({ hooks: [{ type: 'command', command: shellCommand(forHost(TARGET, 'codex').entry), timeout: 3 }] })
+    expect(jsonHookItem(CURSOR_HOOK_SPEC, 'stop', forHost(TARGET, 'cursor'))).toEqual({ command: shellCommand(forHost(TARGET, 'cursor').entry), timeout: 10 })
   })
 })
 
@@ -46,7 +47,7 @@ describe.each([
     expect(merged.added).toEqual([...spec.events])
     const hooks = (merged.settings as { hooks: Record<string, unknown[]> }).hooks
     for (const [event, list] of Object.entries(file().hooks)) expect(hooks[event]?.slice(0, list.length)).toEqual(list)
-    for (const event of spec.events) expect(hooks[event]?.at(-1)).toEqual(samItem(spec, event, T))
+    for (const event of spec.events) expect(hooks[event]?.at(-1)).toEqual(jsonHookItem(spec, event, T))
     expect(inspectHostHooks(spec, merged.settings, T.entry)).toBe('yes')
   })
 

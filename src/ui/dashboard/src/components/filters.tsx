@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { agentName } from '../lib/format'
+import { agentName, visibleText } from '../lib/format'
 import { type ListSearch, withFilter } from '../lib/list-search'
 import { useDeviceNames, useFacets } from '../lib/queries'
 import { Select } from './ui/input'
@@ -24,7 +24,7 @@ export function ProjectFilter({ search, onSearch }: FilterProps) {
   return (
     <Labelled label="Project" value={search.project ?? ''} onChange={(project) => onSearch(withFilter(search, { project }))}>
       <option value="">All projects</option>
-      {projects.map((project) => <option key={project.value} value={project.value}>{project.label}</option>)}
+      {projects.map((project) => <option key={project.value} value={project.value}>{visibleText(project.label)}</option>)}
     </Labelled>
   )
 }

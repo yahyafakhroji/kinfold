@@ -25,6 +25,18 @@ export function fakeDaemon(routes: Record<string, Route | ((init: RequestInit | 
   return { calls, fetch }
 }
 
+/** Records each download the page hands to the browser, which this DOM would otherwise follow as a navigation. */
+export function watchDownloads(): { href: string | null; download: boolean }[] {
+  const started: { href: string | null; download: boolean }[] = []
+  document.addEventListener('click', (event) => {
+    const link = event.target
+    if (!(link instanceof HTMLAnchorElement)) return
+    event.preventDefault()
+    started.push({ href: link.getAttribute('href'), download: link.hasAttribute('download') })
+  })
+  return started
+}
+
 export function useDom(): void {
   beforeAll(() => {
     GlobalRegistrator.register({ url: 'http://127.0.0.1:1/dashboard/' })

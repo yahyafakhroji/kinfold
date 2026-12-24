@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, fstatSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { seedObservation } from '../context/test-support'
@@ -10,6 +10,7 @@ import { ConvertError, backupPath, convertStore } from '../../sqlite/convert'
 import { type DbKeyStore, NO_DB_KEYS, newDbKey } from '../../sqlite/keys'
 import { fileState, maintenancePath, openEncrypted, openPlain, openStoreFile } from '../../sqlite/open'
 import { posixOnly } from '../../../../test/platform-guards'
+import { diskSync } from '../../../system/fs/atomic'
 
 let dataDir: string
 let path: string
@@ -96,6 +97,53 @@ test('a failure after the rekey puts the backup back, so the store is exactly as
   expect(reopened.db.query<{ journal_mode: string }, []>('PRAGMA journal_mode').get()!.journal_mode).toBe('wal')
   reopened.db.close()
   expect(logs.at(-1)).toBe('convert: failed; the backup was put back')
+})
+
+/** Runs with every fsync going through `fsync`. */
+function syncingWith<T>(fsync: (fd: number) => void, run: () => T): T {
+  const real = diskSync.fsync
+  diskSync.fsync = fsync
+  try {
+    return run()
+  } finally {
+    diskSync.fsync = real
+  }
+}
+
+posixOnly('folder fsync')('the backup and its name are on disk before memory.db changes', () => {
+  seed(NO_DB_KEYS)
+  const size = (): number => statSync(path).size
+  const synced: string[] = []
+  const note = (fd: number): void => {
+    const stats = fstatSync(fd)
+    const what = stats.isDirectory() ? 'folder' : stats.ino === statSync(backupPath(path)).ino && stats.size === size() ? 'whole backup' : 'other'
+    synced.push(`${what}, store ${fileState(path)}`)
+  }
+  syncingWith(note, () => inMaintenance(() => convertStore({ path, from: null, to: newDbKey(), log: () => {}, freeBytes: PLENTY })))
+  expect(synced).toEqual(['whole backup, store plain', 'folder, store plain'])
+})
+
+test('a backup that cannot be put on disk stops the conversion with the store as it was', () => {
+  seed(NO_DB_KEYS)
+  const failing = (): never => {
+    throw Object.assign(new Error('input/output error'), { code: 'EIO' })
+  }
+  expect(() => syncingWith(failing, () => inMaintenance(() => convertStore({ path, from: null, to: newDbKey(), log: () => {}, freeBytes: PLENTY })))).toThrow(
+    expect.objectContaining({ stage: 'check' }),
+  )
+  expect(existsSync(backupPath(path))).toBe(false)
+  expect(fileState(path)).toBe('plain')
+  expect(count(() => openPlain(path))).toBe(25)
+})
+
+posixOnly('folder fsync')('a folder that cannot be synced does not stop the conversion', () => {
+  seed(NO_DB_KEYS)
+  const key = newDbKey()
+  const folderFails = (fd: number): void => {
+    if (fstatSync(fd).isDirectory()) throw Object.assign(new Error('invalid argument'), { code: 'EINVAL' })
+  }
+  syncingWith(folderFails, () => inMaintenance(() => convertStore({ path, from: null, to: key, log: () => {}, freeBytes: PLENTY })))
+  expect(count(() => openEncrypted(path, key))).toBe(25)
 })
 
 test('another connection holding the store, even idle, makes the conversion refuse before anything changes', () => {

@@ -14,13 +14,14 @@
 // Flags and event names were checked against opencode 2.1.4 docs and source.
 
 import { chmodSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, win32 } from 'node:path'
 import { isRecord } from '../../../system/contract/event'
 import { ObserverError } from '../types'
 import { type CliAdapter, type CliParsed, type CliRunContext, type Semver, parseSemver } from './cli-core'
 import { cliFailure } from './cli-error'
 import type { SpawnFn, SpawnRequest, SpawnResult } from './claude-cli'
 import { errorCode } from '../../../system/errors'
+import { type OsName, currentPlatform } from '../../../system/platform/platform'
 
 export const OPENCODE_MIN_VERSION: Semver = [2, 0, 0]
 export const OBSERVER_AGENT = 'kinfold-observer'
@@ -31,8 +32,7 @@ const COMMAND_TIMEOUT_MS = 30_000
 const VERSION_PATTERN = /\bv?(\d+)\.(\d+)\.(\d+)/
 /** OpenCode substitutes `{env:…}` and `{file:…}` anywhere in config text; spaces and case are not trusted to matter. */
 const SUBSTITUTION = /\{\s*(env|file)\s*:/i
-/** OpenCode's system-wide dir on macOS. Its plugins escape the OPENCODE_CONFIG_DIR redirect. */
-export const OPENCODE_SYSTEM_DIR = '/Library/Application Support/opencode'
+const WINDOWS_DRIVE = 'C:\\'
 const SYSTEM_PLUGIN_DIRS = ['plugin', 'plugins'] as const
 const SYSTEM_PLUGINS_DETAIL = 'opencode has system-wide plugins, which would run inside the observer'
 /** An id we pass back on argv: never empty, never flag-shaped. */
@@ -106,13 +106,26 @@ function assertNoSystemPlugins(systemDir: string): void {
   }
 }
 
+/**
+ * OpenCode's system-wide config dirs (its docs, "Config", and
+ * core/src/config/discovery.ts). Their plugins escape the OPENCODE_CONFIG_DIR
+ * redirect. On Windows 2.1 reads %ProgramData%, which the child env does not
+ * carry, and falls back to C:; later versions use the drive Windows runs from.
+ */
+export function opencodeSystemDirs(os: OsName, env: Readonly<Record<string, string | undefined>>): string[] {
+  if (os === 'macos') return ['/Library/Application Support/opencode']
+  if (os === 'linux') return ['/etc/opencode']
+  const drives = [WINDOWS_DRIVE, win32.parse(env.SystemRoot ?? '').root || WINDOWS_DRIVE]
+  return [...new Set(drives.map((drive) => win32.join(drive, 'ProgramData', 'opencode')))]
+}
+
 type InvocationInput = { binaryPath: string; runDir: string; model: string; system: string; title: string; env: Record<string, string> }
 
-function invocation(input: InvocationInput, systemDir: string) {
+function invocation(input: InvocationInput, systemDirs: readonly string[]) {
   // A model like `--auto` would be read as a flag. Not quoted: settings text stays out of details.
   if (input.model === '' || input.model.startsWith('-')) throw new ObserverError('config_invalid', 'opencode model must not start with -')
   // Checked on every run, right before it is built, so a plugin added later still stops it.
-  assertNoSystemPlugins(systemDir)
+  for (const systemDir of systemDirs) assertNoSystemPlugins(systemDir)
   const env = envFor(input.runDir, input.env, input.system)
   // The system prompt is the only caller text in the config; check it raw (JSON escapes a tab
   // or newline) and the whole config text too.
@@ -254,12 +267,11 @@ async function listModels(ctx: Omit<CliRunContext, 'title' | 'sessionId'>): Prom
 }
 
 export interface OpencodeAdapterOptions {
-  /** OpenCode's system-wide dir; tests point it at a temp dir. */
-  systemDir?: string
+  /** OpenCode's system-wide dirs; tests point them at temp dirs. */
+  systemDirs?: readonly string[]
 }
 
 export function createOpencodeAdapter(options: OpencodeAdapterOptions = {}): CliAdapter {
-  const systemDir = options.systemDir ?? OPENCODE_SYSTEM_DIR
   return {
     provider: 'opencode-cli',
     binary: 'opencode',
@@ -267,7 +279,7 @@ export function createOpencodeAdapter(options: OpencodeAdapterOptions = {}): Cli
     minVersion: OPENCODE_MIN_VERSION,
     parseVersion: (stdout) => parseSemver(VERSION_PATTERN, stdout),
     isolatedEnv,
-    invocation: (input) => invocation(input, systemDir),
+    invocation: (input) => invocation(input, options.systemDirs ?? opencodeSystemDirs(currentPlatform().os, process.env)),
     parse,
     cleanup,
     listModels,

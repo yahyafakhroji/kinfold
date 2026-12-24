@@ -55,7 +55,7 @@ test('claude-cli reads its long-lived token from the key store for each run, and
   const requests: Record<string, string>[] = []
   const spawn = async (request: { env: Readonly<Record<string, string>> }) => {
     requests.push({ ...request.env })
-    return { exitCode: 0, timedOut: false, stdout: JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'ok' }) }
+    return { exitCode: 0, timedOut: false, stdout: JSON.stringify([{ type: 'system', subtype: 'init', tools: [] }, { type: 'result', subtype: 'success', is_error: false, result: 'ok' }]) }
   }
   const stored: Record<string, string> = {}
   const refs: string[] = []

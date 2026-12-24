@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { FRAGMENT, markV1 } from '../../../resources/tests/data-control/test-support'
 import { type TempStore, T0, openTempStore, seedEvent, seedSession } from '../../../resources/tests/observer/test-support'
@@ -179,4 +179,18 @@ test('GET /data/findings/<id> answers one finding whatever its state, 404 for no
   // Still there after it is resolved, so a caller can tell "resolved" from "never existed".
   await call('POST', `/data/findings/${id}/resolve`, { action: 'redact' })
   expect(((await (await call('GET', `/data/findings/${id}`)).json()) as { finding: { action: string } }).finding.action).toBe('redacted')
+})
+
+test('a purge and a purged finding both take the event out of the spool\'s quarantine', async () => {
+  const quarantine = join(temp.dataDir, 'spool', 'quarantine')
+  mkdirSync(quarantine, { recursive: true })
+  const other = seedEvent(temp.store, session, { kind: 'turn_end', at: T0 + 5, promptNumber: 1, assistantText: 'done' })
+  const first = (temp.store.db.query('SELECT event_id AS id FROM events ORDER BY occurred_at').get() as { id: string }).id
+  for (const id of [first, other]) writeFileSync(join(quarantine, `${T0}-${id}.json`), '{}')
+  await call('POST', '/data/scan', {})
+  const listed = (await (await call('GET', '/data/findings')).json()) as { findings: { id: number }[] }
+  expect((await call('POST', `/data/findings/${listed.findings[0]!.id}/resolve`, { action: 'purge' })).status).toBe(200)
+  expect(readdirSync(quarantine)).toEqual([`${T0}-${other}.json`])
+  expect((await call('POST', '/data/purge', { session })).status).toBe(200)
+  expect(readdirSync(quarantine)).toEqual([])
 })

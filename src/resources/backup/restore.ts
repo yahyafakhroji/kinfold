@@ -22,7 +22,7 @@
 
 import { existsSync, mkdirSync, renameSync, rmSync, statfsSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
-import { writeFileAtomic } from '../../system/fs/atomic'
+import { syncDirectoryIfPossible } from '../../system/fs/atomic'
 import { readInstallRecord, writeInstallRecord } from '../install-plan/setup/record'
 import { DB_KEY_NEXT_REF, DB_KEY_REF, DB_KEY_REPLACED_REF } from '../secrets/credentials'
 import type { KeyStore } from '../secrets/key-store'
@@ -383,6 +383,8 @@ function pathsOf(dataDir: string): Paths {
 /** Past the second rename: give db-key the new key, settle the old store, clear the marker. Every step can run again. */
 function finish(dataDir: string, keyStore: KeyStore | null, journal: RestoreJournal, log: (line: string) => void, afterKeys?: () => void): void {
   const paths = pathsOf(dataDir)
+  // The renames, before db-key stops opening the old store: a power loss must not bring the old names back beside the new key.
+  syncDirectoryIfPossible(dataDir)
   if (journal.encrypted) {
     const next = keyStore?.get(DB_KEY_NEXT_REF) ?? null
     if (keyStore !== null && next !== null) {
@@ -411,9 +413,9 @@ function finish(dataDir: string, keyStore: KeyStore | null, journal: RestoreJour
 function undo(dataDir: string, keyStore: KeyStore | null, journal: RestoreJournal): void {
   const paths = pathsOf(dataDir)
   const movedAside = existsSync(paths.aside)
+  // db-key is untouched until the staged store is in place, so it still opens the old one.
+  const oldKey = journal.previous === 'encrypted' ? (keyStore?.get(DB_KEY_REF) ?? null) : null
   if (journal.previous !== 'none') {
-    // db-key is untouched until the staged store is in place, so it still opens the old one.
-    const oldKey = journal.previous === 'encrypted' ? (keyStore?.get(DB_KEY_REF) ?? null) : null
     const original = movedAside ? paths.aside : paths.dbPath
     if ((journal.previous === 'encrypted' && oldKey === null) || !opens(original, oldKey)) {
       throw new BackupError('state', 'the store that was here opens with neither key; nothing was deleted. Run kinfold key recover with your recovery code')
@@ -425,8 +427,9 @@ function undo(dataDir: string, keyStore: KeyStore | null, journal: RestoreJourna
   }
   if (keyStore !== null) {
     if (keyStore.exists(DB_KEY_NEXT_REF)) keyStore.delete(DB_KEY_NEXT_REF)
-    // Only the copy this run made: an entry beside a kept store belongs to that store.
-    if (journal.keepPrevious && !existsSync(paths.replaced) && keyStore.exists(DB_KEY_REPLACED_REF)) keyStore.delete(DB_KEY_REPLACED_REF)
+    // Only the copy this run made, which db-key still holds: an entry beside a kept store belongs to that store, and
+    // one with any other key to a store someone has since moved.
+    if (journal.keepPrevious && !existsSync(paths.replaced) && oldKey !== null && keyStore.get(DB_KEY_REPLACED_REF) === oldKey) keyStore.delete(DB_KEY_REPLACED_REF)
   }
   rmSync(stagingDir(dataDir), { recursive: true, force: true })
   rmSync(paths.marker, { force: true })

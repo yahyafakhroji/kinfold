@@ -5,17 +5,17 @@
 // the built app from src/ui/dashboard/dist (src/controllers/dashboard/app-files.ts); a
 // compiled program serves the files it carries (src/system/runtime/embedded.ts).
 // Either way a name must be one plain file name the build wrote, so no path in
-// a URL can walk out of that folder. Logs carry the step and its outcome only, never a code, a cookie or
-// a body.
+// a URL can walk out of that folder. Logs carry the step and its outcome only, never a code, a cookie, a
+// page key or a body.
 
 import { join } from 'node:path'
 import type { Parsed } from '../../resources/context/types'
 import { isRecord } from '../../system/contract/event'
 import { type EmbeddedAssets, embeddedAssets, safeDashboardName } from '../../system/runtime/embedded'
-import { isOwnPageRequest } from './access'
+import { DOWNLOADS, isOwnPageRequest } from './access'
 import { IMMUTABLE_ASSET_CACHE } from './headers'
 import { APP_ASSETS, APP_DIST, ASSET_NAME, listAssets } from './app-files'
-import { type DashboardAuth, type LeaseMode, clearedSessionCookie, sessionCookie, sessionFromCookie } from './auth'
+import { type DashboardAuth, type LeaseMode, type NewSession, clearedSessionCookie, sessionCookie, sessionFromCookie } from './auth'
 import { type DashboardEvents, SIGNED_IN_NOTE } from './events'
 
 export const CLOSED_MESSAGE = 'dashboard closed; run kinfold dashboard'
@@ -111,12 +111,12 @@ function refusedOrigin(request: Request, deps: DashboardDeps, step: string): Res
   return json(403, { error: 'forbidden origin' })
 }
 
-/** The one end of both sign-in routes: the log line, the activity note, the hook and the session cookie. */
-function signedIn(secret: string, deps: DashboardDeps): Response {
+/** The one end of both sign-in routes: the log line, the activity note, the hook, the session cookie and, in the body, the page key. */
+function signedIn(started: NewSession, deps: DashboardDeps): Response {
   deps.log('dashboard session created')
   deps.events.note(SIGNED_IN_NOTE)
   deps.onSignIn?.()
-  return new Response(null, { status: 204, headers: { 'set-cookie': sessionCookie(secret) } })
+  return new Response(JSON.stringify({ pageKey: started.pageKey }), { status: 200, headers: { 'content-type': 'application/json', 'set-cookie': sessionCookie(started.session) } })
 }
 
 export function parseCodeBody(body: unknown): Parsed<string> {
@@ -175,19 +175,19 @@ function closePrinted(request: Request, deps: DashboardDeps): Response {
   return json(200, { closed })
 }
 
-/** The code from the login link becomes a session cookie; a code works once, inside 60 s. */
+/** The code from the login link becomes a session; a code works once, inside 60 s. */
 async function createSession(request: Request, deps: DashboardDeps): Promise<Response> {
   const refused = refusedOrigin(request, deps, 'session')
   if (refused !== null) return refused
   const body = await deps.readBody()
   const code = body.ok ? parseCodeBody(body.value) : body
   if (!code.ok) return json(400, { error: code.error })
-  const secret = deps.auth.redeemCode(code.value)
-  if (secret === null) {
+  const started = deps.auth.redeemCode(code.value)
+  if (started === null) {
     deps.log('dashboard session refused reason=code')
     return json(401, { error: 'this login link is wrong, used or expired; run `kinfold dashboard` again' })
   }
-  return signedIn(secret, deps)
+  return signedIn(started, deps)
 }
 
 function logout(request: Request, deps: DashboardDeps): Response {
@@ -196,6 +196,20 @@ function logout(request: Request, deps: DashboardDeps): Response {
   deps.log('dashboard session ended')
   deps.events.note('signed out from a browser')
   return new Response(null, { status: 204, headers: { 'set-cookie': clearedSessionCookie() } })
+}
+
+export function parseDownloadRequest(body: unknown): Parsed<string> {
+  if (!isRecord(body) || typeof body.path !== 'string' || !DOWNLOADS.has(body.path) || Object.keys(body).length !== 1) return { ok: false, error: `body must be {"path": "<${[...DOWNLOADS].join(' or ')}>"}` }
+  return { ok: true, value: body.path }
+}
+
+/** The page asks here with its own headers, then sends the browser to the file with the ticket in the address. */
+async function downloadTicket(request: Request, deps: DashboardDeps): Promise<Response> {
+  const body = await deps.readBody()
+  const path = body.ok ? parseDownloadRequest(body.value) : body
+  if (!path.ok) return json(400, { error: path.error })
+  const issued = deps.auth.issueDownload(sessionFromCookie(request.headers.get('cookie')), path.value)
+  return issued === null ? json(401, { error: 'unauthorized' }) : json(200, issued)
 }
 
 export function parseCodeRequest(body: unknown): Parsed<string> {
@@ -243,12 +257,12 @@ async function claim(request: Request, deps: DashboardDeps): Promise<Response> {
   if (refused !== null) return refused
   const body = await deps.readBody()
   const claimSecret = body.ok ? parseClaimBody(body.value) : body
-  const secret = claimSecret.ok ? deps.auth.claimSignIn(claimSecret.value) : null
-  if (secret === null) {
+  const started = claimSecret.ok ? deps.auth.claimSignIn(claimSecret.value) : null
+  if (started === null) {
     deps.log(`dashboard claim refused reason=${claimSecret.ok ? 'secret' : 'body'}`)
     return json(401, { error: 'this sign-in is wrong, used or expired; run `kinfold dashboard` in a terminal' })
   }
-  return signedIn(secret, deps)
+  return signedIn(started, deps)
 }
 
 /** A code only under a live lease: without one the dashboard is closed. */
@@ -275,6 +289,7 @@ export async function dashboardRoute(request: Request, path: string, deps: Dashb
   if (path === '/dashboard/claim') return onlyPost(request, () => claim(request, deps))
   if (path === '/dashboard/session') return onlyPost(request, () => createSession(request, deps))
   if (path === '/dashboard/logout') return logout(request, deps)
+  if (path === '/dashboard/download') return onlyPost(request, () => downloadTicket(request, deps))
   if (path === '/dashboard/device-activity') return onlyGet(request, () => json(200, { rows: deps.deviceActivity?.() ?? [] }))
   if (path === '/dashboard/daemon-log') return request.method === 'GET' ? daemonLog(deps.daemonLogPath) : json(405, { error: 'method not allowed' })
   if (path === '/dashboard/login') return onlyGet(request, () => file('login.html', assets))

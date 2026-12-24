@@ -68,15 +68,15 @@ function importsOf(file: string): FileImports {
   }
 }
 
-/** Every source file an entry can load, through static imports and import() alike. */
-function reachableFrom(entry: string): string[] {
+/** Every source file an entry can load, through static imports and import() alike; `static`: only what loads before any code runs. */
+function reachableFrom(entry: string, through: 'all' | 'static' = 'all'): string[] {
   const seen = new Set<string>()
   const queue = [join(ROOT, entry)]
   while (queue.length > 0) {
     const file = queue.pop() as string
     if (seen.has(file)) continue
     seen.add(file)
-    queue.push(...importsOf(file).files)
+    queue.push(...(through === 'static' ? importsOf(file).staticFiles : importsOf(file).files))
   }
   return [...seen]
 }
@@ -108,6 +108,16 @@ describe('the hook', () => {
   test('reaches no installer module: it runs on every prompt and pays only for itself', () => {
     const installer = [join(ROOT, 'src', 'controllers', 'install'), join(ROOT, 'src', 'resources', 'install-plan')]
     expect(reachableFrom('src/controllers/cli/hook.ts').filter((file) => installer.some((dir) => file.startsWith(dir))).map((file) => relative(ROOT, file))).toEqual([])
+  })
+})
+
+describe('a compiled hook', () => {
+  test('starts without the sqlite or key-store modules: it reads no store and no keychain', () => {
+    const reached = reachableFrom('src/controllers/cli/hook.ts', 'static')
+    // Guards the walk itself: an entry that resolved nothing would pass for the wrong reason.
+    expect(reached.length).toBeGreaterThan(20)
+    const folders = [join(ROOT, 'src', 'resources', 'sqlite'), join(ROOT, 'src', 'resources', 'secrets', 'stores')]
+    expect(reached.filter((file) => folders.some((dir) => file.startsWith(dir))).map((file) => relative(ROOT, file))).toEqual([])
   })
 })
 

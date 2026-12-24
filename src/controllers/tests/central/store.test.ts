@@ -57,13 +57,23 @@ test('paired devices are listed, found by id, and removed by id or name at once'
   addDevice(dir, { ...device, id: 'dev-b2', name: 'desk' })
   expect(listDevices(dir).map((each) => each.id)).toEqual(['dev-a1', 'dev-b2'])
   expect(findDevice(dir, 'dev-a1')).toEqual(device)
-  expect(removeDevice(dir, 'desk')).toEqual({ ...device, id: 'dev-b2', name: 'desk' })
+  expect(removeDevice(dir, 'desk')).toEqual({ removed: { ...device, id: 'dev-b2', name: 'desk' }, matches: 1 })
   expect(findDevice(dir, 'dev-b2')).toBeNull()
-  expect(removeDevice(dir, 'dev-a1')?.id).toBe('dev-a1')
-  expect(removeDevice(dir, 'nothing')).toBeNull()
+  expect(removeDevice(dir, 'dev-a1').removed?.id).toBe('dev-a1')
+  expect(removeDevice(dir, 'nothing')).toEqual({ removed: null, matches: 0 })
   expect(listDevices(dir)).toEqual([])
   const file = join(dir, CENTRAL_DIR, 'devices.json')
   if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600)
+})
+
+test('a name two devices share removes neither; an id always names one, even when it is another device\'s name', () => {
+  addDevice(dir, device)
+  addDevice(dir, { ...device, id: 'dev-b2' })
+  addDevice(dir, { ...device, id: 'dev-c3', name: 'dev-b2' })
+  expect(removeDevice(dir, 'laptop')).toEqual({ removed: null, matches: 2 })
+  expect(listDevices(dir)).toHaveLength(3)
+  expect(removeDevice(dir, 'dev-b2').removed?.id).toBe('dev-b2')
+  expect(listDevices(dir).map((each) => each.id)).toEqual(['dev-a1', 'dev-c3'])
 })
 
 test('pairing the same device id again replaces its entry', () => {

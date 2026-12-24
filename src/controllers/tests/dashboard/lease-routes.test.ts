@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { LIVE_LEASE_TTL_MS } from '../../dashboard/auth'
+import { LIVE_LEASE_TTL_MS, SESSION_TTL_MS } from '../../dashboard/auth'
 import { CLOSED_MESSAGE } from '../../dashboard/routes'
 import { type DashboardRig, cookiePair, startRig } from './test-support'
 
@@ -55,6 +55,16 @@ test('a killed command stops renewing, and its lease lapses within 15 s: the ses
   expect(state.status).toBe(401)
   expect(await state.json()).toEqual({ error: CLOSED_MESSAGE, closed: true })
   expect((await rig.page('GET', '/dashboard/', { cookie })).headers.get('location')).toBe('/dashboard/login#closed')
+})
+
+test('a session ends after 12 h even while its command runs, and the page is sent to sign in, not told the dashboard closed', async () => {
+  const cookie = await signIn()
+  at += SESSION_TTL_MS
+  await rig.bearer('PUT', `/dashboard/lease/${LEASE}`, { mode: 'live' })
+  const state = await rig.page('GET', '/dashboard/state', { cookie })
+  expect(state.status).toBe(401)
+  expect(await state.json()).toEqual({ error: 'unauthorized' })
+  expect((await rig.page('GET', '/dashboard/', { cookie })).headers.get('location')).toBe('/dashboard/login')
 })
 
 test('releasing the lease (Ctrl-C) ends its sessions at once', async () => {
@@ -130,7 +140,7 @@ test('the command offers a sign-in with the token and its secret\'s digest; the 
   expect(offered.status).toBe(200)
   expect(await offered.json()).toEqual({ expiresInMs: 60_000 })
   const claimed = await claim()
-  expect(claimed.status).toBe(204)
+  expect(claimed.status).toBe(200)
   const cookie = cookiePair(claimed.headers.get('set-cookie'))
   expect((await rig.page('GET', '/dashboard/state', { cookie })).status).toBe(204)
   const again = await claim()
@@ -149,7 +159,7 @@ test('a local program that sends our Origin and header but not the secret gets n
   }
   expect((await rig.page('POST', '/dashboard/claim', { body: { claim: CLAIM, extra: 1 } })).status).toBe(401)
   expect(rig.logs.join('\n')).not.toContain(CLAIM)
-  expect((await claim()).status).toBe(204)
+  expect((await claim()).status).toBe(200)
 })
 
 test('a claim needs our Origin and header; an offer needs the token, a live lease and a digest', async () => {
@@ -158,7 +168,7 @@ test('a claim needs our Origin and header; an offer needs the token, a live leas
   expect((await claim({ bare: true })).status).toBe(403)
   expect((await rig.page('POST', '/dashboard/claim', { headers: { origin: 'https://evil.example' }, body: { claim: CLAIM } })).status).toBe(403)
   expect((await rig.page('GET', '/dashboard/claim')).status).toBe(405)
-  expect((await claim()).status).toBe(204)
+  expect((await claim()).status).toBe(200)
   expect((await rig.page('POST', '/dashboard/offer', { body: { lease: LEASE, claim: digestOf(CLAIM) } })).status).toBe(401)
   // The body an older command sends, the secret itself, and a short digest: none is an offer.
   for (const body of [{ lease: LEASE }, { lease: LEASE, claim: CLAIM }, { lease: LEASE, claim: digestOf(CLAIM).slice(2) }]) expect((await rig.bearer('POST', '/dashboard/offer', body)).status).toBe(400)
