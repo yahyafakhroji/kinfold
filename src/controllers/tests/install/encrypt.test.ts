@@ -324,6 +324,52 @@ test('encrypt killed before it touched the file: resume undoes the key and clear
   expect(rows(openPlain(path))).toBe(10)
 })
 
+/** The first part of memory.db under the backup's name, as a kill during the copy leaves it. */
+function cutShortBackup(path: string): void {
+  const whole = readFileSync(path)
+  writeFileSync(backupPath(path), whole.subarray(0, Math.floor(whole.length / 2)))
+}
+
+test('encrypt killed while its backup was being copied: resume proves the store is untouched, removes the part copy and clears the marker', async () => {
+  const { w, env, path } = world(null)
+  storeInKeychain(w, DB_KEY_REF, newDbKey())
+  journal(path, { op: 'encrypt', source: null, target: DB_KEY_REF })
+  cutShortBackup(path)
+  expect(await runKeyCommand(env, 'resume')).toBe(EXIT_OK)
+  expect(w.out).toContain('the encrypt had not changed memory.db; it is as it was, and the unfinished backup is removed')
+  expect(existsSync(backupPath(path))).toBe(false)
+  expect(existsSync(maintenancePath(path))).toBe(false)
+  expect(w.keychain.has(DB_KEY_REF)).toBe(false)
+  expect(fileState(path)).toBe('plain')
+  expect(rows(openPlain(path))).toBe(10)
+})
+
+test('rekey killed while its backup was being copied: the store keeps its key and the new one goes', async () => {
+  const old = newDbKey()
+  const { w, env, path } = world(old)
+  storeInKeychain(w, DB_KEY_NEXT_REF, newDbKey())
+  journal(path, { op: 'rekey', source: DB_KEY_REF, target: DB_KEY_NEXT_REF })
+  cutShortBackup(path)
+  expect(await runKeyCommand(env, 'resume')).toBe(EXIT_OK)
+  expect(existsSync(backupPath(path))).toBe(false)
+  expect(w.keychainValues.get(DB_KEY_REF)).toBe(old)
+  expect(w.keychain.has(DB_KEY_NEXT_REF)).toBe(false)
+  expect(rows(openEncrypted(path, old))).toBe(10)
+})
+
+test('a part backup beside a store that no longer opens with the old key is kept', async () => {
+  const { w, env, path } = world(null)
+  const key = newDbKey()
+  storeInKeychain(w, DB_KEY_REF, key)
+  journal(path, { op: 'encrypt', source: null, target: DB_KEY_REF })
+  cutShortBackup(path)
+  rekeyByHand(path, null, key)
+  expect(await runKeyCommand(env, 'resume')).toBe(EXIT_FAILED)
+  expect(existsSync(backupPath(path))).toBe(true)
+  expect(w.keychainValues.get(DB_KEY_REF)).toBe(key)
+  expect(existsSync(maintenancePath(path))).toBe(true)
+})
+
 test('rekey killed after the conversion, before the key moved: resume moves db-key-next into db-key', async () => {
   const old = newDbKey()
   const { w, env, path } = world(old)
@@ -365,7 +411,9 @@ test('while a run is cut short, the other commands refuse and point at resume; a
   journal(path, { op: 'encrypt', source: null, target: DB_KEY_REF })
   expect(await runKeyCommand(env, 'encrypt')).toBe(EXIT_FAILED)
   expect(w.out.at(-1)).toBe('kinfold encrypt: a kinfold encrypt was cut short; run kinfold key resume first')
+  // memory.db does not open either, so the backup may be all there is.
   writeFileSync(backupPath(path), Buffer.alloc(4096, 0x11))
+  writeFileSync(path, Buffer.alloc(8192, 0x5a))
   expect(await runKeyCommand(env, 'resume')).toBe(EXIT_FAILED)
   expect(w.out.at(-1)).toContain('does not open with the old key; nothing was changed')
   expect(existsSync(backupPath(path))).toBe(true)

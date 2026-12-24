@@ -497,6 +497,8 @@ async function recover(ctx: Context): Promise<void> {
  * every count matches the backup, the run had finished, so the backup goes
  * and the last step is redone; otherwise the backup is put back. With no
  * backup, the run either had not started changing the file or had finished.
+ * A backup that does not open was cut short itself: it goes only when
+ * memory.db is proved to be as it was before the run.
  * When the file opens with neither key, nothing is deleted.
  */
 async function resume(ctx: Context): Promise<void> {
@@ -514,14 +516,22 @@ async function resume(ctx: Context): Promise<void> {
   // The source entry is gone when the run stopped inside its last step: decrypt deletes it there, and a
   // rekey on the Keychain deletes it to write the new one. Only what must open the original needs it.
   const source = journal.source === null ? null : ctx.store.get(journal.source)
-  const sourceGone = journal.source !== null && source === null
+  /** memory.db is still held as it was before the run, opens with the old key and passes its checks. */
+  const untouched = (): boolean =>
+    !(journal.source !== null && source === null) && fileState(ctx.path) === (journal.source === null ? 'plain' : 'encrypted') && checkedCounts(ctx.path, source) !== null
   // The target entry is gone once a rekey's last step ran; then nothing can be in the converted state under it.
   const target = journal.target === null ? null : ctx.store.get(journal.target)
   const converted = journal.target !== null && target === null ? null : checkedCounts(ctx.path, target)
   if (existsSync(backup)) {
     const original = checkedCounts(backup, keyAt(ctx, journal.source))
-    if (original === null) throw new Refusal(`${backup} does not open with the old key; nothing was changed. Keep it, and run kinfold key recover if memory.db does not open`)
-    if (converted !== null && sameCounts(original, converted)) {
+    if (original === null) {
+      // The conversion touches memory.db only once its backup is whole, so a part copy beside an intact store is a run
+      // killed while copying. With any doubt about the store, that copy may be all there is, and it stays.
+      if (!untouched()) throw new Refusal(`${backup} does not open with the old key; nothing was changed. Keep it, and run kinfold key recover if memory.db does not open`)
+      rmSync(backup, { force: true })
+      undo(ctx, journal.op)
+      ctx.log(`the ${journal.op} had not changed memory.db; it is as it was, and the unfinished backup is removed`)
+    } else if (converted !== null && sameCounts(original, converted)) {
       rmSync(backup, { force: true })
       finish(ctx, journal.op)
       ctx.log(`the ${journal.op} had finished; its backup is removed`)
@@ -533,7 +543,7 @@ async function resume(ctx: Context): Promise<void> {
   } else if (converted !== null && fileState(ctx.path) === (journal.target === null ? 'plain' : 'encrypted')) {
     finish(ctx, journal.op)
     ctx.log(`the ${journal.op} had finished; its last step is done now`)
-  } else if (!sourceGone && checkedCounts(ctx.path, source) !== null) {
+  } else if (untouched()) {
     undo(ctx, journal.op)
     ctx.log(`the ${journal.op} had not changed memory.db; it is as it was`)
   } else {
