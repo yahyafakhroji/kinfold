@@ -743,7 +743,7 @@ export function startDaemon(options: DaemonOptions): RunningDaemon {
   // With each folder's first commit, so one repo under two keys (a renamed remote, a fork) becomes one project.
   const daemonGit = gitRunnerWithTimeout(DAEMON_GIT_TIMEOUT_MS)
   const backfillGit = asyncGitRunnerWithTimeout(DAEMON_GIT_TIMEOUT_MS)
-  const projectKeyFor = createProjectKeyResolver(daemonGit, { withRoot: true })
+  const projectKeyFor = createProjectKeyResolver(daemonGit, { withRoot: true, refreshGit: backfillGit })
   const mode = options.central?.mode !== undefined ? options.central.mode : centralModeOf(dataDir)
   const deviceMode = mode?.role === 'device' ? mode : null
   // A central device keeps its own store closed to writes: captures, recall and reads go to the hub.
