@@ -47,6 +47,14 @@ test('with observer options the daemon recovers interrupted work, then observes 
   }
 })
 
+test('an observing daemon adds the index its pending reads need to a store that lacks it', async () => {
+  const indexes = () => temp.store.db.query("SELECT name FROM sqlite_schema WHERE type = 'index' AND name = 'events_pending_reads'").all()
+  expect(indexes()).toEqual([])
+  daemon = startDaemon({ dataDir: temp.dataDir, port: 0, fallbackDrainMs: 60_000, log: () => {}, observer: { runnerFor: () => fakeRunner([]), tickMs: 60_000 } })
+  await daemon.observer!.whenIdle()
+  expect(indexes()).toEqual([{ name: 'events_pending_reads' }])
+})
+
 test('a secret in an observer reply is stored as a marker under the daemon\'s own key', async () => {
   const session = seedSession(temp.store, 'claude-code', 's1')
   seedEvent(temp.store, session, { kind: 'turn_end', at: T0, promptNumber: null })

@@ -49,6 +49,7 @@ import type { SafetyGate } from '../../resources/observer/safety-gate'
 import { type CredentialProvider, NO_CREDENTIALS } from '../../resources/secrets/credentials'
 import { getObserverSession, recoverInterrupted } from '../../resources/store/observer-store'
 import { type RetryTarget, resetFailedEvents } from '../../resources/store/observer-reset'
+import { ensurePendingIndex } from '../../resources/store/schedule-reads'
 import { DEFAULT_RESET_CHECK_MS, type ResetMemo, checkFailedResets, createResetMemo } from './failed-reset'
 import { type HmacKeyState, ROTATION_TICK_MS, createHmacKeys } from './hmac-rotation'
 import { createSpoolCursor } from '../../resources/spool/spool'
@@ -459,6 +460,7 @@ function passedTest(db: Database, provider: string, log: (line: string) => void)
 /** Recovers runs a crash left open, then ticks on an interval and after every drain that inserted rows. */
 function startObserver(db: Database, options: DaemonObserverOptions, keys: HmacKeyState, afterWrite: () => void, log: (line: string) => void, trace: TraceBuffer, watch: StallWatch): Observing {
   ensureBackoffIndex(db)
+  ensurePendingIndex(db)
   const recovered = recoverInterrupted(db, Date.now())
   if (recovered.events > 0 || recovered.runs > 0) log(`observer recovered events=${recovered.events} runs=${recovered.runs}`)
   const safety = options.safety?.(db, log)

@@ -100,16 +100,18 @@ export function retryableEvents(db: Database, sessionId: number, now: number, li
  * partial indexes. With the OR in one WHERE, SQLite walks every event of every
  * session, and the observer columns sit after the payload, so each row costs
  * its overflow pages: on a large encrypted store that held the daemon's only
- * thread for seconds on every observer tick.
+ * thread for seconds on every observer tick. The pending half reads only
+ * columns that ensurePendingIndex (schedule-reads.ts) puts in its index.
+ * CROSS JOIN keeps the events first: SQLite otherwise walks every session to
+ * find the few that wait.
  */
 export const QUEUE_STATS_SQL = `SELECT s.id AS sessionId, count(*) AS retryable,
             max(e.kind IN ('turn_end', 'session_end')) AS hasBoundary,
             s.last_event_at AS lastEventAt, s.ended_at AS endedAt, s.host AS host
-     FROM (SELECT rowid AS id FROM events WHERE observer_state = 'pending'
+     FROM (SELECT session_id, kind, occurred_at FROM events WHERE observer_state = 'pending'
            UNION ALL
-           SELECT rowid AS id FROM events WHERE ${failedAndDue('')}) r
-     JOIN events e ON e.rowid = r.id
-     JOIN sessions s ON s.id = e.session_id
+           SELECT session_id, kind, occurred_at FROM events WHERE ${failedAndDue('')}) e
+     CROSS JOIN sessions s ON s.id = e.session_id
      GROUP BY s.id ORDER BY min(e.occurred_at)`
 
 export function queueStats(db: Database, now: number): QueueStats[] {
