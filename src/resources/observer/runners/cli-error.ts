@@ -41,7 +41,7 @@ function parsed(text: string): unknown {
  * The JSON values in a CLI's stdout: one value, or one per line. A CLI can
  * print a notice line before its JSON, so lines that are not JSON are skipped.
  */
-function jsonValues(stdout: string): unknown[] {
+export function jsonValues(stdout: string): unknown[] {
   const whole = parsed(stdout)
   if (whole !== undefined) return Array.isArray(whole) ? whole : [whole]
   return stdout.split(/\r?\n/).flatMap((line) => {

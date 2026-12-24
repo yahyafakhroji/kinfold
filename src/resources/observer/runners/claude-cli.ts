@@ -3,6 +3,8 @@
 // (so no hooks or plugins), no MCP servers and no saved session, from a private
 // directory under the data dir rather than any project. Its env is minimal and
 // carries KINFOLD_OBSERVER=1, so our own hooks capture nothing if they run anyway.
+// Every run says first which tools it loaded. A build that loaded any, or ran
+// one, has its reply refused, so this runner needs no planted check of its own.
 
 import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -10,7 +12,7 @@ import { isRecord } from '../../../system/contract/event'
 import { DATA_DIR_MODE } from '../../store/data-dir'
 import { LEGACY_OBSERVER_ENV_FLAG, OBSERVER_ENV_FLAG } from '../env'
 import { ObserverError, type ObserverPrompt, type ObserverRunner, type RunnerResult } from '../types'
-import { classifyCliError, cliErrorText, cliFailure } from './cli-error'
+import { classifyCliError, cliErrorText, cliFailure, jsonValues } from './cli-error'
 import { withCmdShims } from './windows-shim'
 
 export interface SpawnRequest {
@@ -70,7 +72,9 @@ export function claudeCliArgs(binary: string, model: string, systemPrompt: strin
     binary,
     '--print',
     '--model', model,
-    '--output-format', 'json',
+    // The event stream is the only format that lists the loaded tools; print mode wants --verbose with it.
+    '--output-format', 'stream-json',
+    '--verbose',
     '--tools', '',
     '--setting-sources', '',
     '--strict-mcp-config',
@@ -122,20 +126,47 @@ function unreadable(stdout: string, detail: string): ObserverError {
   return text !== '' && classifyCliError(text) !== null ? cliFailure('claude reported an error', text) : new ObserverError('bad_response', detail)
 }
 
-/** Reads `--output-format json`: one result object whose `result` holds the model's text. */
+const TOOL_BLOCK = /(?:^|_)tool_use$/
+
+function toolBlocks(event: Record<string, unknown>): number {
+  const content = event.type === 'assistant' && isRecord(event.message) ? event.message.content : null
+  if (!Array.isArray(content)) return 0
+  return content.filter((block) => isRecord(block) && typeof block.type === 'string' && TOOL_BLOCK.test(block.type)).length
+}
+
+/** The tools the run loaded; null when it did not say. */
+function loadedTools(events: readonly Record<string, unknown>[]): number | null {
+  const init = events.find((event) => event.type === 'system' && event.subtype === 'init')
+  return Array.isArray(init?.tools) ? init.tools.length : null
+}
+
+/**
+ * Loaded tools are config_invalid: the build is at fault and not the batch, so
+ * its events stay queued. Names are never quoted, only counted.
+ */
+function toolFailure(events: readonly Record<string, unknown>[]): ObserverError | null {
+  const loaded = loadedTools(events) ?? 0
+  if (loaded > 0) return new ObserverError('config_invalid', `claude loaded ${loaded} tool(s) although Kinfold turns them off`)
+  const used = events.reduce((count, event) => count + toolBlocks(event), 0)
+  return used > 0 ? new ObserverError('tool_attempt', `claude output showed ${used} tool event(s)`) : null
+}
+
+const eventsIn = (stdout: string): Record<string, unknown>[] => jsonValues(stdout).filter(isRecord)
+
+/** Reads `--output-format stream-json`: the loaded tools in the first event, the model's text in the last. */
 export function parseCliResult(stdout: string, configuredModel: string): RunnerResult {
-  let value: unknown
-  try {
-    value = JSON.parse(stdout)
-  } catch {
-    throw unreadable(stdout, 'claude output is not JSON')
-  }
-  if (!isRecord(value) || value.type !== 'result') throw unreadable(stdout, 'claude output has no result object')
+  const events = eventsIn(stdout)
+  if (events.length === 0) throw unreadable(stdout, 'claude output is not JSON')
+  const refused = toolFailure(events)
+  if (refused !== null) throw refused
+  const value = events.filter((event) => event.type === 'result').at(-1)
+  if (value === undefined) throw unreadable(stdout, 'claude output has no result object')
   if (value.is_error === true || value.subtype !== 'success') {
     const what = `claude reported ${typeof value.subtype === 'string' && value.subtype !== 'success' ? value.subtype : 'an error'}`
     throw cliFailure(what, typeof value.result === 'string' ? value.result : '', 'bad_response')
   }
   if (typeof value.result !== 'string') throw new ObserverError('bad_response', 'claude result is not text')
+  if (loadedTools(events) === null) throw new ObserverError('config_invalid', 'claude did not say which tools it loaded')
   const models = isRecord(value.modelUsage) ? Object.keys(value.modelUsage) : []
   const usage = isRecord(value.usage) ? value.usage : {}
   const inputTokens = numberAt(usage, 'input_tokens')
@@ -174,7 +205,7 @@ export function createClaudeCliRunner(options: ClaudeCliOptions): ObserverRunner
       throw new ObserverError(code === 'ENOENT' ? 'cli_missing' : 'internal', `claude could not start (${code})`)
     }
     if (result.timedOut) throw new ObserverError('timeout', `claude did not finish in ${request.timeoutMs} ms`)
-    if (result.exitCode !== 0) throw cliFailure(`claude exited ${result.exitCode}${token === null ? '' : ' (long-lived token)'}`, cliErrorText(result.stdout, result.stderr ?? ''))
+    if (result.exitCode !== 0) throw toolFailure(eventsIn(result.stdout)) ?? cliFailure(`claude exited ${result.exitCode}${token === null ? '' : ' (long-lived token)'}`, cliErrorText(result.stdout, result.stderr ?? ''))
     return parseCliResult(result.stdout, options.model)
   }
   return { run }

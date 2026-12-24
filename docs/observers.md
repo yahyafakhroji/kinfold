@@ -34,6 +34,7 @@ Keys go in the system key store (Keychain, Credential Manager or libsecret, or a
 - A CLI provider is offered only when its CLI is installed.
 
 - `claude-cli` uses your Claude login.
+  - Kinfold turns every tool off for these runs and reads which tools `claude` says it loaded. It refuses the reply when there are any, and your events stay queued.
   - If that login keeps expiring on the machine that runs the observer (another Claude Code session refreshing it can do that), give it a long-lived token instead.
   - Run `claude setup-token` in a terminal, then paste the token into Agents and summaries on the dashboard's Settings page, or run `kinfold install --observer-token-stdin` and pass the token on stdin.
   - Kinfold keeps it in the system key store and hands it to the observer's `claude` run only, in `CLAUDE_CODE_OAUTH_TOKEN`.
