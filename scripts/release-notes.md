@@ -1,4 +1,4 @@
-Kinfold {{VERSION}} is one program for macOS, Linux and Windows. It gives Claude Code, OpenCode, Codex and Cursor a shared local memory, stored on your machine.
+Kinfold {{VERSION}} is one program for macOS, Linux and Windows. It gives 22 coding agents, including Claude Code, OpenCode, Codex and Cursor, a shared local memory, stored on your machine.
 
 ## Changes
 

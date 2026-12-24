@@ -315,6 +315,26 @@ describe('pack-npm', () => {
     }
   })
 
+  test('every package carries the license files, and the programs carry the third-party notices', () => {
+    const { dir } = distWithPrograms()
+    packNpm(dir, '1.4.0')
+    const root = join(import.meta.dir, '..', '..')
+    const packages: ReadonlyArray<readonly [string, readonly string[]]> = [
+      // The launcher is Kinfold's own script, so it has no third-party code to credit.
+      ['kinfold', ['LICENSE', 'NOTICE']],
+      ...NPM_TARGETS.map((target) => [target.dir, ['LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md']] as const),
+    ]
+    for (const [name, files] of packages) {
+      const packageDir = join(dir, 'npm', name)
+      const manifest = JSON.parse(readFileSync(join(packageDir, 'package.json'), 'utf8')) as { files: string[] }
+      for (const file of files) {
+        expect(manifest.files).toContain(file)
+        expect(readFileSync(join(packageDir, file), 'utf8')).toBe(readFileSync(join(root, file), 'utf8'))
+      }
+    }
+    expect(existsSync(join(dir, 'npm', 'kinfold', 'THIRD_PARTY_NOTICES.md'))).toBe(false)
+  })
+
   test('refuses a version and a dist before it writes packages', () => {
     const { dir } = distWithPrograms()
 
