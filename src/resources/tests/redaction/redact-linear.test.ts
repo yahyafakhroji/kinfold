@@ -92,6 +92,7 @@ describe('the entropy pass asks about each line once', () => {
 // Each of these took 6 s or more before (the audit measured 6.1 s, 27 s and 0.85 s growing fourfold per doubling);
 // linear, they take tens of milliseconds. The budget is far above that, so a slow machine does not fail it, and far below the old cost.
 describe('long single-line input is redacted in linear time', () => {
+  const KEY_BEGIN = '-----BEGIN ' + 'PRIVATE KEY-----'
   const BUDGET_MS = 2_000
   const base64 = (bytes: number): string => {
     let state = 99
@@ -106,6 +107,8 @@ describe('long single-line input is redacted in linear time', () => {
     ['a 200 KB run of key names', 'token.'.repeat(33_000)],
     ['a 200 KB underscore run', 'a_'.repeat(100_000)],
     ['400 KB of private tags never closed', '<private>'.repeat(44_000)],
+    ['400 KB of private key headers with no end line', `${KEY_BEGIN}\n`.repeat(14_000)],
+    ['400 KB of key headers run together, sharing their dashes', KEY_BEGIN.slice(5).repeat(17_000)],
   ]
   test.each(cases)('%s', (_name, input) => {
     const startedAt = performance.now()

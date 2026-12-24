@@ -9,6 +9,7 @@
 
 import { createHmac } from 'node:crypto'
 import type { RedactionNote } from '../../system/contract/event'
+import { replacePrivateKeys } from './pem-keys'
 import {
   ENTROPY_TOKEN,
   type EntropyMode,
@@ -111,7 +112,10 @@ export function redactText(input: string, field: string, options: RedactOptions)
   }
   const mode = options.entropyMode ?? 'keyed'
 
-  let text = input
+  let text = replacePrivateKeys(input, (key) => {
+    hit('pem_private_key')
+    return marker('pem_private_key', key, options)
+  })
   for (const rule of FORMAT_RULES) {
     text = text.replace(rule.pattern, (match: string) => {
       hit(rule.name)

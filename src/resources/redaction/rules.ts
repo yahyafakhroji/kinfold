@@ -146,25 +146,8 @@ export interface FormatRule {
   readonly pattern: RegExp
 }
 
-/** A line break inside a key: a real one, or the backslash-n a JSON string holds. */
-const PEM_BREAK = String.raw`(?:\r?\n|(?:\\r)?\\n)`
-/** The line number a file reader puts before each line: `     2<tab>` or `2→`. */
-const LINE_NUMBER = String.raw`(?:[ \t]*\d+(?:\t|→))?`
-/**
- * A whole key block, or one cut off before its END line (a Read with a limit,
- * `head`, part of an Edit): then every following line that is only base64,
- * and nothing after them. A passphrase-protected key has `Proc-Type:` and
- * `DEK-Info:` lines and a blank one before its body, which are taken with it.
- * The header alone, as prose mentions it, is no key.
- */
-const PEM_HEADERS = String.raw`(?:${PEM_BREAK}${LINE_NUMBER}[ \t]*[A-Za-z-]{1,32}: [^\r\n\\"]{0,200}){1,4}(?:${PEM_BREAK}${LINE_NUMBER}[ \t]*)?`
-const PEM_PRIVATE_KEY = new RegExp(
-  String.raw`-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----|(?:${PEM_HEADERS})?(?:${PEM_BREAK}${LINE_NUMBER}[ \t]*[A-Za-z0-9+/=]+[ \t]*(?=${PEM_BREAK}|"|$))+)`,
-  'g',
-)
-
+/** Private key blocks are not here: one pattern for them was quadratic, so pem-keys.ts walks the text for them first. */
 export const FORMAT_RULES: readonly FormatRule[] = [
-  { name: 'pem_private_key', pattern: PEM_PRIVATE_KEY },
   { name: 'anthropic_key', pattern: /\bsk-ant-[A-Za-z0-9_-]{20,}/g },
   { name: 'openrouter_key', pattern: /\bsk-or-(?:v1-)?[A-Za-z0-9]{32,}/g },
   { name: 'openai_key', pattern: /\bsk-(?!ant-|or-)(?:proj-)?[A-Za-z0-9_-]{20,}/g },
