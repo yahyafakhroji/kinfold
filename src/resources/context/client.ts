@@ -3,11 +3,12 @@
 // budget (300 ms): the daemon gets at most DAEMON_SHARE_MS of it, so a hung
 // daemon still leaves the fallback time to run, and a result that lands after
 // the budget is dropped. A compiled program has no SQLite in its hook, so it
-// asks the daemon only. Never throws: a host sees a result or null.
+// asks the daemon only, and the fallback's modules (SQLite, the key stores) are
+// loaded when it runs, so that hook never pays for them. Never throws: a host
+// sees a result or null.
 
 import { isCompiledProgram } from '../../system/runtime/program'
 import { type DaemonMiss, DAEMON_SHARE_MS, type FetchFn, askDaemon } from './daemon'
-import { readStoredContext } from './fallback'
 import { type ContextRequest, type ContextResult } from './types'
 import { errorName } from '../../system/errors'
 
@@ -49,9 +50,11 @@ function mayFallBack(request: ContextRequest, miss: DaemonMiss): boolean {
   return request.channel !== 'prompt' || !miss.answered
 }
 
-function runFallback(dataDir: string, request: ContextRequest, budgetMs: number, log: (line: string) => void): ContextResult | null {
+/** `left` is asked once the modules are loaded: loading them spends the same budget. */
+async function runFallback(dataDir: string, request: ContextRequest, left: () => number, log: (line: string) => void): Promise<ContextResult | null> {
   try {
-    return readStoredContext(dataDir, request, { budgetMs, log })
+    const { readStoredContext } = await import('./fallback')
+    return readStoredContext(dataDir, request, { budgetMs: left(), log })
   } catch (error: unknown) {
     log(`context fallback failed: ${errorName(error)}`)
     return null
@@ -80,9 +83,9 @@ export async function fetchContext(dataDir: string, request: ContextRequest, opt
   }
   log(`context: ${daemon.reason}; trying the read-only fallback`)
 
-  const left = budget - elapsed()
-  if (left < MIN_FALLBACK_MS) return none()
-  const stored = runFallback(dataDir, request, left, log)
+  const left = (): number => budget - elapsed()
+  if (left() < MIN_FALLBACK_MS) return none()
+  const stored = await runFallback(dataDir, request, left, log)
   if (elapsed() > budget) {
     log(`context: fallback finished past the budget ms=${elapsed()}; nothing injected`)
     return none()

@@ -444,8 +444,8 @@ async function systemEnv(args: readonly string[], configuredDataDir: string | nu
 /**
  * The commands that may show a keychain dialog: the ones a person runs in a
  * terminal to install, update or work on the key. Everything else (the
- * daemon, hooks, MCP, the observer, automatic and dashboard updates, status)
- * runs with dialogs off, so a read macOS wants approved fails at once and is
+ * daemon, MCP, the observer, automatic and dashboard updates, status) runs
+ * with dialogs off, so a read macOS wants approved fails at once and is
  * reported, never left waiting on a dialog nobody expects.
  */
 export function allowsKeychainDialogs(argv: readonly string[]): boolean {
@@ -457,9 +457,21 @@ export function allowsKeychainDialogs(argv: readonly string[]): boolean {
   return ['key', 'encrypt', 'decrypt', 'rekey', 'uninstall'].includes(name)
 }
 
+/**
+ * A hook reads no keychain (its marker key is a file, and a compiled hook
+ * opens no store), so it does not pay to load Security.framework, on every
+ * prompt and tool call, only to turn its dialogs off. Every other command
+ * that must not show a dialog does.
+ */
+export function turnsKeychainDialogsOff(argv: readonly string[]): boolean {
+  if (allowsKeychainDialogs(argv)) return false
+  const global = parseGlobalArgs(argv)
+  return !(global.ok && global.value.argv[0] === 'hook')
+}
+
 /** Only a compiled program on macOS reads the Keychain through Security.framework; elsewhere there is nothing to turn off. */
 async function keychainDialogsFor(argv: readonly string[]): Promise<void> {
-  if (currentPlatform().os !== 'macos' || allowsKeychainDialogs(argv)) return
+  if (currentPlatform().os !== 'macos' || !turnsKeychainDialogsOff(argv)) return
   const { isCompiledProgram } = await import('../../system/runtime/program')
   if (!isCompiledProgram()) return
   const { securityFrameworkApi } = await import('../../resources/secrets/stores/security-framework')

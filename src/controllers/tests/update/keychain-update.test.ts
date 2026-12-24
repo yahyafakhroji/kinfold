@@ -9,7 +9,7 @@ import { readInstallRecord } from '../../../resources/install-plan/setup/record'
 import { credentialProviderOf } from '../../../resources/secrets/key-store'
 import { createKeychainStore } from '../../../resources/secrets/stores/keychain'
 import { type FakeKeychain, fakeKeychainApi, itemKey } from '../../../resources/tests/secrets/stores/fake-keychain.test-support'
-import { allowsKeychainDialogs } from '../../cli/kinfold'
+import { allowsKeychainDialogs, turnsKeychainDialogsOff } from '../../cli/kinfold'
 import { keychainApprovalNeeded } from '../../daemon/main'
 import { updateRouteHandlers } from '../../daemon/update-routes'
 import { PROGRAM_CHANGED, programChangedLines } from '../../install/keychain-lock'
@@ -235,5 +235,14 @@ test('only the commands a person runs to install, update or work on the key may 
   }
   for (const argv of [['daemon'], ['hook', 'session-start'], ['mcp'], ['observe'], ['status'], ['update', '--auto'], ['update', '--staged', '0.2.1'], ['update', '--staged=0.2.1'], ['dashboard'], ['search', 'x']]) {
     expect(allowsKeychainDialogs(argv)).toBe(false)
+  }
+})
+
+test('dialogs are turned off for every command that must not show one, except a hook, which reads no keychain', () => {
+  for (const argv of [['daemon'], ['mcp'], ['observe'], ['status'], ['update', '--auto'], ['update', '--staged', '0.2.1'], ['dashboard'], ['backup'], ['search', 'x'], ['hooks'], ['status', 'hook'], ['--data-dir', 'relative', 'hook']]) {
+    expect(turnsKeychainDialogsOff(argv)).toBe(true)
+  }
+  for (const argv of [['hook'], ['hook', '--host', 'codex'], ['--data-dir', '/d', 'hook'], ['hook', '--data-dir=/d'], [], ['install'], ['update'], ['key', 'show-recovery']]) {
+    expect(turnsKeychainDialogsOff(argv)).toBe(false)
   }
 })
