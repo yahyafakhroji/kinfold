@@ -12,7 +12,7 @@ import { createPublicKey, verify } from 'node:crypto'
  * To change keys, first ship a release that lists both, signed with the old
  * one: an installed program only knows the keys it was built with.
  */
-export const RELEASE_PUBLIC_KEYS: readonly string[] = []
+export const RELEASE_PUBLIC_KEYS: readonly string[] = ['MCowBQYDK2VwAyEA26AcaYophhkjwwlKB/0A7vjkJPUQqPIts9lVDjMFqt8=']
 
 export const SIGNATURE_SUFFIX = '.sig'
 
