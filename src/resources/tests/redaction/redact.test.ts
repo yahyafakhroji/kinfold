@@ -239,3 +239,62 @@ describe('epoch-tagged refs', () => {
     expect(refMatches(FAKE_SECRETS.github, formatRef(old, UNKEYED_EPOCH), () => 'legacy-key')).toBe(false)
   })
 })
+
+// Rules up to version 3 took the first word of a quoted passphrase and left the rest beside its marker.
+describe('the rest of a passphrase an older version cut in half', () => {
+  const HALF = '<redacted type="keyed_value" ref="1a2b3c4d"/>'
+  const redacted = (text: string) => redactText(text, 'text', { hmacKey: 'k' })
+
+  test.each([
+    [`password="${HALF} horse battery staple" done`, ['horse', 'battery', 'staple']],
+    [`password='${HALF} horse battery staple' done`, ['horse', 'battery', 'staple']],
+    [`"db_password": "${HALF},w0rd2" done`, ['w0rd2']],
+    [`{\\"password\\":\\"${HALF} horse staple\\"} done`, ['horse', 'staple']],
+    [`token = "${HALF} x1" done`, ['x1']],
+  ])('goes: %s', (text, words) => {
+    const { value, notes } = redacted(text)
+    for (const word of words) expect(value).not.toContain(word)
+    expect(value).toContain(HALF)
+    expect(value).toContain('done')
+    expect(notes).toEqual([{ field: 'text', rule: 'keyed_value_rest', count: 1 }])
+    expect(redacted(value)).toEqual({ value, notes: [] })
+  })
+
+  test.each([
+    `password="${HALF}" then some words "quoted"`,
+    `password="${HALF}", user="someone else"`,
+    `{"password":"${HALF}","note":"plain words here"}`,
+    `password=${HALF} and "words after it"`,
+    `password="${HALF} never closed\nnext "line"`,
+    `password="${HALF} is one of the words in a long sentence about tokens"`,
+    `name="${HALF} horse battery staple"`,
+  ])('is not looked for elsewhere: %s', (text) => {
+    expect(redacted(text)).toEqual({ value: text, notes: [] })
+  })
+
+  test.each([
+    ['spaces with no closing quote', (n: number) => `password="${HALF}${' '.repeat(n)}`],
+    ['spaces before the closing quote', (n: number) => `password="${HALF}${' '.repeat(n)}"`],
+    ['tabs and then a word', (n: number) => `password=\\"${HALF}${'\t'.repeat(n)}x`],
+    ['words with no closing quote', (n: number) => `password="${HALF}${' x'.repeat(n / 2)}`],
+    ['spaces before the colon', (n: number) => `password${' '.repeat(n)}`],
+    ['many markers', (n: number) => `password="${HALF} `.repeat(n / 60)],
+  ])('time grows with the text: %s', (_name, text) => {
+    const startedAt = performance.now()
+    redacted(text(200_000))
+    // A scan that starts over at every character takes minutes here.
+    expect(performance.now() - startedAt).toBeLessThan(2_000)
+  }, 20_000)
+
+  test('an escaped quote ends the value, so what stands after it stays', () => {
+    const { value } = redacted(`{\\"password\\":\\"${HALF} horse staple\\",\\"user\\":\\"ann\\"} and "more"`)
+    expect(value).not.toContain('horse')
+    expect(value).toContain('\\"user\\":\\"ann\\"} and "more"')
+  })
+
+  test('a sentence this version leaves readable is left readable the next time too', () => {
+    const once = redacted('password="correct is the first of the nine words here"').value
+    expect(once).toContain('first of the nine')
+    expect(redacted(once)).toEqual({ value: once, notes: [] })
+  })
+})

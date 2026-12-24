@@ -53,6 +53,7 @@ kinfold restore ~/kinfold.kfb
 - **An unencrypted store** backs up and restores without a code. The file is then readable by anyone who has it.
 - **Switching back.** `kinfold restore --undo` puts the kept store back in use, with no recovery code, and keeps the restored one in its place, so you can switch again. It refuses when nothing is kept, when the kept store's key doesn't open it, or while a backup or restore is running.
 - **If a restore or a switch back is cut short,** `kinfold key resume` finishes it or puts things back as they were. A restore stopped before it changed anything can leave its copy of the backup in the data folder; the next daemon start or `kinfold key resume` removes it.
+- **If the database key is gone as well** after an `encrypt`, `decrypt` or `rekey` that was cut short, run `kinfold key recover` with the recovery code. When the code opens the store, or the copy the run had made, Kinfold puts the key back and settles the run.
 
 - The dashboard's Backup page downloads the same file and restores from one: choose the file, check its date and version, type the recovery code and confirm.
 - When a store is kept, the page offers to switch back to it, with the date it was replaced.

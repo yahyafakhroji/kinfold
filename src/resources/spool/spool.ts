@@ -159,6 +159,21 @@ export function quarantineSpoolEntry(path: string): string {
   return quarantine(dirname(path), basename(path))
 }
 
+/** The host time of the event an entry holds, by its file name alone. */
+export function entryTime(path: string): number {
+  return Number.parseInt(basename(path), 10)
+}
+
+/** The agent and session an entry names; null when the file cannot be read or does not say. It may be no valid event otherwise. */
+export function entrySession(path: string): { host: string; hostSessionId: string } | null {
+  try {
+    const { host, hostSessionId } = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
+    return typeof host === 'string' && typeof hostSessionId === 'string' ? { host, hostSessionId } : null
+  } catch {
+    return null
+  }
+}
+
 /** What is set aside in quarantine, by file name alone: event id to file. */
 export function quarantinedEvents(dir: string): Map<string, string> {
   const held = join(dir, QUARANTINE_DIR)

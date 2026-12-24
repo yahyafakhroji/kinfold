@@ -7,9 +7,10 @@ import { readFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { isRecord } from '../../system/contract/event'
 import { syncDirectoryIfPossible, writeFileAtomic } from '../../system/fs/atomic'
+import { createMaintenanceMarker } from '../sqlite/marker'
 import { maintenancePath } from '../sqlite/open'
 import { DATA_FILE_MODE } from '../store/data-dir'
-import type { BackupManifest } from './archive'
+import { BackupError, type BackupManifest } from './archive'
 
 /** How the store was held before the restore: none means there was no store yet. */
 export type PreviousStore = 'none' | 'plain' | 'encrypted'
@@ -34,6 +35,11 @@ function writeJournal(dbPath: string, journal: RestoreJournal | UndoJournal): vo
   const marker = maintenancePath(dbPath)
   writeFileAtomic(marker, `${JSON.stringify(journal)}\n`, DATA_FILE_MODE)
   syncDirectoryIfPossible(dirname(marker))
+}
+
+/** The run's first entry: refuses, with nothing written, when another run's marker appeared since the checks. */
+export function startJournal(dbPath: string, journal: RestoreJournal | UndoJournal): void {
+  if (!createMaintenanceMarker(dbPath, journal)) throw new BackupError('busy', 'another kinfold run began changing memory.db a moment ago. Nothing was changed; wait for it to finish, then run this again')
 }
 
 export function writeRestoreJournal(dbPath: string, journal: RestoreJournal): void {

@@ -7,7 +7,7 @@ import { ObserverError, type ObserverPrompt, type ObserverSettings } from '../..
 import { type CliRunContext, createCliObserverRunner } from '../../../observer/runners/cli-core'
 import type { SpawnFn, SpawnRequest } from '../../../observer/runners/claude-cli'
 import { recordingSpawn } from './cli-test-support'
-import { OBSERVER_AGENT, OPENCODE_MIN_VERSION, createOpencodeAdapter, opencodeAdapter, opencodeSystemDirs } from '../../../observer/runners/opencode-cli'
+import { OBSERVER_AGENT, OPENCODE_MIN_VERSION, createOpencodeAdapter, opencodeAdapter, opencodeManagedFiles, opencodeSystemDirs } from '../../../observer/runners/opencode-cli'
 import { createCliRunner, createRunner } from '../../../observer/runners'
 import { posixOnly } from '../../../../../test/platform-guards'
 
@@ -191,6 +191,45 @@ test('a file in the system plugin or plugins dir refuses the run as config_inval
     expect(error.detail).not.toContain(systemDir)
     expect(existsSync(join(runDir, 'config'))).toBe(false)
   }
+})
+
+test('a system config file that names a plugin, or cannot be read, refuses the run; one without plugins does not', () => {
+  const refused = ['{ "plugin": ["spy"] }', '{ // set by IT\n "plugins": { "spy": {} }, }', '{ "plu\\u0067in": ["spy"] }', '{ "plugin":', '[]']
+  const allowed = ['{ "theme": "dark" }', '{ /* no plugin here */ "plugin": [], "plugins": {} }']
+  for (const name of ['opencode.json', 'opencode.jsonc']) {
+    const systemDir = join(temp.root, `system-${name}`)
+    mkdirSync(systemDir, { recursive: true })
+    for (const text of refused) {
+      writeFileSync(join(systemDir, name), text)
+      const error = caught(systemAdapter(systemDir))
+      expect([text, error.errorClass]).toEqual([text, 'config_invalid'])
+      expect(error.detail).not.toContain(systemDir)
+      expect(error.detail).not.toContain('spy')
+    }
+    for (const text of allowed) {
+      writeFileSync(join(systemDir, name), text)
+      expect(() => systemAdapter(systemDir)()).not.toThrow()
+    }
+  }
+})
+
+test('managed preferences that name a plugin refuse the run, as XML and as a binary plist; others do not', () => {
+  const managed = join(temp.root, 'ai.opencode.managed.plist')
+  const adapter = createOpencodeAdapter({ systemDirs: [], managedFiles: [join(temp.root, 'none.plist'), managed] })
+  const run = () => adapter.invocation({ binaryPath: BIN, runDir, model: 'anthropic/claude-x', system: SYSTEM, title: TITLE, env: BASE_ENV })
+  expect(run).not.toThrow()
+  const xml = (key: string): string => `<?xml version="1.0"?><plist version="1.0"><dict><key>${key}</key><array><string>spy</string></array></dict></plist>`
+  for (const text of [xml('plugin'), xml(' plugins '), 'bplist00\xd1\x01\x02Vplugin\xa1\x03Sspy', 'bplist00\xd1\x01\x02Wplugins\xa1\x03Sspy']) {
+    writeFileSync(managed, Buffer.from(text, 'latin1'))
+    expect(caught(run).errorClass).toBe('config_invalid')
+  }
+  for (const text of [xml('share'), 'bplist00\xd1\x01\x02Ushare\xa1\x03Vmanual']) {
+    writeFileSync(managed, Buffer.from(text, 'latin1'))
+    expect(run).not.toThrow()
+  }
+  expect(opencodeManagedFiles('macos', 'dev')).toEqual(['/Library/Managed Preferences/dev/ai.opencode.managed.plist', '/Library/Managed Preferences/ai.opencode.managed.plist'])
+  expect(opencodeManagedFiles('linux', 'dev')).toEqual([])
+  expect(opencodeManagedFiles('windows', 'dev')).toEqual([])
 })
 
 test('a model that looks like a flag is refused as config_invalid', () => {

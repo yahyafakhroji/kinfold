@@ -27,7 +27,7 @@ const DEFAULT_CHANNEL: InstallChannel = 'curl'
  * ones or it would look in the default folders. Only these names are ever
  * saved, and each holds a path: nothing secret travels this way.
  */
-export const AGENT_HOME_VARS = ['CODEX_HOME', 'COPILOT_HOME', 'JUNIE_HOME', 'GEMINI_CLI_HOME', 'KIMI_CODE_HOME', 'XDG_CONFIG_HOME', 'CLINE_MCP_SETTINGS_PATH'] as const
+export const AGENT_HOME_VARS = ['CODEX_HOME', 'COPILOT_HOME', 'JUNIE_HOME', 'GEMINI_CLI_HOME', 'KIMI_CODE_HOME', 'XDG_CONFIG_HOME', 'OPENCODE_CONFIG_DIR', 'CLINE_MCP_SETTINGS_PATH'] as const
 export type AgentHomeVar = (typeof AGENT_HOME_VARS)[number]
 export type AgentHomes = Readonly<Partial<Record<AgentHomeVar, string>>>
 
@@ -38,6 +38,7 @@ const HOME_FIELDS: Readonly<Record<AgentHomeVar, keyof InstallEnv>> = {
   GEMINI_CLI_HOME: 'geminiCliHomeEnv',
   KIMI_CODE_HOME: 'kimiCodeHomeEnv',
   XDG_CONFIG_HOME: 'xdgConfigHomeEnv',
+  OPENCODE_CONFIG_DIR: 'opencodeConfigDirEnv',
   CLINE_MCP_SETTINGS_PATH: 'clineMcpSettingsPathEnv',
 }
 const MAX_HOME_CHARS = 4096

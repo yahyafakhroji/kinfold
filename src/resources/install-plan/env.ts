@@ -108,6 +108,8 @@ export interface InstallEnv {
   kimiCodeHomeEnv?: string
   /** XDG_CONFIG_HOME as the installer sees it; it moves ~/.config for the agents that follow it (xdgConfigDir below). */
   xdgConfigHomeEnv?: string
+  /** OPENCODE_CONFIG_DIR as the installer sees it; it names OpenCode's config folder outright (opencodeConfigDir below). */
+  opencodeConfigDirEnv?: string
   /** CLINE_MCP_SETTINGS_PATH as the installer sees it; unset or empty means the Cline CLI's default file (agents/profiles/cline.ts). */
   clineMcpSettingsPathEnv?: string
   /** process.arch; picks the pinned sqlite-vec build. Default: this process's. */
@@ -191,10 +193,34 @@ export function xdgEnvs(env: InstallEnv): readonly InstallEnv[] {
   return realFolder(xdgConfigDir(env)) === realFolder(xdgConfigDir(plain)) ? [env] : [env, plain]
 }
 
-export function installPaths(env: Pick<InstallEnv, 'homeDir' | 'dataDir' | 'projectRoot'> & Partial<Pick<InstallEnv, 'cwd' | 'codexHomeEnv' | 'xdgConfigHomeEnv'>>): InstallPaths {
+type OpencodeFolderEnv = Pick<InstallEnv, 'homeDir'> & Partial<Pick<InstallEnv, 'xdgConfigHomeEnv' | 'opencodeConfigDirEnv'>>
+
+/**
+ * The folder OpenCode keeps its config and plugins in: OPENCODE_CONFIG_DIR
+ * itself when set, in place of the usual one (its Global layer in
+ * packages/core, OpenCode 2.x, read 2026-12-24), else `opencode` under the XDG
+ * folder. A relative value would mean another folder for every place OpenCode
+ * is started in, so it does not count.
+ */
+export function opencodeConfigDir(env: OpencodeFolderEnv): string {
+  const own = env.opencodeConfigDirEnv
+  return own !== undefined && own !== '' && isAbsolute(own) ? own : join(xdgConfigDir(env), 'opencode')
+}
+
+/** Like xdgEnvs for OpenCode: this env and the ones without its variables, one per folder they lead to. */
+export function opencodeEnvs(env: InstallEnv): readonly InstallEnv[] {
+  const byFolder = new Map<string, InstallEnv>()
+  for (const each of [env, ...xdgEnvs({ ...env, opencodeConfigDirEnv: undefined })]) {
+    const folder = realFolder(opencodeConfigDir(each))
+    if (!byFolder.has(folder)) byFolder.set(folder, each)
+  }
+  return [...byFolder.values()]
+}
+
+export function installPaths(env: Pick<InstallEnv, 'homeDir' | 'dataDir' | 'projectRoot'> & Partial<Pick<InstallEnv, 'cwd' | 'codexHomeEnv' | 'xdgConfigHomeEnv' | 'opencodeConfigDirEnv'>>): InstallPaths {
   const codexHome = resolveCodexHome(env.codexHomeEnv, env.homeDir, env.cwd ?? env.homeDir)
   const codexDir = codexHome.ok ? codexHome.dir : join(env.homeDir, '.codex')
-  const opencodePluginsDir = join(xdgConfigDir(env), 'opencode', 'plugins')
+  const opencodePluginsDir = join(opencodeConfigDir(env), 'plugins')
   const launchAgentsDir = join(env.homeDir, 'Library', 'LaunchAgents')
   const logsDir = join(env.dataDir, 'logs')
   return {

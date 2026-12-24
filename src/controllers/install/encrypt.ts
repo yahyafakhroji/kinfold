@@ -18,7 +18,7 @@
 //   - SIGINT, SIGTERM and SIGHUP wait while the store is being changed.
 // The key is never printed; the recovery code is printed only here, on request.
 
-import { closeSync, existsSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { BackupError } from '../../resources/backup/archive'
 import { type RestoreJournal, type UndoJournal, readRestoreJournal, readUndoJournal } from '../../resources/backup/journal'
@@ -29,15 +29,14 @@ import type { KeyStore } from '../../resources/secrets/key-store'
 import { createKeychainStore, securityCliApi } from '../../resources/secrets/stores/keychain'
 import { ConvertError, checkedCounts, convertStore, foundBackupPath, restoreBackup, sameCounts } from '../../resources/sqlite/convert'
 import { type DbKeyStore, dbKeyStoreOf, newDbKey } from '../../resources/sqlite/keys'
+import { createMaintenanceMarker } from '../../resources/sqlite/marker'
 import { fileState, maintenancePath, openEncrypted } from '../../resources/sqlite/open'
 import { RecoveryCodeError, decodeRecoveryCode, encodeRecoveryCode } from '../../resources/sqlite/recovery'
-import { DATA_FILE_MODE, DB_FILE } from '../../resources/store/data-dir'
+import { DB_FILE } from '../../resources/store/data-dir'
 import { waitForHealth, waitForStart } from './daemon-client'
 import { diskCheckOf } from './disk/check'
 import { type InstallEnv, errorMessage, platformOf } from '../../resources/install-plan/env'
 import { SqliteError } from '../../resources/sqlite/types'
-import { errorCode } from '../../system/errors'
-import { diskSync, syncDirectoryIfPossible } from '../../system/fs/atomic'
 import type { OsName } from '../../system/platform/platform'
 import { EXIT_FAILED, EXIT_OK } from './install'
 import { capitalized, keyStoreOf } from './key-store-choice'
@@ -236,26 +235,9 @@ async function uninterrupted<T>(ctx: Context, run: () => Promise<T>): Promise<T>
 
 /** Creates the marker, never over one that is there: that one is another run's journal, and its only record. */
 function createMarker(ctx: Context, op: Op): void {
-  const marker = maintenancePath(ctx.path)
-  let fd: number
-  try {
-    fd = openSync(marker, 'wx', DATA_FILE_MODE)
-  } catch (error: unknown) {
-    if (errorCode(error) !== 'EEXIST') throw error
-    requireNoRun(ctx)
-    throw new Refusal('another kinfold run was changing memory.db a moment ago; run this again')
-  }
-  try {
-    writeSync(fd, `${JSON.stringify(journalFor(op))}\n`)
-    // On disk before a key or the store changes: after a power loss kinfold key resume has only this to go by.
-    diskSync.fsync(fd)
-  } catch (error: unknown) {
-    closeSync(fd)
-    rmSync(marker, { force: true })
-    throw error
-  }
-  closeSync(fd)
-  syncDirectoryIfPossible(ctx.env.dataDir)
+  if (createMaintenanceMarker(ctx.path, journalFor(op))) return
+  requireNoRun(ctx)
+  throw new Refusal('another kinfold run was changing memory.db a moment ago; run this again')
 }
 
 /** The checks from before the prompts, again under the marker: another run may have finished while this one waited for the person. */
@@ -477,8 +459,49 @@ async function showRecovery(ctx: Context): Promise<void> {
   ctx.log(`recovery code: ${encodeRecoveryCode(readKey(ctx))}`)
 }
 
+/** The run that was cut short and left an encrypted store or backup behind, which a recovery code may open; null when there is none, or it is alive or unknown. */
+function cutShortRun(ctx: Context): Journal | null {
+  const journal = readJournal(ctx.path)
+  if (journal === null || (isProcessAlive(journal.pid) && journal.pid !== process.pid)) return null
+  return [ctx.path, foundBackupPath(ctx.path)].some((path) => fileState(path) === 'encrypted') ? journal : null
+}
+
+/**
+ * The key a cut-short run lost, given back. A store that opens with it and
+ * passes its checks is whole, whichever side of the run it is on, so nothing
+ * is left to finish. When only the backup opens, resume decides as usual.
+ */
+async function recoverCutShort(ctx: Context, journal: Journal, key: string): Promise<void> {
+  const backup = foundBackupPath(ctx.path)
+  const opens = (path: string): boolean => fileState(path) === 'encrypted' && checkedCounts(path, key) !== null
+  if (opens(ctx.path)) {
+    putBackKey(ctx, key)
+    rmSync(backup, { force: true })
+    rmSync(maintenancePath(ctx.path), { force: true })
+    ctx.log(`the ${journal.op} that was cut short is settled: memory.db opens with this key and passed its checks`)
+    await startIfStopped(ctx)
+    return
+  }
+  if (journal.source !== DB_KEY_REF || !opens(backup)) throw new Refusal(CODE_OPENS_NOTHING)
+  storeKey(ctx, DB_KEY_REF, key)
+  await resume(ctx)
+}
+
+const CODE_OPENS_NOTHING = 'that recovery code does not open memory.db; nothing changed'
+
+function putBackKey(ctx: Context, key: string): void {
+  storeKey(ctx, DB_KEY_REF, key)
+  if (ctx.store.exists(DB_KEY_NEXT_REF)) ctx.store.delete(DB_KEY_NEXT_REF)
+  ctx.log(`the key is back in ${ctx.store.place} as ${DB_KEY_REF}; restart the daemon if it is down`)
+}
+
 async function recover(ctx: Context): Promise<void> {
-  requireState(ctx, 'encrypted')
+  const recoverable = (): Journal | null => {
+    const cutShort = cutShortRun(ctx)
+    if (cutShort === null) requireState(ctx, 'encrypted')
+    return cutShort
+  }
+  recoverable()
   const input = ctx.env.io.interactive ? await ctx.env.io.askSecret('Recovery code: ') : await ctx.env.io.readStdin()
   let key: string
   try {
@@ -486,14 +509,15 @@ async function recover(ctx: Context): Promise<void> {
   } catch (error: unknown) {
     throw new Refusal(error instanceof RecoveryCodeError ? error.message : 'the recovery code could not be read')
   }
+  // Looked at again: another run may have settled this one, or begun, while the code was typed.
+  const cutShort = recoverable()
+  if (cutShort !== null) return recoverCutShort(ctx, cutShort, key)
   try {
     openEncrypted(ctx.path, key, { readonly: true }).close()
   } catch {
-    throw new Refusal('that recovery code does not open memory.db; nothing changed')
+    throw new Refusal(CODE_OPENS_NOTHING)
   }
-  storeKey(ctx, DB_KEY_REF, key)
-  if (ctx.store.exists(DB_KEY_NEXT_REF)) ctx.store.delete(DB_KEY_NEXT_REF)
-  ctx.log(`the key is back in ${ctx.store.place} as ${DB_KEY_REF}; restart the daemon if it is down`)
+  putBackKey(ctx, key)
 }
 
 /**
@@ -530,7 +554,8 @@ async function resume(ctx: Context): Promise<void> {
   const target = journal.target === null ? null : ctx.store.get(journal.target)
   const converted = journal.target !== null && target === null ? null : checkedCounts(ctx.path, target)
   if (existsSync(backup)) {
-    const original = checkedCounts(backup, keyAt(ctx, journal.source))
+    // Without its key the backup cannot be read, which is not the same as a plaintext one.
+    const original = journal.source !== null && source === null ? null : checkedCounts(backup, source)
     if (original === null) {
       // The conversion touches memory.db only once its backup is whole, so a part copy beside an intact store is a run
       // killed while copying. With any doubt about the store, that copy may be all there is, and it stays.
@@ -557,6 +582,11 @@ async function resume(ctx: Context): Promise<void> {
     throw new Refusal('memory.db opens with neither key; nothing was deleted. Run kinfold key recover with your recovery code')
   }
   rmSync(marker, { force: true })
+  await startIfStopped(ctx)
+}
+
+/** A run stops the service first, so one that was cut short left it stopped. */
+async function startIfStopped(ctx: Pick<Context, 'env' | 'log'>): Promise<void> {
   const service = managedServiceOf(ctx.env)
   if (service !== null && service.isConfigured() && !(await service.isRunning())) await startDaemon(ctx, { restart: true })
 }
@@ -571,8 +601,7 @@ async function resumeRestoreRun(env: InstallEnv, journal: RestoreJournal | UndoJ
   const input = { dataDir: env.dataDir, keyStore: keyStoreOf(env), log: env.out }
   if (journal.op === 'restore') resumeRestore(input)
   else resumeUndo({ ...input, now: env.now })
-  const service = managedServiceOf(env)
-  if (service !== null && service.isConfigured() && !(await service.isRunning())) await startDaemon({ env, log: env.out }, { restart: true })
+  await startIfStopped({ env, log: env.out })
 }
 
 const RUN: Record<KeyCommand, (ctx: Context) => Promise<void>> = {

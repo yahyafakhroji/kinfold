@@ -184,7 +184,7 @@ describe('a restore that succeeds', () => {
     expect(text).toContain('switch back')
   })
 
-  posixOnly('folder fsync')('the folder is synced once the journal is there, and after the renames before db-key changes', async () => {
+  posixOnly('folder fsync')('the journal and the folder are synced once it is there, and the folder after the renames before db-key changes', async () => {
     const source = await makeSource()
     const target = makeTarget({ memory: true })
     const db = join(target.dataDir, DB_FILE)
@@ -200,7 +200,7 @@ describe('a restore that succeeds', () => {
     } finally {
       diskSync.fsync = real
     }
-    expect(seen).toEqual(['journal true, moved false, old key', 'journal true, moved true, old key'])
+    expect(seen).toEqual(['journal true, moved false, old key', 'journal true, moved false, old key', 'journal true, moved true, old key'])
   })
 
   test('an older schema is migrated forward', async () => {
@@ -435,6 +435,22 @@ describe('a restore that is refused changes nothing', () => {
     writeFileSync(maintenancePath(join(target.dataDir, DB_FILE)), JSON.stringify({ op: 'rekey', pid: process.pid, startedAt: 1, source: 'db-key', target: 'db-key-next' }))
     expect(await refusal(() => restore(target, source))).toBe('busy')
     expect(existsSync(maintenancePath(join(target.dataDir, DB_FILE)))).toBe(true)
+  })
+
+  test('a run that began between the checks and the marker keeps its own marker', async () => {
+    const source = await makeSource()
+    const target = makeTarget({ memory: true })
+    const marker = maintenancePath(join(target.dataDir, DB_FILE))
+    const other = JSON.stringify({ op: 'rekey', pid: process.ppid, startedAt: 1, source: 'db-key', target: 'db-key-next' })
+    // The checks read this key after they looked for a marker.
+    const keyStore = { ...target.keyStore, get: (account: string) => (writeFileSync(marker, other), target.keyStore.get(account)) }
+    const before = [...target.keyStore.values]
+    expect(await refusal(() => restore(target, source, { keyStore }))).toBe('busy')
+    expect(readFileSync(marker, 'utf8')).toBe(other)
+    expect([...target.keyStore.values]).toEqual(before)
+    expect(existsSync(stagingDir(target.dataDir))).toBe(false)
+    rmSync(marker)
+    expect(titles(target)).toEqual(['was here before'])
   })
 
   test('over a plaintext store, a restore that gives up leaves the key of a kept store that was moved away', async () => {

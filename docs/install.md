@@ -17,6 +17,7 @@
 
 - Kinfold adds its own entries and keeps every other key. Before its first change it saves a copy beside the file, named `<file>.kinfold-backup-<date>`.
 - With `XDG_CONFIG_HOME` set, OpenCode, Kilo Code, Devin (macOS and Linux) and Zed (Linux) are set up under that folder, where they read their config. Uninstall clears both that folder and `~/.config`.
+- With `OPENCODE_CONFIG_DIR` set, OpenCode is set up in that folder itself, since it then reads no other one. A relative path does not count. Uninstall clears the usual folders too.
 - A config that is a link, as in a dotfiles folder, stays a link: Kinfold changes the file it leads to.
 - When a config cannot be read (comments in a JSON file, a typo) or its link leads to a folder you cannot write, Kinfold leaves it as it is, names it, and sets up everything else.
 
@@ -34,7 +35,7 @@ On macOS and Linux, install links `~/.local/bin/kinfold` to the installed progra
 | bash | `~/.bashrc`, and also `~/.bash_profile` when that file exists, since a login shell reads it instead |
 | fish | `~/.config/fish/conf.d/kinfold.fish`, a file of its own |
 
-For any other shell, install prints the line to add. On Windows it adds `~\.kinfold\bin` to your user `PATH`, with no admin rights. The command works in terminals you open afterwards, and the summary gives the one line that makes it work in the current one.
+When the startup file is a link into a folder you cannot write, as with Nix or some dotfiles setups, install leaves it alone, names it, prints the line to add and sets up everything else. For any other shell, install prints the line to add. On Windows it adds `~\.kinfold\bin` to your user `PATH`, with no admin rights. The command works in terminals you open afterwards, and the summary gives the one line that makes it work in the current one.
 
 - `--path` adds it without asking. `--no-path` adds nothing, and removes the link and the block if an earlier install added them.
 - Install records your answer and follows it on later runs. It does not repeat a change you declined or restore a block you deleted.

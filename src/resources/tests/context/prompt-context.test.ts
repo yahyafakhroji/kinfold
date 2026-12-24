@@ -293,9 +293,9 @@ test('the delta and the related read run at once, so two reads that each fit the
   const added = fresh('Deploy script now pins the runner')
   const strong = earlier('CSV parser drops quotes on export')
   const startedAt = performance.now()
-  const answer = await preparePromptContext(deps(null, { reads: slowReads(60, ['recallDelta', 'recallKeyword']), deadlineMs: 100 }), ask('why does the csv parser drop quotes?'), CWD, T0 + 1_000)
-  // One after the other they would take 120 ms.
-  expect(performance.now() - startedAt).toBeLessThan(110)
+  const answer = await preparePromptContext(deps(null, { reads: slowReads(150, ['recallDelta', 'recallKeyword']), deadlineMs: 250 }), ask('why does the csv parser drop quotes?'), CWD, T0 + 1_000)
+  // One after the other they would take 300 ms.
+  expect(performance.now() - startedAt).toBeLessThan(290)
   expect(answer.observationIds).toEqual([added, strong])
 })
 

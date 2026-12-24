@@ -14,7 +14,7 @@ export const PROBLEMS: Readonly<Record<string, string>> = {
   http_error: 'the model\'s service returned an error',
   bad_response: 'the model\'s service sent an answer Kinfold could not read',
   bad_output: 'the model\'s answer was not in the expected form',
-  config_invalid: 'its settings are not valid',
+  config_invalid: 'its settings or its installed version did not pass Kinfold\'s checks',
   interrupted: 'the run was interrupted',
   internal: 'Kinfold hit an internal error',
   tool_attempt: 'the model tried to run a tool, so Kinfold stopped it',

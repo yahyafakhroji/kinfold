@@ -48,3 +48,38 @@ test('private spans never reach recall, inside a paste or across its tag, and co
   for (const word of ['zanzibar', 'quokka', 'wombat']) expect(recall).not.toContain(word)
   expect(recall).toContain('tail')
 })
+
+test('a block of one kind is dropped inside an unclosed block of another', () => {
+  expect(splitPrompt('why <system-reminder>open <command-name>/review</command-name> tail')).toEqual({ own: 'why <system-reminder>open tail', pasted: [] })
+  expect(splitPrompt('<system-reminder>a</system-reminder> b <system-reminder>c')).toEqual({ own: 'b <system-reminder>c', pasted: [] })
+})
+
+test('whitespace around a line break collapses to the break, and other runs of spaces to one', () => {
+  expect(splitPrompt('<pasted_content>a \t b \r\n\n  c\u00a0d</pasted_content>').pasted).toEqual(['a b\nc\u00a0d'])
+})
+
+// Four times the text may take about four times as long; a scan that starts again at every tag takes sixteen.
+const RUNAWAYS: readonly [string, string][] = [
+  ['unclosed system reminders', '<system-reminder>x '],
+  ['reminders whose tag never ends', '<system-reminder '],
+  ['unclosed blocks of every kind', '<system-reminder><command-name><command-message><local-command-stdout>'],
+  ['command arguments whose tag never ends', '<command-args '],
+  ['paste tags that never end', '<pasted_content '],
+  ['closing paste tags that never end', '<pasted_content></pasted_content '],
+  ['a run of non-breaking spaces', '\u00a0'],
+]
+for (const [name, unit] of RUNAWAYS) {
+  test(`time grows with the text, not its square: ${name}`, () => {
+    const time = (chars: number): number => {
+      const text = unit.repeat(Math.ceil(chars / unit.length))
+      return Math.min(...Array.from({ length: 3 }, () => {
+        const from = performance.now()
+        promptForRecall(text)
+        return performance.now() - from
+      }))
+    }
+    time(20_000)
+    const small = time(100_000)
+    expect(time(400_000)).toBeLessThan(Math.max(20, small * 9))
+  })
+}

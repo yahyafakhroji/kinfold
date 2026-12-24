@@ -31,7 +31,7 @@ import { foundBackupPath } from '../sqlite/convert'
 import { fileState, maintenancePath } from '../sqlite/open'
 import { DB_FILE } from '../store/data-dir'
 import { BackupError } from './archive'
-import { type StoreKind, type UndoJournal, readUndoJournal, writeUndoJournal } from './journal'
+import { type StoreKind, type UndoJournal, readUndoJournal, startJournal, writeUndoJournal } from './journal'
 import { type RestoreOutcome, type RestoreStep, type ResumeInput, RestoreStranded, SIDE_FILES, asidePath, opens, replacedPath, stampReplaced, storeKey, takeExclusive } from './restore'
 
 export const UNDO_FAULT_POINTS = ['after-journal', 'after-keys', 'after-move-aside', 'after-move-in', 'after-phase', 'after-key-swap', 'after-keep'] as const
@@ -232,7 +232,7 @@ export async function applyUndo(input: UndoInput): Promise<RestoreOutcome> {
   const fault = (point: UndoFaultPoint): void => {
     if (input.faultAt === point) throw new UndoCrash(point)
   }
-  writeUndoJournal(dbPath, journal)
+  startJournal(dbPath, journal)
   try {
     fault('after-journal')
     input.onStep?.('close')

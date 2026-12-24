@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, symlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { posixOnly } from '../../../../test/platform-guards'
 import type { InstallEnv } from '../../../resources/install-plan/env'
@@ -209,6 +209,54 @@ describe('a first install', () => {
     await apply(w, planPathSetup(w.env, null, FIRST).actions)
     expect(lstatSync(join(w.home, '.zshrc')).isSymbolicLink()).toBe(true)
     expect(readFileSync(join(dotfiles, 'zshrc'), 'utf8')).toBe(withBlock('export A=1\n', 'posix'))
+  })
+
+  posixOnly('POSIX paths')('a startup file that is a link to where nothing can be written is left alone, and the line to add is said', async () => {
+    const w = programWorld()
+    const store = join(w.home, 'nix-store')
+    mkdirSync(store)
+    writeFileSync(join(store, 'zshrc'), 'export A=1\n')
+    symlinkSync(join(store, 'zshrc'), join(w.home, '.zshrc'))
+    chmodSync(store, 0o555)
+    try {
+      const plan = planPathSetup(w.env, null, FIRST)
+      expect(kinds(plan.actions)).toEqual(['mkdir', 'link-command'])
+      expect(plan.record).toEqual({ pathSetup: 'declined', pathLink: link(w) })
+      expect(plan.summary).toContain('~/.zshrc')
+      expect(plan.summary).toContain('export PATH="$HOME/.local/bin:$PATH"')
+      expect(plan.activate).toBeNull()
+      await apply(w, plan.actions)
+      expect(readFileSync(join(w.home, '.zshrc'), 'utf8')).toBe('export A=1\n')
+    } finally {
+      chmodSync(store, 0o755)
+    }
+  })
+
+  posixOnly('POSIX paths')('bash with one of its two files out of reach still gets the block in the other', () => {
+    const w = programWorld({ shell: '/bin/bash' })
+    writeFileSync(join(w.home, '.bash_profile'), '')
+    symlinkSync(join(w.home, 'gone', 'bashrc'), join(w.home, '.bashrc'))
+    const plan = planPathSetup(w.env, null, FIRST)
+    expect(plan.actions.flatMap((action) => (action.kind === 'write' ? [action.path] : []))).toEqual([join(w.home, '.bash_profile')])
+    expect(plan.record).toEqual({ pathSetup: 'added', pathLink: link(w), pathFiles: [join(w.home, '.bash_profile')] })
+    expect(plan.summary).toContain('~/.bashrc')
+  })
+
+  posixOnly('POSIX paths')('uninstall leaves a block it cannot reach, and takes out the rest', () => {
+    const w = programWorld()
+    const store = join(w.home, 'nix-store')
+    mkdirSync(store)
+    writeFileSync(join(store, 'zshrc'), withBlock('', 'posix'))
+    symlinkSync(join(store, 'zshrc'), join(w.home, '.zshrc'))
+    writeFileSync(join(w.home, '.bashrc'), withBlock('', 'posix'))
+    chmodSync(store, 0o555)
+    try {
+      const writes = pathRemovalActions(w.env, null).flatMap((action) => (action.kind === 'write' ? [action.path] : []))
+      expect(writes).toEqual([join(w.home, '.bashrc')])
+      expect(w.out.join('\n')).toContain('.zshrc')
+    } finally {
+      chmodSync(store, 0o755)
+    }
   })
 
   posixOnly('POSIX paths')('a file that already holds the block is recorded and not written again', () => {

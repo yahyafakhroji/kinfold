@@ -107,7 +107,7 @@ test('the agent home variables an install ran with are saved, and only those', a
   const saved = JSON.parse(readFileSync(join(world.dataDir, INSTALL_RECORD_FILE), 'utf8')) as Record<string, unknown>
   expect(saved.agentHomes).toEqual({ CODEX_HOME: '/opt/codex-home', XDG_CONFIG_HOME: '/home/u/.xdg' })
   expect(readInstallRecord(world.dataDir)?.agentHomes).toEqual({ CODEX_HOME: '/opt/codex-home', XDG_CONFIG_HOME: '/home/u/.xdg' })
-  expect([...AGENT_HOME_VARS]).toEqual(['CODEX_HOME', 'COPILOT_HOME', 'JUNIE_HOME', 'GEMINI_CLI_HOME', 'KIMI_CODE_HOME', 'XDG_CONFIG_HOME', 'CLINE_MCP_SETTINGS_PATH'])
+  expect([...AGENT_HOME_VARS]).toEqual(['CODEX_HOME', 'COPILOT_HOME', 'JUNIE_HOME', 'GEMINI_CLI_HOME', 'KIMI_CODE_HOME', 'XDG_CONFIG_HOME', 'OPENCODE_CONFIG_DIR', 'CLINE_MCP_SETTINGS_PATH'])
 })
 
 test('only the known home variables are read back, and only plain path text', () => {

@@ -165,10 +165,11 @@ export interface CentralAsk {
 /**
  * How long the host has waited by now: from its own send time when it gave
  * one, since a request can wait for the daemon's thread before any timer here
- * starts. A device's clock is not the hub's, so a hub goes by its own timer.
+ * starts. Only for a request from this machine: a device's clock is not the
+ * hub's, so a hub goes by its own timer.
  */
-function waitedSince(request: ContextRequest, durationMs: number, at: number, central: CentralAsk | undefined): number {
-  return central !== undefined || request.sentAt === undefined ? durationMs : Math.max(durationMs, at - request.sentAt)
+export function waitedSince(request: ContextRequest, durationMs: number, at: number): number {
+  return request.sentAt === undefined ? durationMs : Math.max(durationMs, at - request.sentAt)
 }
 
 /** What the prompt path keeps for itself after the semantic half: the delta, the write and the answer. */
@@ -209,7 +210,7 @@ export function contextHandler(deps: ContextRouteDeps): (request: ContextRequest
       && (deps.holdout.pick ?? (() => Math.random() < HOLDOUT_RATE))()
     const prepared = heldOut || request.displayOnly === true ? NOTHING : await prepare(request, projectKey, at, startedAt, central?.budgetMs)
     const durationMs = Math.round(clock() - startedAt)
-    const waitedMs = waitedSince(request, durationMs, now(), central)
+    const waitedMs = central === undefined ? waitedSince(request, durationMs, now()) : durationMs
     const late = request.prompt !== undefined && waitedMs > (central?.budgetMs ?? shownBudgetMs(request.host)) && prepared.observationIds.length > 0
     const injectionId = recordServed(deps.db, request, projectKey, prepared, at, durationMs, { relatedCount: prepared.relatedServed.length, heldOut, late })
     // Labels only for lines the host got: an answer past its wait was never shown.
@@ -232,7 +233,7 @@ export function withOwnNotice(updates: NonNullable<ContextRouteDeps['updates']>,
     const startedAt = performance.now()
     const answer = await ask(request)
     const at = now()
-    const notice = updateNoticeFor(updates, request, waitedSince(request, Math.round(performance.now() - startedAt), at, undefined), at)
+    const notice = updateNoticeFor(updates, request, waitedSince(request, Math.round(performance.now() - startedAt), at), at)
     return { ...answer, ...noticeField(notice) }
   }
 }

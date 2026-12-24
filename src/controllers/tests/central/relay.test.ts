@@ -6,7 +6,7 @@ import { FAKE_SECRETS } from '../../../../test/fixtures/secrets'
 import { captureEvent } from '../../../resources/capture/capture'
 import { type NormalizedEvent, SCHEMA_VERSION } from '../../../system/contract/event'
 import { ulid } from '../../../system/contract/ulid'
-import type { ContextRequest } from '../../../resources/context/types'
+import { type ContextRequest, EMPTY_CONTEXT } from '../../../resources/context/types'
 import { createNonceCache } from '../../central/auth'
 import { loadOrCreateKey, pairWithHub } from '../../central/client'
 import { type HubRoute, type HubServerDeps, type RunningHub, startHubServer } from '../../central/hub-server'
@@ -170,6 +170,26 @@ test('a slow hub is given up on inside the hook\'s wait', async () => {
   // The hook waits 200 ms for its daemon; the relay must have answered inside that.
   expect(performance.now() - startedAt).toBeLessThan(200)
   expect(answer.display?.unavailable).toBe("kinfold · mini is busy and didn't answer in time; this prompt is saved and will be sent when it answers")
+})
+
+test('what a prompt already waited on this device comes off the time the hub gets', async () => {
+  answers['/central/context'] = () => ({ status: 200, body: { text: 'memory', observationIds: [1], tokens: 1 } })
+  const request: ContextRequest = { host: 'claude-code', hostSessionId: 's-1', cwd: '/work/app', channel: 'prompt', prompt: 'why' }
+  await relay.context({ ...request, sentAt: Date.now() })
+  await relay.context({ ...request, sentAt: Date.now() - 60 })
+  const [fresh, waited] = calls.map((call) => call.body.budgetMs as number)
+  expect(waited!).toBeLessThanOrEqual(fresh! - 40)
+
+  // A slow git counts too, with or without a send time.
+  const slow = createRelay({ ...relayDeps(), projectKeyFor: (cwd) => (Bun.sleepSync(60), relayDeps().projectKeyFor(cwd)) })
+  await slow.context(request)
+  expect(calls.at(-1)!.body.budgetMs).toBeLessThanOrEqual(fresh! - 40)
+})
+
+test('a prompt nobody waits for any more is not sent to the hub, which would count its answer as shown', async () => {
+  const answer = await relay.context({ host: 'claude-code', hostSessionId: 's-1', cwd: '/work/app', channel: 'prompt', prompt: 'why', sentAt: Date.now() - 5_000 })
+  expect(calls).toEqual([])
+  expect(answer).toEqual(EMPTY_CONTEXT)
 })
 
 test('a version gap is said with the side to update', async () => {
