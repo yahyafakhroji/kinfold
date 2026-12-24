@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { HEADER, createNonceCache, signedHeaders } from '../../central/auth'
 import { deviceProof, proofKey, verifierFor, verifyHubProof } from '../../central/code'
 import { findDevice, listDevices } from '../../central/devices'
-import { type HubServerDeps, MAX_BATCH_BYTES, bindAddress, handleHubRequest, startHubServer } from '../../central/hub-server'
+import { type HubServerDeps, MAX_BATCH_BYTES, bindAddress, handleHubRequest, hostHeader, startHubServer } from '../../central/hub-server'
 import { createInvite } from '../../central/invites'
 import { bodyHash, newKeyPair, verifyReply } from '../../central/keys'
 import type { TailscaleIdentity } from '../../central/tailscale'
@@ -16,6 +16,8 @@ const device = newKeyPair()
 const hubId: TailscaleIdentity = { userId: '42', loginName: 'me', nodeId: 'nHUB', nodeName: 'mini', tags: [] }
 const laptop: TailscaleIdentity = { userId: '42', loginName: 'me', nodeId: 'nLAPTOP', nodeName: 'laptop', tags: [] }
 const stranger: TailscaleIdentity = { userId: '77', loginName: 'them', nodeId: 'nTHEM', nodeName: 'them', tags: [] }
+
+const HOST = '100.64.0.1:37812'
 
 let dir: string
 let deps: HubServerDeps
@@ -51,13 +53,19 @@ afterEach(() => {
   if (dir.startsWith(tmpdir())) rmSync(dir, { recursive: true, force: true })
 })
 
+/** A request as the hub's listener hands it on: addressed to the hub's own address, unless the test names another Host. */
+function ask(request: Request, address: string, to: HubServerDeps): Promise<Response> {
+  if (!request.headers.has('host')) request.headers.set('host', HOST)
+  return handleHubRequest(request, address, HOST, to)
+}
+
 async function pair(address = '100.64.0.5', code?: string, version = '0.6.0') {
   const live = code ?? createInvite(dir, Date.now())
   const invite = readJsonFile(join(dir, 'central', 'invites.json')) as { salt: string }
   const key = proofKey(verifierFor(live, invite.salt))
   const fields = { deviceId: 'dev-1', devicePublicKey: device.publicKey, nonce: 'pair-nonce-0000001' }
   const body = JSON.stringify({ ...fields, deviceName: 'laptop', proof: deviceProof(key, fields), version })
-  const response = await handleHubRequest(new Request('http://hub/central/pair', { method: 'POST', body }), address, deps)
+  const response = await ask(new Request('http://hub/central/pair', { method: 'POST', body }), address, deps)
   return { response, key, fields }
 }
 
@@ -101,7 +109,7 @@ test('another Tailscale user is refused before the code is checked, so it cannot
 
 test('pairing with no invite open says how to make one', async () => {
   const body = JSON.stringify({ deviceId: 'dev-1', devicePublicKey: device.publicKey, nonce: 'pair-nonce-0000001', deviceName: 'laptop', proof: 'x', version: '0.6.0' })
-  const response = await handleHubRequest(new Request('http://hub/central/pair', { method: 'POST', body }), '100.64.0.5', deps)
+  const response = await ask(new Request('http://hub/central/pair', { method: 'POST', body }), '100.64.0.5', deps)
   expect(response.status).toBe(410)
   expect(await response.json()).toEqual({ error: 'no invite is open on the hub; run kinfold central invite there' })
 })
@@ -116,7 +124,7 @@ test('pairing from a different minor version is refused with the side to update'
 test('a pair body that is not the expected shape is refused', async () => {
   createInvite(dir, Date.now())
   for (const body of ['nope', '{}', JSON.stringify({ deviceId: '../x', devicePublicKey: device.publicKey, nonce: 'pair-nonce-0000001', deviceName: 'l', proof: 'x', version: '0.6.0' })]) {
-    const response = await handleHubRequest(new Request('http://hub/central/pair', { method: 'POST', body }), '100.64.0.5', deps)
+    const response = await ask(new Request('http://hub/central/pair', { method: 'POST', body }), '100.64.0.5', deps)
     expect(response.status).toBe(400)
   }
 })
@@ -124,7 +132,7 @@ test('a pair body that is not the expected shape is refused', async () => {
 test('a signed request from the paired device is answered and the answer is signed by the hub', async () => {
   await pair()
   const { request, address, signature } = signed('/central/hello', {})
-  const response = await handleHubRequest(request, address, deps)
+  const response = await ask(request, address, deps)
   expect(response.status).toBe(200)
   const text = await response.text()
   expect(JSON.parse(text)).toEqual({ device: 'dev-1' })
@@ -135,26 +143,26 @@ test('a signed request from the paired device is answered and the answer is sign
 
 test('an unsigned request, or one from another node, is refused', async () => {
   await pair()
-  const plain = await handleHubRequest(new Request('http://hub/central/hello', { method: 'POST', body: '{}' }), '100.64.0.5', deps)
+  const plain = await ask(new Request('http://hub/central/hello', { method: 'POST', body: '{}' }), '100.64.0.5', deps)
   expect(plain.status).toBe(401)
   const { request } = signed('/central/hello', {}, { address: '100.64.0.9' })
-  expect((await handleHubRequest(request, '100.64.0.9', deps)).status).toBe(403)
+  expect((await ask(request, '100.64.0.9', deps)).status).toBe(403)
 })
 
 test('only the listed routes exist; everything that changes stored memory is absent', async () => {
   await pair()
   for (const path of ['/central/purge', '/data/purge', '/backup', '/restore', '/observer/settings', '/central/forget', '/central/retention']) {
     const { request, address } = signed(path, {})
-    expect((await handleHubRequest(request, address, deps)).status).toBe(404)
+    expect((await ask(request, address, deps)).status).toBe(404)
   }
-  const get = await handleHubRequest(new Request('http://hub/central/hello'), '100.64.0.5', deps)
+  const get = await ask(new Request('http://hub/central/hello'), '100.64.0.5', deps)
   expect(get.status).toBe(405)
 })
 
 test('a device on another minor version gets 409 naming the hub version', async () => {
   await pair()
   const { request, address } = signed('/central/hello', {}, { version: '0.7.0' })
-  const response = await handleHubRequest(request, address, deps)
+  const response = await ask(request, address, deps)
   expect(response.status).toBe(409)
   expect(await response.json()).toMatchObject({ error: 'version', hubVersion: '0.6.1' })
 })
@@ -163,12 +171,12 @@ test('bodies past 16 KB are refused, except the capture batch which has its own 
   await pair()
   const big = { text: 'x'.repeat(20_000) }
   const hello = signed('/central/hello', big)
-  expect((await handleHubRequest(hello.request, hello.address, deps)).status).toBe(413)
+  expect((await ask(hello.request, hello.address, deps)).status).toBe(413)
   const capture = signed('/central/capture', big)
-  expect((await handleHubRequest(capture.request, capture.address, deps)).status).toBe(200)
+  expect((await ask(capture.request, capture.address, deps)).status).toBe(200)
   expect(captured).toHaveLength(1)
   const huge = signed('/central/capture', { text: 'x'.repeat(MAX_BATCH_BYTES) })
-  expect((await handleHubRequest(huge.request, huge.address, deps)).status).toBe(413)
+  expect((await ask(huge.request, huge.address, deps)).status).toBe(413)
 })
 
 test('the listener binds only a Tailscale address; loopback only when a test asks for it', () => {
@@ -194,13 +202,13 @@ test('a started listener answers on its address and stops', async () => {
 test('pair start hands the open invite\'s salt to a node of the hub\'s user, and to nobody else', async () => {
   createInvite(dir, Date.now())
   const salt = (readJsonFile(join(dir, 'central', 'invites.json')) as { salt: string }).salt
-  const mine = await handleHubRequest(new Request('http://hub/central/pair/start', { method: 'POST', body: '{}' }), '100.64.0.5', deps)
+  const mine = await ask(new Request('http://hub/central/pair/start', { method: 'POST', body: '{}' }), '100.64.0.5', deps)
   expect(mine.status).toBe(200)
   expect(await mine.json()).toEqual({ salt, hubName: 'mini', version: '0.6.1' })
-  const theirs = await handleHubRequest(new Request('http://hub/central/pair/start', { method: 'POST', body: '{}' }), '100.64.0.9', deps)
+  const theirs = await ask(new Request('http://hub/central/pair/start', { method: 'POST', body: '{}' }), '100.64.0.9', deps)
   expect(theirs.status).toBe(403)
   rmSync(join(dir, 'central', 'invites.json'))
-  expect((await handleHubRequest(new Request('http://hub/central/pair/start', { method: 'POST', body: '{}' }), '100.64.0.5', deps)).status).toBe(410)
+  expect((await ask(new Request('http://hub/central/pair/start', { method: 'POST', body: '{}' }), '100.64.0.5', deps)).status).toBe(410)
 })
 
 test('a sender outside Tailscale\'s ranges is refused before any lookup', async () => {
@@ -208,7 +216,7 @@ test('a sender outside Tailscale\'s ranges is refused before any lookup', async 
   const counting = { ...deps, auth: { ...deps.auth, whois: async (address: string) => { looked += 1; return deps.auth.whois(address) } } }
   createInvite(dir, Date.now())
   for (const path of ['/central/pair/start', '/central/pair', '/central/hello']) {
-    const response = await handleHubRequest(new Request(`http://hub${path}`, { method: 'POST', body: '{}' }), '192.168.1.5', counting)
+    const response = await ask(new Request(`http://hub${path}`, { method: 'POST', body: '{}' }), '192.168.1.5', counting)
     expect(response.status).toBe(403)
   }
   expect(looked).toBe(0)
@@ -247,7 +255,7 @@ test('a sender that is not the paired device\'s node, has no signature headers o
   } as RequestInit)
   const pulledBy = async (headers: Headers, address: string): Promise<number> => {
     pulled = 0
-    const response = await handleHubRequest(unread(headers), address, deps)
+    const response = await ask(unread(headers), address, deps)
     expect([401, 403]).toContain(response.status)
     return pulled
   }
@@ -266,8 +274,42 @@ test('a device name with terminal control or text-direction characters is not ac
   const fields = { deviceId: 'dev-1', devicePublicKey: device.publicKey, nonce: 'pair-nonce-0000001' }
   for (const deviceName of ['lap\u009b2Jtop', 'lap‮top', 'lap⁦top', 'lap​top', '﻿laptop']) {
     const body = JSON.stringify({ ...fields, deviceName, proof: deviceProof(proofKey(verifierFor(live, invite.salt)), fields), version: '0.6.0' })
-    const response = await handleHubRequest(new Request('http://hub/central/pair', { method: 'POST', body }), '100.64.0.5', deps)
+    const response = await ask(new Request('http://hub/central/pair', { method: 'POST', body }), '100.64.0.5', deps)
     expect(response.status).toBe(400)
   }
   expect(listDevices(dir)).toEqual([])
+})
+
+test('a request a web page could have sent is refused before pairing or any lookup, and costs no try', async () => {
+  createInvite(dir, Date.now())
+  let looked = 0
+  const counting = { ...deps, auth: { ...deps.auth, whois: async (address: string) => { looked += 1; return deps.auth.whois(address) } } }
+  const body = JSON.stringify({ deviceId: 'dev-1', devicePublicKey: device.publicKey, nonce: 'pair-nonce-0000001', deviceName: 'laptop', proof: 'x', version: '0.6.0' })
+  const foreign: Record<string, string>[] = [
+    { host: 'evil.example:37812' }, { host: 'mini.tail1234.ts.net:37812' }, { host: '100.64.0.1' }, { host: '100.64.0.1:1' }, { host: '' },
+    { origin: 'http://evil.example' }, { origin: 'null' }, { origin: `http://${HOST}` },
+  ]
+  for (const headers of foreign) {
+    for (const path of ['/central/pair/start', '/central/pair', '/central/hello']) {
+      const response = await ask(new Request(`http://hub${path}`, { method: 'POST', body, headers }), '100.64.0.5', counting)
+      expect(response.status).toBe(403)
+      expect(await response.text()).not.toContain('salt')
+    }
+  }
+  expect(looked).toBe(0)
+  expect((readJsonFile(join(dir, 'central', 'invites.json')) as { triesLeft: number }).triesLeft).toBe(5)
+})
+
+test('the listener knows the Host its devices send, for IPv4 and for a bracketed IPv6 address', async () => {
+  expect(hostHeader('100.64.0.1', 37_812)).toBe('100.64.0.1:37812')
+  expect(hostHeader('fd7a:115c:a1e0:0:0:0:0:1', 37_812)).toBe('[fd7a:115c:a1e0::1]:37812')
+  const server = startHubServer({ ...deps, hostname: '127.0.0.1', port: 0, allowLoopback: true })
+  const url = `http://127.0.0.1:${server.port}/central/hello`
+  try {
+    expect((await fetch(url, { method: 'POST', body: '{}' })).status).toBe(401)
+    expect((await fetch(url, { method: 'POST', body: '{}', headers: { host: `evil.example:${server.port}` } })).status).toBe(403)
+    expect((await fetch(url, { method: 'POST', body: '{}', headers: { origin: 'http://evil.example' } })).status).toBe(403)
+  } finally {
+    await server.stop()
+  }
 })

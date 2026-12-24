@@ -50,6 +50,7 @@ From then on the device's agents capture into the hub's memory and recall from i
 
 - The hub listens on its Tailscale address only, on port 37812 (or the one `kinfold central serve --port <n>` sets), never on a LAN or public address.
 - Only nodes owned by the hub's own Tailscale user can pair; shared-in and tagged nodes are refused.
+- The hub answers only requests addressed to its own Tailscale address and port, and refuses any that a web page sent.
 - Pairing proves the code on both sides without sending it, and gives the device its own Ed25519 key.
 - The device signs every request with that key, the hub checks it against the node the device paired from, and the hub signs every answer.
 - Tailscale encrypts the traffic. While it is down on a device, or runs there in userspace mode without a network interface of its own, the device sends nothing to the hub: captures wait, and recall says the hub is unreachable.
