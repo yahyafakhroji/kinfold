@@ -18,8 +18,8 @@
 // The docs name no Windows folder and no variable that moves the config
 // folder. Kilo's source does (packages/core/src/global.ts in
 // github.com/Kilo-Org/kilocode, read 2026-12-24): `kilo` under XDG_CONFIG_HOME,
-// or under ~/.config, on every OS, the way OpenCode's is. KILO_CONFIG_DIR is
-// not followed. Detection is `kilo --version`. Kilo's plugin is JS that Kilo itself
+// or under ~/.config, on every OS, the way OpenCode's is. KILO_CONFIG_DIR adds
+// a folder and Kilo still reads this one, so it changes nothing here. Detection is `kilo --version`. Kilo's plugin is JS that Kilo itself
 // runs, so no shell quoting is involved on Windows.
 // Kilo's docs say its config is kilo.json(c) "or the legacy opencode.json(c)"
 // and that it no longer reads .opencode folders, so we cannot assume Kilo reads

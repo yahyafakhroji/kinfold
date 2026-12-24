@@ -8,7 +8,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { isRecord } from '../../system/contract/event'
-import { type InstallEnv, noticeOf, xdgConfigDir } from './env'
+import { type InstallEnv, noticeOf, opencodeConfigDir } from './env'
 import { entryCommand, entryIdentity } from './entry'
 import { planOrSkip, plannedBackup, readJsonObject, requireWritableLink, serializeJson, uninstallText } from './files'
 import { LEGACY_MCP_SERVER_NAME } from '../../system/names'
@@ -26,8 +26,8 @@ export interface McpPaths {
   opencodeDir: string
 }
 
-export function mcpPaths(env: Pick<InstallEnv, 'homeDir'> & Partial<Pick<InstallEnv, 'xdgConfigHomeEnv'>>): McpPaths {
-  const opencodeDir = join(xdgConfigDir(env), 'opencode')
+export function mcpPaths(env: Pick<InstallEnv, 'homeDir'> & Partial<Pick<InstallEnv, 'xdgConfigHomeEnv' | 'opencodeConfigDirEnv'>>): McpPaths {
+  const opencodeDir = opencodeConfigDir(env)
   return { claudeUserConfig: join(env.homeDir, '.claude.json'), opencodeConfig: join(opencodeDir, 'opencode.json'), opencodeDir }
 }
 

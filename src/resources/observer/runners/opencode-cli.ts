@@ -10,10 +10,13 @@
 // goes on stdin only. Every run is saved as a session in OpenCode's database,
 // so cleanup deletes it by id, or by the run's unique title when no id came
 // back. Plugins in OpenCode's system dir load whatever OPENCODE_CONFIG_DIR
-// says, so a run is refused (config_invalid) while that dir holds any plugin.
+// says, and so do those the config there or macOS's managed preferences name,
+// so a run is refused (config_invalid) while there is any. Not checked: the
+// policy Windows keeps in the registry (HKLM\SOFTWARE\Policies\opencode).
 // Flags and event names were checked against opencode 2.1.4 docs and source.
 
-import { chmodSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
+import { userInfo } from 'node:os'
 import { join, win32 } from 'node:path'
 import { isRecord } from '../../../system/contract/event'
 import { ObserverError } from '../types'
@@ -34,6 +37,10 @@ const VERSION_PATTERN = /\bv?(\d+)\.(\d+)\.(\d+)/
 const SUBSTITUTION = /\{\s*(env|file)\s*:/i
 const WINDOWS_DRIVE = 'C:\\'
 const SYSTEM_PLUGIN_DIRS = ['plugin', 'plugins'] as const
+const SYSTEM_CONFIG_FILES = ['opencode.json', 'opencode.jsonc'] as const
+const MANAGED_FILE = 'ai.opencode.managed.plist'
+/** A `plugin` or `plugins` key in a property list: XML, or binary, where a string of 6 or 7 characters starts with the byte 0x56 or 0x57. */
+const MANAGED_PLUGIN_KEY = /<key>\s*plugins?\s*<\/key>|Vplugin|Wplugins/
 const SYSTEM_PLUGINS_DETAIL = 'opencode has system-wide plugins, which would run inside the observer'
 /** An id we pass back on argv: never empty, never flag-shaped. */
 const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
@@ -106,6 +113,46 @@ function assertNoSystemPlugins(systemDir: string): void {
   }
 }
 
+/** The file's text, null when there is none; one that cannot be read refuses the run. */
+function systemText(path: string, encoding: 'utf8' | 'latin1'): string | null {
+  try {
+    return readFileSync(path, encoding)
+  } catch (error: unknown) {
+    const code = errorCode(error) ?? 'read failed'
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null
+    throw new ObserverError('config_invalid', `opencode system config could not be read (${code})`)
+  }
+}
+
+const isEmptyList = (value: unknown): boolean =>
+  value === undefined || value === null || (typeof value === 'object' && Object.keys(value).length === 0)
+
+/** Throws config_invalid when OpenCode's config in `systemDir` names a plugin, or is not a config this can read. */
+function assertNoConfiguredPlugins(systemDir: string): void {
+  for (const name of SYSTEM_CONFIG_FILES) {
+    const text = systemText(join(systemDir, name), 'utf8')
+    if (text === null || text.trim() === '') continue
+    let config: unknown
+    try {
+      config = Bun.JSONC.parse(text)
+    } catch {
+      config = null
+    }
+    if (!isRecord(config)) throw new ObserverError('config_invalid', 'opencode system config could not be read as JSON')
+    if (!isEmptyList(config.plugin) || !isEmptyList(config.plugins)) throw new ObserverError('config_invalid', SYSTEM_PLUGINS_DETAIL)
+  }
+}
+
+/** Throws config_invalid when managed preferences hold a plugin key. */
+function assertNoManagedPlugins(path: string): void {
+  if (MANAGED_PLUGIN_KEY.test(systemText(path, 'latin1') ?? '')) throw new ObserverError('config_invalid', SYSTEM_PLUGINS_DETAIL)
+}
+
+/** Where macOS puts the preferences an organization manages, for OpenCode: the user's, then the machine's (its config/managed.ts, read 2026-12-24). */
+export function opencodeManagedFiles(os: OsName, user: string): string[] {
+  return os === 'macos' ? [`/Library/Managed Preferences/${user}/${MANAGED_FILE}`, `/Library/Managed Preferences/${MANAGED_FILE}`] : []
+}
+
 /**
  * OpenCode's system-wide config dirs (its docs, "Config", and
  * core/src/config/discovery.ts). Their plugins escape the OPENCODE_CONFIG_DIR
@@ -121,11 +168,15 @@ export function opencodeSystemDirs(os: OsName, env: Readonly<Record<string, stri
 
 type InvocationInput = { binaryPath: string; runDir: string; model: string; system: string; title: string; env: Record<string, string> }
 
-function invocation(input: InvocationInput, systemDirs: readonly string[]) {
+function invocation(input: InvocationInput, systemDirs: readonly string[], managedFiles: readonly string[]) {
   // A model like `--auto` would be read as a flag. Not quoted: settings text stays out of details.
   if (input.model === '' || input.model.startsWith('-')) throw new ObserverError('config_invalid', 'opencode model must not start with -')
   // Checked on every run, right before it is built, so a plugin added later still stops it.
-  for (const systemDir of systemDirs) assertNoSystemPlugins(systemDir)
+  for (const systemDir of systemDirs) {
+    assertNoSystemPlugins(systemDir)
+    assertNoConfiguredPlugins(systemDir)
+  }
+  for (const path of managedFiles) assertNoManagedPlugins(path)
   const env = envFor(input.runDir, input.env, input.system)
   // The system prompt is the only caller text in the config; check it raw (JSON escapes a tab
   // or newline) and the whole config text too.
@@ -269,6 +320,8 @@ async function listModels(ctx: Omit<CliRunContext, 'title' | 'sessionId'>): Prom
 export interface OpencodeAdapterOptions {
   /** OpenCode's system-wide dirs; tests point them at temp dirs. */
   systemDirs?: readonly string[]
+  /** The managed preferences files; tests point them at temp files. */
+  managedFiles?: readonly string[]
 }
 
 export function createOpencodeAdapter(options: OpencodeAdapterOptions = {}): CliAdapter {
@@ -279,7 +332,10 @@ export function createOpencodeAdapter(options: OpencodeAdapterOptions = {}): Cli
     minVersion: OPENCODE_MIN_VERSION,
     parseVersion: (stdout) => parseSemver(VERSION_PATTERN, stdout),
     isolatedEnv,
-    invocation: (input) => invocation(input, options.systemDirs ?? opencodeSystemDirs(currentPlatform().os, process.env)),
+    invocation: (input) => {
+      const { os } = currentPlatform()
+      return invocation(input, options.systemDirs ?? opencodeSystemDirs(os, process.env), options.managedFiles ?? opencodeManagedFiles(os, os === 'macos' ? userInfo().username : ''))
+    },
     parse,
     cleanup,
     listModels,

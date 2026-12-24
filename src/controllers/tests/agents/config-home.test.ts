@@ -1,6 +1,7 @@
 // Agents that keep their config under XDG_CONFIG_HOME are wired there when it
 // is set, since that is the only folder they then read. Uninstall clears that
 // folder and ~/.config, where an install that did not see the variable wrote.
+// OpenCode also has OPENCODE_CONFIG_DIR, which names its folder outright.
 
 import { afterEach, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -116,4 +117,42 @@ posixOnly('POSIX paths').each(['folder', 'agent'] as const)('uninstall finishes 
   expect(w.out.join('\n')).not.toContain('changed while this was running')
   expect(stillOurs(config)).toEqual([])
   expect(readFileSync(join(config, 'opencode', 'opencode.json'), 'utf8')).toBe('{\n  "theme": "mine"\n}\n')
+})
+
+posixOnly('POSIX paths')('with OPENCODE_CONFIG_DIR set, OpenCode is wired in that folder itself, and uninstall clears the other two as well', async () => {
+  const w = createWorld({ opencodeVersion: 'opencode v2.1.4', keychainRefs: ['openrouter'] })
+  world = w
+  const [home, xdg, own] = [join(w.home, '.config', 'opencode'), join(w.root, 'xdg'), join(w.root, 'my-opencode')]
+  const viaXdg: InstallEnv = { ...w.env, xdgConfigHomeEnv: xdg }
+  const moved: InstallEnv = { ...viaXdg, opencodeConfigDirEnv: own }
+  const { wiring } = profileOf('opencode')
+  expect(await install(w.env, { ...YES, hosts: ['opencode'] })).toBe(EXIT_OK)
+  await applyAll(viaXdg, await wiring.install(viaXdg))
+
+  const paths = written(await wiring.install(moved))
+  expect(paths).toContain(join(own, 'opencode.json'))
+  for (const path of paths) expect(path).toStartWith(`${own}/`)
+  // An agent wired in a folder it no longer reads is still one the user chose, so install --yes moves it over.
+  expect((await readSetupState(moved)).wiredHosts).toEqual(['opencode'])
+  expect(await install(moved, YES)).toBe(EXIT_OK)
+  expect(wiring.state(moved)).toBe('yes')
+  expect(wiring.line(moved)).toContain(own)
+
+  expect(await uninstall(moved, { dryRun: false, removeCredentials: false })).toBe(EXIT_OK)
+  expect(stillOurs(home, join(xdg, 'opencode'), own)).toEqual([])
+})
+
+test('a relative or empty OPENCODE_CONFIG_DIR does not count, no other agent follows it, and nothing is planned twice', async () => {
+  const w = createWorld({ platform: 'darwin' })
+  world = w
+  const home = join(w.home, '.config')
+  for (const opencodeConfigDirEnv of ['relative', '']) {
+    for (const path of written(await profileOf('opencode').wiring.install({ ...w.env, opencodeConfigDirEnv }))) expect(path).toStartWith(home)
+  }
+  for (const path of written(await profileOf('kilo-code').wiring.install({ ...w.env, opencodeConfigDirEnv: join(w.root, 'own') }))) expect(path).toStartWith(home)
+  const same: InstallEnv = { ...w.env, opencodeConfigDirEnv: join(home, 'opencode') }
+  await applyAll(same, await profileOf('opencode').wiring.install(same))
+  const planned = profileOf('opencode').wiring.uninstall(same).map((action) => JSON.stringify(action))
+  expect(planned.length).toBeGreaterThan(0)
+  expect(new Set(planned).size).toBe(planned.length)
 })

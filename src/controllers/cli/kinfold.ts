@@ -420,6 +420,7 @@ async function systemEnv(args: readonly string[], configuredDataDir: string | nu
     geminiCliHomeEnv: process.env.GEMINI_CLI_HOME,
     kimiCodeHomeEnv: process.env.KIMI_CODE_HOME,
     xdgConfigHomeEnv: process.env.XDG_CONFIG_HOME,
+    opencodeConfigDirEnv: process.env.OPENCODE_CONFIG_DIR,
     clineMcpSettingsPathEnv: process.env.CLINE_MCP_SETTINGS_PATH,
     arch: process.arch,
     uid: process.getuid?.() ?? -1,
