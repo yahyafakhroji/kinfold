@@ -18,7 +18,7 @@
 //   - SIGINT, SIGTERM and SIGHUP wait while the store is being changed.
 // The key is never printed; the recovery code is printed only here, on request.
 
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import { BackupError } from '../../resources/backup/archive'
 import { type RestoreJournal, type UndoJournal, readRestoreJournal, readUndoJournal } from '../../resources/backup/journal'
@@ -35,6 +35,8 @@ import { DATA_FILE_MODE, DB_FILE } from '../../resources/store/data-dir'
 import { waitForHealth, waitForStart } from './daemon-client'
 import { diskCheckOf } from './disk/check'
 import { type InstallEnv, errorMessage, platformOf } from '../../resources/install-plan/env'
+import { SqliteError } from '../../resources/sqlite/types'
+import { errorCode } from '../../system/errors'
 import type { OsName } from '../../system/platform/platform'
 import { EXIT_FAILED, EXIT_OK } from './install'
 import { capitalized, keyStoreOf } from './key-store-choice'
@@ -173,10 +175,15 @@ function finish(ctx: Context, op: Op): void {
   if (op === 'decrypt') ctx.store.delete(DB_KEY_REF)
 }
 
-/** Only when the store is as it was before: the key the run added goes again. */
-function undo(ctx: Context, op: Op): void {
-  if (op === 'encrypt') ctx.store.delete(DB_KEY_REF)
-  if (op === 'rekey') ctx.store.delete(DB_KEY_NEXT_REF)
+/**
+ * Only when the store is as it was before: the key the run added goes again.
+ * A run that knows the key it wrote passes it as `added`, and an entry holding
+ * any other key stays: another run put it there.
+ */
+function undo(ctx: Context, op: Op, added?: string | null): void {
+  const ref = op === 'encrypt' ? DB_KEY_REF : op === 'rekey' ? DB_KEY_NEXT_REF : null
+  if (ref === null || (added !== undefined && ctx.store.get(ref) !== added)) return
+  ctx.store.delete(ref)
 }
 
 function stranded(ctx: Context, op: Op): string {
@@ -225,25 +232,62 @@ async function uninterrupted<T>(ctx: Context, run: () => Promise<T>): Promise<T>
   }
 }
 
-/** Stop, journal, prepare, convert, finish, unjournal, start. */
+/** Creates the marker, never over one that is there: that one is another run's journal, and its only record. */
+function createMarker(ctx: Context, op: Op): void {
+  const marker = maintenancePath(ctx.path)
+  let fd: number
+  try {
+    fd = openSync(marker, 'wx', DATA_FILE_MODE)
+  } catch (error: unknown) {
+    if (errorCode(error) !== 'EEXIST') throw error
+    requireNoRun(ctx)
+    throw new Refusal('another kinfold run was changing memory.db a moment ago; run this again')
+  }
+  try {
+    writeSync(fd, `${JSON.stringify(journalFor(op))}\n`)
+  } catch (error: unknown) {
+    closeSync(fd)
+    rmSync(marker, { force: true })
+    throw error
+  }
+  closeSync(fd)
+}
+
+/** The checks from before the prompts, again under the marker: another run may have finished while this one waited for the person. */
+function requireUnchanged(ctx: Context, from: string | null): void {
+  requireFile(ctx, from === null ? 'plain' : 'encrypted')
+  if (from === null) return
+  try {
+    openEncrypted(ctx.path, from, { readonly: true }).close()
+  } catch (error: unknown) {
+    // Anything but a wrong key (a lock, say) is the conversion's to wait for or report.
+    if (error instanceof SqliteError && error.kind === 'bad_key') {
+      throw new Refusal(`the key this run read from ${ctx.store.place} does not open memory.db; nothing changed. Run this again, or kinfold key recover if it still does not open`)
+    }
+  }
+}
+
+/** Stop, journal, check again, prepare, convert, finish, unjournal, start. */
 async function converting(ctx: Context, op: Op, from: string | null, to: string | null, prepare: () => void): Promise<void> {
   const daemon = await stopDaemon(ctx)
-  const marker = maintenancePath(ctx.path)
-  writeFileSync(marker, `${JSON.stringify(journalFor(op))}\n`, { mode: DATA_FILE_MODE })
-  let keepMarker = false
+  // False while the marker there, if any, is another run's.
+  let removeMarker = false
   try {
+    createMarker(ctx, op)
+    removeMarker = true
     await uninterrupted(ctx, async () => {
       let result: ReturnType<typeof convertStore>
       try {
+        requireUnchanged(ctx, from)
         prepare()
         result = await convertWhenFree(ctx, from, to)
       } catch (error: unknown) {
         if (error instanceof ConvertError && error.stage === 'restore') {
           // The original may be only in the backup: no key goes, and the marker stays for kinfold key resume.
-          keepMarker = true
+          removeMarker = false
           throw error
         }
-        undo(ctx, op)
+        undo(ctx, op, to)
         if (error instanceof ConvertError && error.stage === 'lock') {
           const held = await holders(ctx)
           throw new Refusal(`${error.message}${held === '' ? '' : `\n  held by: ${held}\n  close those agent sessions (their MCP servers keep memory.db open), then run this again`}`)
@@ -254,12 +298,12 @@ async function converting(ctx: Context, op: Op, from: string | null, to: string 
       try {
         finish(ctx, op)
       } catch (error: unknown) {
-        keepMarker = true
+        removeMarker = false
         throw new Refusal(`memory.db was converted, but ${stranded(ctx, op)} (${errorMessage(error)})`)
       }
     })
   } finally {
-    if (!keepMarker) rmSync(marker, { force: true })
+    if (removeMarker) rmSync(maintenancePath(ctx.path), { force: true })
     await startDaemon(ctx, daemon)
   }
 }
@@ -286,6 +330,10 @@ function requireNoRun(ctx: Context): void {
 
 function requireState(ctx: Context, want: 'plain' | 'encrypted'): void {
   requireNoRun(ctx)
+  requireFile(ctx, want)
+}
+
+function requireFile(ctx: Context, want: 'plain' | 'encrypted'): void {
   if (existsSync(foundBackupPath(ctx.path))) throw new Refusal(`${foundBackupPath(ctx.path)} is left from a run that was cut short; run kinfold key resume first`)
   const state = fileState(ctx.path)
   if (state === want) return
@@ -319,7 +367,8 @@ const OLD_BLOCK_PLACES: Readonly<Record<OsName, string>> = {
 async function encrypt(ctx: Context): Promise<void> {
   requireState(ctx, 'plain')
   requireSecretOutput(ctx, 'kinfold encrypt shows a recovery code and')
-  if (ctx.store.exists(DB_KEY_REF)) {
+  const replaces = ctx.store.exists(DB_KEY_REF)
+  if (replaces) {
     const typed = await ctx.env.io.ask(`${capitalized(ctx.store.place)} already holds ${DB_KEY_REF}, which may open an older encrypted copy of memory.db. Type replace to give this store a new key: `)
     if (typed.trim() !== 'replace') throw new Refusal(`nothing changed; ${DB_KEY_REF} is kept`)
   }
@@ -327,7 +376,7 @@ async function encrypt(ctx: Context): Promise<void> {
   ctx.log(`The plaintext backup it takes is deleted afterwards, but ${OLD_BLOCK_PLACES[platformOf(ctx.env).os]} may keep old blocks; full-disk encryption (${diskCheckOf(ctx.env).name}) covers those.`)
   const key = newDbKey()
   if (!(await confirmCode(ctx, encodeRecoveryCode(key)))) throw new Refusal('those were not the last two groups; nothing changed')
-  await encryptingWith(ctx, key)
+  await encryptingWith(ctx, key, replaces)
 }
 
 /** On a terminal a conversion runs under a spinner, which ends on the line that says how it went. */
@@ -342,9 +391,13 @@ async function underSpinner(ctx: Context, label: string, run: () => Promise<void
   }
 }
 
-async function encryptingWith(ctx: Context, key: string): Promise<void> {
+/** `replaces`: the person agreed to give up the db-key that was there. */
+async function encryptingWith(ctx: Context, key: string, replaces: boolean): Promise<void> {
   await underSpinner(ctx, 'encrypting memory.db', async () => {
-    await converting(ctx, 'encrypt', null, key, () => storeKey(ctx, DB_KEY_REF, key))
+    await converting(ctx, 'encrypt', null, key, () => {
+      if (!replaces && ctx.store.exists(DB_KEY_REF)) throw new Refusal(encryptKeyExists(ctx.store))
+      storeKey(ctx, DB_KEY_REF, key)
+    })
     ctx.log('memory.db is encrypted.')
   })
 }
@@ -373,7 +426,7 @@ export async function encryptWithKey(env: InstallEnv, key: string): Promise<void
   const ctx = context(env)
   requireState(ctx, 'plain')
   if (ctx.store.exists(DB_KEY_REF)) throw new Refusal(encryptKeyExists(ctx.store))
-  await encryptingWith(ctx, key)
+  await encryptingWith(ctx, key, false)
 }
 
 

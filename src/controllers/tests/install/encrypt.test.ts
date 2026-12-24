@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { fakeTerminal } from './prompt/fake-terminal'
 import { runFramed } from '../../install/prompt/frame'
 import { decodeKeys } from '../../install/prompt/keys'
-import { copyFileSync, existsSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { templateStore } from '../../../resources/tests/backup/store-templates.test-support'
 import { seedObservation } from '../../../resources/tests/context/test-support'
@@ -185,6 +185,76 @@ test('encrypt waits for an agent session to let go of the store, then converts',
   expect(sleeps).toBe(3)
   expect(w.out.some((line) => line.startsWith('waiting up to 36 s for agent sessions to let go of memory.db'))).toBe(true)
   expect(fileState(path)).toBe('encrypted')
+})
+
+// ---- Another run that finishes while this one waits at a prompt ------------------
+
+/** Puts `key` in the fake Keychain, as another run would. */
+function storeInKeychain(w: FakeWorld, ref: string, key: string): void {
+  w.keychain.add(ref)
+  w.keychainValues.set(ref, key)
+}
+
+test('encrypt left at its prompt while another run encrypts the store refuses, and the other key stays', async () => {
+  const other = newDbKey()
+  const setup = world(null)
+  const { w, path } = setup
+  const env: InstallEnv = { ...setup.env, io: { ...setup.env.io, ask: async (...args) => {
+    storeInKeychain(w, DB_KEY_REF, other)
+    rekeyByHand(path, null, other)
+    return setup.env.io.ask(...args)
+  } } }
+  expect(await runKeyCommand(env, 'encrypt')).toBe(EXIT_FAILED)
+  expect(w.out.at(-1)).toBe('kinfold encrypt: memory.db is already encrypted')
+  expect(w.keychainValues.get(DB_KEY_REF)).toBe(other)
+  expect(rows(openEncrypted(path, other))).toBe(10)
+  expect(existsSync(maintenancePath(path))).toBe(false)
+})
+
+test('encrypt left at its prompt does not write over a db-key that appeared meanwhile', async () => {
+  const other = newDbKey()
+  const setup = world(null)
+  const { w, path } = setup
+  const env: InstallEnv = { ...setup.env, io: { ...setup.env.io, ask: async (...args) => {
+    storeInKeychain(w, DB_KEY_REF, other)
+    return setup.env.io.ask(...args)
+  } } }
+  expect(await runKeyCommand(env, 'encrypt')).toBe(EXIT_FAILED)
+  expect(w.out.at(-1)).toContain(`already holds ${DB_KEY_REF}`)
+  expect(w.keychainValues.get(DB_KEY_REF)).toBe(other)
+  expect(fileState(path)).toBe('plain')
+  expect(existsSync(maintenancePath(path))).toBe(false)
+})
+
+test('a run whose marker appeared during the prompt keeps it, and the keys it wrote', async () => {
+  const old = newDbKey()
+  const next = newDbKey()
+  const setup = world(old)
+  const { w, path } = setup
+  const marker = JSON.stringify({ op: 'restore', pid: process.ppid, startedAt: 0, previous: 'encrypted', encrypted: true, keepPrevious: false, settings: {} })
+  const env: InstallEnv = { ...setup.env, io: { ...setup.env.io, ask: async (...args) => {
+    writeFileSync(maintenancePath(path), marker)
+    storeInKeychain(w, DB_KEY_NEXT_REF, next)
+    return setup.env.io.ask(...args)
+  } } }
+  expect(await runKeyCommand(env, 'rekey')).toBe(EXIT_FAILED)
+  expect(w.out.at(-1)).toBe(`kinfold rekey: a kinfold restore is running (pid ${process.ppid}); wait for it`)
+  expect(readFileSync(maintenancePath(path), 'utf8')).toBe(marker)
+  expect(w.keychainValues.get(DB_KEY_NEXT_REF)).toBe(next)
+  expect(w.keychainValues.get(DB_KEY_REF)).toBe(old)
+})
+
+test('rekey does not write over db-key-next when that is the key that opens the store', async () => {
+  const stale = newDbKey()
+  const { w, env, path } = world(stale)
+  const live = newDbKey()
+  // A rekey that converted the store, whose marker someone removed by hand.
+  rekeyByHand(path, stale, live)
+  storeInKeychain(w, DB_KEY_NEXT_REF, live)
+  expect(await runKeyCommand(env, 'rekey')).toBe(EXIT_FAILED)
+  expect(w.out.at(-1)).toContain('does not open memory.db; nothing changed')
+  expect(w.keychainValues.get(DB_KEY_NEXT_REF)).toBe(live)
+  expect(rows(openEncrypted(path, live))).toBe(10)
 })
 
 // ---- Runs that were cut short, and kinfold key resume --------------------------
