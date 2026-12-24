@@ -15,6 +15,7 @@ async function render(search: Record<string, unknown>, rows: Row[], total = rows
   const daemon = fakeDaemon({ '/memory/list/memories': { body: { rows, total, page: 1, pageSize: 50, sort: 'age', dir: 'desc' } } })
   globalThis.fetch = daemon.fetch as typeof fetch
   const changes: Record<string, unknown>[] = []
+  const options: unknown[] = []
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const screen = draw(
     <QueryClientProvider client={client}>
@@ -22,7 +23,10 @@ async function render(search: Record<string, unknown>, rows: Row[], total = rows
         noun="memories"
         endpoint="/memory/list/memories"
         search={search}
-        onSearch={(next) => changes.push(next as Record<string, unknown>)}
+        onSearch={(next, how) => {
+          changes.push(next as Record<string, unknown>)
+          if (how !== undefined) options.push(how)
+        }}
         columns={[{ id: 'title', header: 'Memory', sort: 'title', cell: (row) => row.title }, { id: 'age', header: 'Saved', sort: 'age', cell: () => 'today' }]}
         rowId={(row) => row.id}
         defaultSort="age"
@@ -32,7 +36,7 @@ async function render(search: Record<string, unknown>, rows: Row[], total = rows
       />
     </QueryClientProvider>,
   )
-  return { screen, changes, daemon }
+  return { screen, changes, options, daemon }
 }
 
 test('rows come from the daemon page by page, with a count a person can read', async () => {
@@ -71,4 +75,19 @@ test('choosing a row opens its panel through the URL; the open row shows its det
 test('an empty list says what happens next', async () => {
   const { screen } = await render({}, [], 0)
   expect(await screen.findByText('No memories yet.')).toBeDefined()
+})
+
+test('a link past the last page goes to the last page, in place of the entry Back would return to', async () => {
+  const { screen, changes, options } = await render({ page: 9, q: 'bun' }, [], 120)
+  const { waitFor } = await import('@testing-library/react/pure')
+  await waitFor(() => expect(changes).toEqual([{ page: 3, q: 'bun' }]))
+  expect(options).toEqual([{ replace: true }])
+  screen.unmount()
+  const one = await render({ page: 2 }, [], 50)
+  await waitFor(() => expect(one.changes).toEqual([{}]))
+  one.screen.unmount()
+  // Nothing at all to show is the empty list, not a page too far.
+  const none = await render({ page: 2 }, [], 0)
+  await none.screen.findByText('No memories yet.')
+  expect(none.changes).toEqual([])
 })

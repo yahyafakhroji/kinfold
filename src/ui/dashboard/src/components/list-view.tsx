@@ -11,7 +11,7 @@ import { type ReactNode, useEffect, useId, useState } from 'react'
 import { errorText, get, queryString } from '../lib/api'
 import { cn } from '../lib/cn'
 import { count } from '../lib/format'
-import { type ListSearch, apiParams, withFilter } from '../lib/list-search'
+import { type ListSearch, apiParams, atPage, withFilter } from '../lib/list-search'
 import type { ListPage } from '../lib/types'
 import { Button } from './ui/button'
 import { Input } from './ui/input'
@@ -42,7 +42,8 @@ export interface ListViewProps<T> {
   noun: string
   endpoint: string
   search: ListSearch
-  onSearch: (next: ListSearch) => void
+  /** `replace` is for a view the reader never asked for: it takes the place of the current history entry. */
+  onSearch: (next: ListSearch, how?: { replace: boolean }) => void
   columns: ListColumn<T>[]
   rowId: (row: T) => number
   defaultSort: string
@@ -100,6 +101,13 @@ export function ListView<T extends RowData>(props: ListViewProps<T>) {
     queryFn: () => get<ListPage<T>>(`${endpoint}${queryString(params)}`),
     placeholderData: keepPreviousData,
   })
+  // Rows were removed, or the link is old: the page asked for is past the end, so go to the last one there is.
+  const answer = query.isPlaceholderData ? undefined : query.data
+  const lastPage = answer === undefined ? 1 : Math.max(1, Math.ceil(answer.total / answer.pageSize))
+  const isPastEnd = answer !== undefined && answer.rows.length === 0 && answer.total > 0 && (search.page ?? 1) > lastPage
+  useEffect(() => {
+    if (isPastEnd) onSearch(atPage(search, lastPage), { replace: true })
+  }, [isPastEnd, lastPage, onSearch, search])
   const sort = search.sort ?? props.defaultSort
   const dir = search.dir ?? props.defaultDir
   const tableColumns: ColumnDef<typeof FEATURES, T>[] = columns.map((column) => ({ id: column.id, header: column.header, cell: (info) => column.cell(info.row.original) }))
@@ -177,7 +185,7 @@ export function ListView<T extends RowData>(props: ListViewProps<T>) {
         </div>
         {query.isError ? <div className="p-4"><Notice tone="bad">{errorText(query.error)}</Notice></div> : null}
         {query.data !== undefined && query.data.total === 0 ? <div className="px-4 py-10 text-center text-sm text-muted">{props.empty}</div> : null}
-        {query.data !== undefined ? <Pager page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} noun={noun} onPage={(page) => onSearch({ ...search, page: page > 1 ? page : undefined })} /> : null}
+        {query.data !== undefined ? <Pager page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} noun={noun} onPage={(page) => onSearch(atPage(search, page))} /> : null}
       </div>
       {panel !== null ? (
         <SidePanel open title={panel.title} subtitle={panel.subtitle} actions={panel.actions} onClose={() => onSearch({ ...search, open: undefined })}>

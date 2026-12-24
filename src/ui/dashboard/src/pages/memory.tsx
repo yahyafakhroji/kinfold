@@ -57,7 +57,7 @@ export function MemoryPage() {
   const search = useSearch({ strict: false }) as ListSearch
   const navigate = useNavigate()
   const { names, here, central, since } = useDeviceNames()
-  const onSearch = (next: ListSearch): void => void navigate({ to: '/memory', search: next })
+  const onSearch = (next: ListSearch, how?: { replace: boolean }): void => void navigate({ to: '/memory', search: next, ...how })
   const columns: ListColumn<MemoryRow>[] = [
     { id: 'title', header: 'Memory', sort: 'title', cell: (row) => <span className={row.contradicted ? 'text-muted line-through decoration-muted/50' : 'font-medium'}>{row.title}</span> },
     { id: 'project', header: 'Project', sort: 'project', cell: (row) => row.project },

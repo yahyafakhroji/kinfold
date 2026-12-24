@@ -37,7 +37,7 @@ export function SessionsPage() {
   const search = useSearch({ strict: false }) as ListSearch
   const navigate = useNavigate()
   const { names, here, central, since } = useDeviceNames()
-  const onSearch = (next: ListSearch): void => void navigate({ to: '/sessions', search: next })
+  const onSearch = (next: ListSearch, how?: { replace: boolean }): void => void navigate({ to: '/sessions', search: next, ...how })
   const columns: ListColumn<SessionRow>[] = [
     { id: 'started', header: 'Started', sort: 'started', cell: (row) => <span className="whitespace-nowrap tabular-nums">{when(row.startedAt)}</span> },
     { id: 'project', header: 'Project', sort: 'project', cell: (row) => <span className="font-medium">{row.project}</span> },

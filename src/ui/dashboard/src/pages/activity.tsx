@@ -55,7 +55,7 @@ export function ActivityPage() {
   const search = useSearch({ strict: false }) as ListSearch
   const navigate = useNavigate()
   const { names } = useDeviceNames()
-  const onSearch = (next: ListSearch): void => void navigate({ to: '/activity', search: next })
+  const onSearch = (next: ListSearch, how?: { replace: boolean }): void => void navigate({ to: '/activity', search: next, ...how })
   const columns: ListColumn<ActivityRow>[] = [
     { id: 'when', header: 'When', className: 'whitespace-nowrap tabular-nums text-muted', cell: (row) => when(row.at) },
     { id: 'what', header: 'What happened', cell: (row) => activitySentence(row, names) },
