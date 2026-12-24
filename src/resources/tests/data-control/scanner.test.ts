@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
 import { seedObservation } from '../context/test-support'
 import { type TempStore, T0, openTempStore, seedEvent, seedSession } from '../observer/test-support'
 import { RULES_VERSION } from '../../redaction/rules'
 import { listFindings } from '../../store/findings-store'
 import { embeddingInputs, upsertVectors } from '../../store/vector-store'
+import { SCAN_TABLES, unscannedRows } from '../../store/scan-store'
 import { insertPrompt } from '../../store/writes'
 import { resolveFinding } from '../../data-control/resolve'
 import { describeScan, scanBatch, scanUntil } from '../../data-control/scanner'
@@ -81,6 +82,30 @@ test('batches stay small: a batch of 1 leaves the rest for later ticks', () => {
   seedV1Leak()
   expect(scanBatch(temp.store.db, { ...options, batchSize: 1 })).toMatchObject({ scanned: 1, remaining: 1 })
   expect(scanBatch(temp.store.db, { ...options, batchSize: 1 })).toMatchObject({ scanned: 1, remaining: 0 })
+})
+
+test('a batch is read in the order rows were stored, straight from the index, so a large backlog is not read and sorted for each one', () => {
+  // Ids whose text order is the reverse of the order they were stored in.
+  for (let at = 0; at < 3; at += 1) seedEvent(temp.store, session, { kind: 'tool_result', at: T0 + at, tool: { name: 'Bash', output: `row ${at}` } })
+  temp.store.db.run("UPDATE events SET event_id = printf('%026d', 100 - rowid)")
+  markV1(temp, 'events')
+  const oldestFirst = all('SELECT event_id AS id FROM events ORDER BY rowid').map((row) => row.id)
+  expect(unscannedRows(temp.store.db, 'events', RULES_VERSION, 10).map((row) => row.rowId)).toEqual(oldestFirst as string[])
+
+  const query = spyOn(temp.store.db, 'query')
+  try {
+    for (const table of SCAN_TABLES) unscannedRows(temp.store.db, table, RULES_VERSION, 10)
+    const asked = query.mock.calls.map(([sql]) => String(sql))
+    query.mockRestore()
+    expect(asked).toHaveLength(SCAN_TABLES.length)
+    for (const sql of asked) {
+      const plan = temp.store.db.query<{ detail: string }, { version: number; limit: number }>(`EXPLAIN QUERY PLAN ${sql}`).all({ version: RULES_VERSION, limit: 10 }).map((step) => step.detail).join('; ')
+      expect(plan).toContain('_by_scan')
+      expect(plan).not.toContain('TEMP B-TREE')
+    }
+  } finally {
+    query.mockRestore()
+  }
 })
 
 test('resolve redact rewrites the field in place with the current rules and settles the finding', async () => {

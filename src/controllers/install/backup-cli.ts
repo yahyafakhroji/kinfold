@@ -16,7 +16,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { type BackupManifest, BackupError, readArchive } from '../../resources/backup/archive'
 import { createBackup } from '../../resources/backup/create'
 import { applyRestore, inspectBackup, stageSnapshot } from '../../resources/backup/restore'
-import { snapshotStoreFile } from '../../resources/backup/snapshot'
+import { SNAPSHOT_TIMEOUT_MS, snapshotStoreFile } from '../../resources/backup/snapshot'
 import { applyUndo } from '../../resources/backup/undo'
 import { isRecord } from '../../system/contract/event'
 import { readDaemonEndpoint } from '../../resources/daemon-info/daemon-info'
@@ -43,6 +43,8 @@ export const STATUS_POLL_MS = 500
 /** A restore waits up to 36 s for agent sessions and then copies; past this the command stops watching, the daemon does not stop working. */
 const STATUS_WAIT_MS = 15 * 60 * 1000
 const REQUEST_TIMEOUT_MS = 30_000
+/** The daemon answers GET /backup and POST /restore only once it has copied or checked the whole store: as long as its snapshot may take, and then the packing. */
+const WHOLE_STORE_WAIT_MS = SNAPSHOT_TIMEOUT_MS + 15 * 60_000
 
 const CUT_SHORT = 'a kinfold encrypt, decrypt, rekey or restore is running or was cut short; if none is running, run kinfold key resume'
 
@@ -85,7 +87,7 @@ function backedUp(env: InstallEnv, dest: string, manifest: BackupManifest, busy:
 }
 
 async function backupThroughDaemon(env: InstallEnv, daemon: Endpoint, dest: string): Promise<BackupManifest> {
-  const response = await env.fetch(`${daemon.base}/backup`, { ...DIRECT, headers: { authorization: `Bearer ${daemon.token}` } })
+  const response = await env.fetch(`${daemon.base}/backup`, { ...DIRECT, headers: { authorization: `Bearer ${daemon.token}` }, timeout: WHOLE_STORE_WAIT_MS })
   if (response.status !== 200 || response.body === null) throw await refusalOf(response, 'GET /backup')
   const partial = `${dest}.partial`
   rmSync(partial, { force: true })
@@ -183,7 +185,7 @@ async function restoreThroughDaemon(env: InstallEnv, daemon: Endpoint, file: str
   if (!isRecord(answer) || typeof answer.upload !== 'string') throw new Refusal('the daemon did not name the upload')
   // The code travels in this one request body, in its canonical spelling, and nowhere else.
   const body = JSON.stringify(key === null ? { upload: answer.upload } : { upload: answer.upload, code: encodeRecoveryCode(key) })
-  const started = await env.fetch(`${daemon.base}/restore`, { ...DIRECT, method: 'POST', headers: { authorization, 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+  const started = await env.fetch(`${daemon.base}/restore`, { ...DIRECT, method: 'POST', headers: { authorization, 'content-type': 'application/json' }, body, timeout: WHOLE_STORE_WAIT_MS })
   if (started.status !== 202) throw await refusalOf(started, 'POST /restore')
   await followDaemon(env, daemon, busy, 'the restore')
 }

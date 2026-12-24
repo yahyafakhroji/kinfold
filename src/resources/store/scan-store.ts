@@ -37,12 +37,17 @@ function toScanRow(table: ScanTable, raw: RawRow): ScanRow {
   return { table, rowId: raw.rowId, fields }
 }
 
-/** Oldest-checked first, so a rules bump works through the backlog in order. */
+/**
+ * Oldest-checked first, so a rules bump works through the backlog in order.
+ * The rowid is named with its table: SQLite reads a bare `rowid` as the
+ * `rowId` this SELECT returns, and then has to read and sort every remaining
+ * row, text included, for each batch.
+ */
 export function unscannedRows(db: Database, table: ScanTable, version: number, limit: number): ScanRow[] {
   const spec = SCAN_SPECS[table]
   return db.query<RawRow, { version: number; limit: number }>(
     `SELECT ${spec.id} AS rowId, ${spec.columns.join(', ')} FROM ${table}
-     WHERE scanned_version < $version ORDER BY scanned_version, rowid LIMIT $limit`,
+     WHERE scanned_version < $version ORDER BY scanned_version, ${table}.rowid LIMIT $limit`,
   ).all({ version, limit }).map((raw) => toScanRow(table, raw))
 }
 
