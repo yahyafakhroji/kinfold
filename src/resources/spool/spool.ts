@@ -159,6 +159,12 @@ export function quarantineSpoolEntry(path: string): string {
   return quarantine(dirname(path), basename(path))
 }
 
+/** What is set aside in quarantine, by file name alone: event id to file. */
+export function quarantinedEvents(dir: string): Map<string, string> {
+  const held = join(dir, QUARANTINE_DIR)
+  return new Map(listEntries(held).map((name) => [name.slice(name.indexOf('-') + 1, -'.json'.length), join(held, name)]))
+}
+
 /** How many entries wait, by file name alone: nothing is read or parsed. */
 export function countSpool(dir: string): number {
   if (!existsSync(dir)) return 0

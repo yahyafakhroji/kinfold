@@ -38,6 +38,7 @@ From then on the device's agents capture into the hub's memory and recall from i
 - **When the hub is away.** Captures wait on the device, which sends them when the hub is back. It tries again after 2 seconds, then less and less often, up to once a minute, and within 2 seconds of a prompt or `kinfold status` finding the hub answering. Recall says `kinfold · central memory unreachable; this prompt is saved and will be sent when it's back` instead of making the prompt wait.
 - **What a device can do.** Read and capture: recall, search, MCP reads, and the dashboard's Sessions, Memory, Activity and Impact pages, all showing the hub's memory.
   - Anything that changes or removes stored memory runs on the hub only: purge, retention, findings, backup, restore, encrypt, decrypt, rekey, key recover and observer settings.
+  - A purge on the hub does not reach the memory a device kept from before it joined. To purge that too, run `kinfold central leave` on the device, then `kinfold purge`, then join again with a new code.
   - The device's dashboard shows those controls disabled and says to use the hub.
 - **Where things run.** The device redacts and strips `<private>` before anything leaves it, and works out project keys itself. The hub runs the observer with its own settings, embeds recall queries, and never reads a device's files. Keys, recovery codes and provider keys stay on their own machine.
 - **Versions.** The hub and its devices must run the same major.minor version. When they don't, recall says which side to update, and captures wait until they match.

@@ -117,11 +117,19 @@ function findingsLines(view: FindingsView): string[] {
   return [`pending by rule: ${rulesOf(view.pendingByRule)}`, ...(view.findings.length === 0 ? ['  no findings'] : view.findings.map((finding) => `  ${findingLine(finding)}`))]
 }
 
+/** What a purge cannot touch: files outside the open store. */
+export const NOT_REACHED = 'not reached: backups you made, and the store a restore replaced (memory.db.kinfold-replaced)'
+
 function purgeLines(report: PurgeReport): string[] {
   const counts = Object.entries(report.counts).filter(([, n]) => n > 0).map(([table, n]) => `${table} ${n}`)
   const head = report.dryRun ? 'dry run, nothing changed; would remove' : 'removed'
   const scrubbed = report.scrub !== null ? `, pages freed ${report.scrub.freedPages}, wal emptied ${report.scrub.walTruncated ? 'yes' : 'no'}` : ''
-  return [`${head}: ${counts.length > 0 ? counts.join(', ') : 'nothing'}`, ...(report.dryRun ? [] : [`packs rebuilt ${report.packsRebuilt}${scrubbed}`])]
+  return [`${head}: ${counts.length > 0 ? counts.join(', ') : 'nothing'}`, ...(report.dryRun ? [] : [`packs rebuilt ${report.packsRebuilt}${scrubbed}`, NOT_REACHED])]
+}
+
+function resolvedLines(body: unknown): string[] {
+  const { resolved } = body as { resolved: Finding }
+  return [`finding resolved: ${findingLine(resolved)}`, ...(resolved.action === 'purged' ? [NOT_REACHED] : [])]
 }
 
 /** Like purge's dry run: what a save would expire now, and how to go ahead. */
@@ -167,7 +175,7 @@ function findingsPlan(args: Extract<DataArgs, { command: 'findings' }>): Planned
     path: `/data/findings/${args.resolve.id}/resolve`,
     title: 'Finding',
     body: { action: args.resolve.action },
-    lines: (body) => [`finding resolved: ${findingLine((body as { resolved: Finding }).resolved)}`],
+    lines: resolvedLines,
   }
 }
 
@@ -274,7 +282,7 @@ async function confirmedFindingPurge(env: DataCliEnv, id: number): Promise<numbe
     env.ui.error(`kinfold findings failed: ${answer.error}`)
     return EXIT_FAILED
   }
-  env.out(`finding resolved: ${findingLine((answer.body as { resolved: Finding }).resolved)}`)
+  for (const line of resolvedLines(answer.body)) env.out(line)
   return EXIT_OK
 }
 

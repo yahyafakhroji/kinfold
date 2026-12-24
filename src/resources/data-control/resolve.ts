@@ -25,6 +25,8 @@ export interface ResolveDeps {
   /** The marker key's epoch; 0 when left out. */
   epoch?: number
   now: () => number
+  /** As for purge: where the event's quarantine file would be. */
+  spoolDir?: string
 }
 
 export type ResolveOutcome =
@@ -78,7 +80,7 @@ export function resolveFinding(db: Database, id: number, action: ResolveAction, 
     if (!redactInPlace(db, table, finding.rowId, deps)) return { ok: false, status: 409, error: 'the row no longer exists' }
     return { ok: true, finding: getFinding(db, id) ?? finding, purge: null }
   }
-  const report = purge(db, rowTarget(table, finding.rowId), { dryRun: false, now: deps.now })
+  const report = purge(db, rowTarget(table, finding.rowId), { dryRun: false, now: deps.now, ...(deps.spoolDir !== undefined ? { spoolDir: deps.spoolDir } : {}) })
   // The purge deleted the finding with its row; report it as it ended.
   return { ok: true, finding: { ...finding, action: 'purged', resolvedAt: deps.now() }, purge: report }
 }

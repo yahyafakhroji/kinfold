@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { T0 } from '../observer/test-support'
 import { readPack } from '../../store/context-store'
 import { insertFinding } from '../../store/findings-store'
 import { DAY, type Fixture, MARKERS, count, ftsMatch, seedFixture, tableCounts } from './test-support'
 import { describePurge, purge } from '../../data-control/purge'
 import { recordActivity } from '../../store/activity-store'
+import { QUARANTINE_DIR } from '../../spool/spool'
 
 let fx: Fixture
 beforeEach(() => {
@@ -162,4 +164,25 @@ test('a purge that removes no memory leaves every injection and its id list as t
   expect(dry.counts).toEqual(report.counts)
   expect(injections()).toEqual(before)
   expect(reads()).toEqual(readsBefore)
+})
+
+test('a purged event also leaves the spool\'s quarantine; the others there stay, and a dry run removes none', () => {
+  const spoolDir = join(fx.temp.dataDir, 'spool')
+  const quarantine = join(spoolDir, QUARANTINE_DIR)
+  mkdirSync(quarantine, { recursive: true })
+  const fileOf = (eventId: string): string => `${String(T0).padStart(13, '0')}-${eventId}.json`
+  const { a1, a2, b1 } = fx.events
+  for (const id of [a1, a2, b1]) writeFileSync(join(quarantine, fileOf(id)), `{"note":"${MARKERS.a1}"}`)
+  writeFileSync(join(quarantine, 'notes.txt'), 'not an entry')
+  const purgeWith = (target: Parameters<typeof purge>[1], dryRun = false) => purge(fx.temp.store.db, target, { dryRun, now: () => T0, spoolDir })
+  const left = (): string[] => readdirSync(quarantine).sort()
+  const all = [fileOf(a1), fileOf(a2), fileOf(b1), 'notes.txt'].sort()
+
+  purgeWith({ kind: 'event', eventId: a1 }, true)
+  expect(left()).toEqual(all)
+  purgeWith({ kind: 'event', eventId: a1 })
+  expect(left()).toEqual(all.filter((name) => name !== fileOf(a1)))
+  // Whatever names the event: here, its session.
+  purgeWith({ kind: 'session', id: fx.sessions.a2 })
+  expect(left()).toEqual([fileOf(b1), 'notes.txt'].sort())
 })

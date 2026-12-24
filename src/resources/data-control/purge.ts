@@ -4,13 +4,16 @@
 // rest), merges the FTS index so deleted terms leave its pages, and rebuilds
 // the packs of every project that lost a row. After commit, incremental
 // vacuum returns the freed pages and a TRUNCATE checkpoint empties the WAL,
-// which still held copies of the old pages. A dry run counts and changes
+// which still held copies of the old pages. A purged event that the spool set
+// aside in quarantine loses that file too. A dry run counts and changes
 // nothing. Logs carry the target kind, numeric ids, counts and durations.
 
 import { rebuildProjectPacks } from '../context/packs'
+import { quarantinedEvents, removeSpoolEntry } from '../spool/spool'
 import type { Database } from '../sqlite/types'
 import {
   type PurgeCounts,
+  type PurgeScope,
   type PurgeTarget,
   affectedProjects,
   countScope,
@@ -43,6 +46,8 @@ export interface PurgeOptions {
    * batches and does both once at the end (optimizeFts, scrub), not once per batch.
    */
   deferCleanup?: boolean
+  /** The capture spool: a purged event that was also set aside in its quarantine goes from there too. */
+  spoolDir?: string
 }
 
 /** Purged text must be overwritten, not just unlinked; refuse to run on a connection without it. */
@@ -65,6 +70,15 @@ function removed(counts: PurgeCounts): number {
   return Object.values(counts).reduce((sum, n) => sum + n, 0)
 }
 
+/** The quarantine files of the events in scope. Few files wait there, so they are looked up among the events, not the other way round. */
+function quarantinedInScope(db: Database, scope: PurgeScope, spoolDir: string): string[] {
+  const held = quarantinedEvents(spoolDir)
+  if (held.size === 0) return []
+  return db.query<{ id: string }, Record<string, string | number>>(
+    `SELECT event_id AS id FROM events WHERE (${scope.where.events}) AND event_id IN (SELECT value FROM json_each($held))`,
+  ).all({ ...scope.params, held: JSON.stringify([...held.keys()]) }).map((row) => held.get(row.id)!)
+}
+
 export function purge(db: Database, target: PurgeTarget, options: PurgeOptions): PurgeReport {
   const startedAt = Date.now()
   const scope = scopeFor(target)
@@ -73,10 +87,13 @@ export function purge(db: Database, target: PurgeTarget, options: PurgeOptions):
     const ids = purgedObservationIds(db, scope)
     if (options.dryRun) return { counts: countScope(db, scope, ids), packsRebuilt: 0 }
     const projects = affectedProjects(db, scope)
+    const setAside = options.spoolDir === undefined ? [] : quarantinedInScope(db, scope, options.spoolDir)
     const counts = deleteScope(db, scope, ids)
     if (ids.length > 0 && options.deferCleanup !== true) optimizeFts(db)
     const now = options.now()
     const packsRebuilt = removed(counts) === 0 ? 0 : projects.reduce((sum, key) => sum + rebuildProjectPacks(db, key, now), 0)
+    // Last, and before the commit: a file that cannot be deleted fails the purge, and the rows that name it stay to try again.
+    for (const path of setAside) removeSpoolEntry(path)
     return { counts, packsRebuilt }
   })()
   const scrubbed = options.dryRun || options.deferCleanup === true || removed(outcome.counts) === 0 ? null : scrub(db)
