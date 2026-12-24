@@ -6,9 +6,10 @@
 // cross-site form or a simple fetch cannot add without a CORS preflight,
 // which this server never answers. A few GETs change something too (a backup
 // download records a backup, the update view uses up its banner, the central
-// check calls the hub), and the cookie's SameSite rule ignores the port, so a
-// page on another 127.0.0.1 port could send them with the cookie. Those GETs
-// must come from our own origin as the browser itself reports it.
+// check calls the hub, the model list starts a CLI), and the cookie's SameSite
+// rule ignores the port, so a page on another 127.0.0.1 port could send them
+// with the cookie. Those GETs must come from our own origin as the browser
+// itself reports it.
 
 import { type DashboardAuth, sessionFromCookie } from './auth'
 
@@ -47,8 +48,8 @@ export function isStateChanging(method: string): boolean {
   return !SAFE_METHODS.has(method)
 }
 
-/** GETs with a side effect: /backup snapshots the store and records a backup, /update shows its banner once, /central/status?check=1 calls the hub. */
-const SIDE_EFFECT_READS = new Set(['/backup', '/update', '/central/status'])
+/** GETs with a side effect: /backup snapshots the store and records a backup, /update shows its banner once, /central/status?check=1 calls the hub, /observer/models starts an agent's CLI or asks a model service. */
+const SIDE_EFFECT_READS = new Set(['/backup', '/update', '/central/status', '/observer/models'])
 
 /**
  * Whether a GET came from our own page. Sec-Fetch-Site is set by the browser

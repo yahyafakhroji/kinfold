@@ -221,7 +221,7 @@ test('no served page, asset or answer contains the daemon token, and logs hold n
 test('a cookie GET that changes something is refused from a page on another 127.0.0.1 port, which the cookie alone cannot tell apart', async () => {
   const cookie = await rig.login()
   const fromPage = (path: string, headers: Record<string, string>): Promise<Response> => rig.page('GET', path, { cookie, bare: true, headers })
-  for (const path of ['/backup', '/update', '/central/status?check=1']) {
+  for (const path of ['/backup', '/update', '/central/status?check=1', '/observer/models?preset=nope']) {
     // What <img src> or a no-cors fetch on http://127.0.0.1:<other port> sends: the cookie, and a browser-set same-site.
     expect((await fromPage(path, { 'sec-fetch-site': 'same-site' })).status).toBe(403)
     expect((await fromPage(path, { 'sec-fetch-site': 'cross-site' })).status).toBe(403)
@@ -240,6 +240,8 @@ test('a cookie GET that changes something is refused from a page on another 127.
     await download.arrayBuffer()
     expect((await fromPage('/update', headers)).status).toBe(200)
     expect((await fromPage('/central/status?check=1', headers)).status).toBe(200)
+    // Past the check: the made-up preset is refused by the route itself, so this lists nothing.
+    expect((await fromPage('/observer/models?preset=nope', headers)).status).toBe(400)
   }
   expect((await rig.page('GET', '/update', { cookie })).status).toBe(200)
   // Reads that change nothing, and the token, are as before.
