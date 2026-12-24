@@ -8,7 +8,15 @@ node_modules/
 .opencode/
 
 .cache/
-docs/
+# Internal working notes. Public pages under docs/ are tracked.
+docs/superpowers/
+docs/specs/
+docs/plans/
+docs/reports/
+docs/reference/
+docs/arch*
+docs/*-report.md
+docs/*-plan.md
 .superpowers/
 # Release programs and their checksum list, built by tools/build-release.ts.
 dist/
