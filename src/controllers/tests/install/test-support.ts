@@ -149,7 +149,7 @@ export function fakeSecurity(kinfold: FakeKeychain, legacy: FakeKeychain, calls:
  * The fake bootstrap starts one in the world's data dir; a test can start one
  * by hand (a legacy install's, say) and must stop it itself.
  */
-export function startWorldDaemon(world: FakeWorld, dataDir: string): RunningDaemon {
+export function startWorldDaemon(world: FakeWorld, dataDir: string, extra: Pick<Parameters<typeof startDaemon>[0], 'central'> = {}): RunningDaemon {
   // The daemon's reads go through the same fake as the installer's writes, or through the injected store.
   const injected = world.env.keyStore
   const store = injected ?? createKeychainStore(world.env.keychain, (invocation) => world.env.security(invocation))
@@ -157,7 +157,7 @@ export function startWorldDaemon(world: FakeWorld, dataDir: string): RunningDaem
   const dbKeys = injected === undefined || injected === null
     ? credentialDbKeyStore('keychain', keychain, () => world.keychain.has(DB_KEY_REF) || world.legacyKeychain.has(DB_KEY_REF))
     : credentialDbKeyStore(injected.label, keychain, () => injected.exists(DB_KEY_REF))
-  const daemon = startDaemon({ dataDir, port: world.daemonPort, fallbackDrainMs: 60_000, log: () => {}, keychain, dbKeys, keyStore: store, ...(world.daemonVectors ? { vectors: { embedder: null } } : {}) })
+  const daemon = startDaemon({ dataDir, port: world.daemonPort, fallbackDrainMs: 60_000, log: () => {}, keychain, dbKeys, keyStore: store, ...(world.daemonVectors ? { vectors: { embedder: null } } : {}), ...extra })
   world.allowedPorts.add(daemon.port)
   return daemon
 }

@@ -35,7 +35,7 @@ Set Framerate 20
 Set PlaybackSpeed 1.0
 
 Hide
-Type `export KINFOLD_DEMO_ROOT="$(mktemp -d /tmp/kinfold-demo.XXXXXX)" KINFOLD_DEMO_VERSION="${KINFOLD_DEMO_VERSION:-0.4.0}" && clear && exec "${KINFOLD_DEMO_BUN:-bun}" tools/demo.ts`
+Type `export KINFOLD_DEMO_ROOT="$(mktemp -d /tmp/kinfold-demo.XXXXXX)" KINFOLD_DEMO_VERSION="${KINFOLD_DEMO_VERSION:-0.6.3}" && clear && exec "${KINFOLD_DEMO_BUN:-bun}" tools/demo.ts`
 Enter
 Sleep 2.5s
 Show
@@ -44,35 +44,57 @@ Sleep 400ms
 Type "kinfold install"
 Sleep 300ms
 Enter
-Sleep 1.6s
 
-# Memory folder, then the agent list: Claude Code and OpenCode found and
-# ticked, the rest shown as not installed.
+# Each step waits for its question, so a changed wizard stops the tape instead of
+# getting the keys meant for another question. Every answer is the preselected one.
+Wait+Screen@30s /◆  Memory folder/
+Sleep 900ms
 Enter
-Sleep 2.8s
+Wait+Screen@30s /◆  Which agents/
+Sleep 2s
 Enter
-Sleep 1.3s
+Wait+Screen@30s /◆  Summaries for Claude Code/
+Sleep 900ms
+Enter
+Wait+Screen@30s /◆  Observer for claude-code/
+Sleep 900ms
+Enter
+Wait+Screen@30s /◆  When [^\n]* is out of usage, Claude Code/
+Sleep 900ms
+Enter
+Wait+Screen@30s /◆  Summaries for OpenCode/
+Sleep 900ms
+Enter
+Wait+Screen@30s /◆  Observer for opencode/
+Sleep 900ms
+Enter
+Wait+Screen@30s /◆  When [^\n]* is out of usage, OpenCode/
+Sleep 900ms
+Enter
+Wait+Screen@30s /◆  Encrypt memory/
+Sleep 900ms
+Enter
 
-# An observer for each picked agent.
+# The recovery code is shown, and tools/demo.ts types its last two groups, since a
+# tape cannot read the code off the screen.
+Wait+Screen@30s /◆  Updates/
+Sleep 1200ms
 Enter
-Sleep 1.3s
+Wait+Screen@30s /◆  Run the impact test/
+Sleep 900ms
 Enter
-Sleep 1.5s
+Wait+Screen@30s /◆  Embeddings/
+Sleep 900ms
+Enter
+Wait+Screen@30s /◆  Add kinfold to your PATH/
+Sleep 900ms
+Enter
+Wait+Screen@30s /◆  Install with these choices/
+Sleep 3s
+Enter
 
-# Encrypt memory.db: the recovery code is shown, and its last two groups are
-# typed by tools/demo.ts, since a tape cannot read the code off the screen.
-Enter
-Sleep 4.4s
-
-# Updates, the PATH question, then the summary and its confirm.
-Enter
-Sleep 1.4s
-Enter
-Sleep 3.4s
-Enter
-
-# The bar runs to the end and the Installed box follows.
-Sleep 7.5s
+Wait+Screen@60s /Check it in a new terminal/
+Sleep 4s
 
 Type "clear"
 Enter
@@ -80,4 +102,5 @@ Sleep 300ms
 Type "kinfold status"
 Sleep 300ms
 Enter
-Sleep 6.5s
+Wait+Screen@30s /Open the dashboard with/
+Sleep 6s

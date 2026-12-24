@@ -38,6 +38,8 @@ kinfold install
 kinfold restore ~/kinfold.kfb
 ```
 
+![A terminal on one Mac showing the recovery code and writing a backup, then a second Mac restoring that file after the recovery code is entered](../assets/backup.gif)
+
 - Restore asks for the recovery code and checks that it opens the backup before it changes anything.
 - A wrong code, a damaged file or a backup from a newer Kinfold leaves the current memory as it was.
 - An older backup is migrated forward.
