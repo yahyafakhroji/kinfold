@@ -69,10 +69,11 @@ function RetentionBlock({ disabled }: { disabled: boolean }) {
   const key = JSON.stringify(change)
   const invalid = change !== null && Object.values(change).some((days) => days !== null && (!Number.isSafeInteger(days) || days < 1))
   const ask = useMutation({
-    mutationFn: () => api<{ preview: { tables: Record<Table, { rows: number; bytes: number }> } }>('PUT', '/data/retention', { retention: change, preview: true }),
-    onSuccess: (answer) => {
+    // The answer is kept under the days it was asked for: by the time it arrives the form may say something else.
+    mutationFn: (asked: { key: string; change: typeof change }) => api<{ preview: { tables: Record<Table, { rows: number; bytes: number }> } }>('PUT', '/data/retention', { retention: asked.change, preview: true }),
+    onSuccess: (answer, asked) => {
       const parts = TABLES.map(({ table, label }) => [label, answer.preview.tables[table]?.rows ?? 0] as const).filter(([, rows]) => rows > 0)
-      setPreview({ key, text: parts.length === 0 ? 'Saving removes nothing now.' : `Saving removes, right away: ${parts.map(([label, rows]) => `${count(rows)} ${label.toLowerCase()}`).join(', ')}.` })
+      setPreview({ key: asked.key, text: parts.length === 0 ? 'Saving removes nothing now.' : `Saving removes, right away: ${parts.map(([label, rows]) => `${count(rows)} ${label.toLowerCase()}`).join(', ')}.` })
     },
   })
   const save = useMutation({
@@ -86,7 +87,7 @@ function RetentionBlock({ disabled }: { disabled: boolean }) {
   })
   if (values === null) return <Skeleton className="h-24 w-full" />
   return (
-    <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); ask.mutate() }}>
+    <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); ask.mutate({ key, change }) }}>
       <h3 className="font-medium">How long to keep each kind of record</h3>
       <div className="grid gap-4 sm:grid-cols-2">
         {TABLES.map(({ table, label, help }) => (
@@ -122,8 +123,9 @@ function PurgeBlock({ disabled }: { disabled: boolean }) {
   })()
   const key = JSON.stringify(target)
   const dryRun = useMutation({
-    mutationFn: () => api<{ counts: Record<string, number> }>('POST', '/data/purge', { ...(target as object), dryRun: true }),
-    onSuccess: (report) => setPreview({ key, text: `This removes ${describeCounts(report.counts)}.` }),
+    // Kept under the target it was asked for, as the retention preview is.
+    mutationFn: (asked: { key: string; target: typeof target }) => api<{ counts: Record<string, number> }>('POST', '/data/purge', { ...(asked.target as object), dryRun: true }),
+    onSuccess: (report, asked) => setPreview({ key: asked.key, text: `This removes ${describeCounts(report.counts)}.` }),
   })
   const purge = useMutation({ mutationFn: () => api<{ counts: Record<string, number> }>('POST', '/data/purge', { ...(target as object), dryRun: false }), onSuccess: () => setPreview(null) })
   return (
@@ -152,7 +154,7 @@ function PurgeBlock({ disabled }: { disabled: boolean }) {
         </div>
         {typeof target === 'string' ? <p className="text-xs text-muted">{target}</p> : null}
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="dangerQuiet" size="sm" disabled={disabled || typeof target === 'string' || dryRun.isPending} onClick={() => dryRun.mutate()}>See what this removes</Button>
+          <Button variant="dangerQuiet" size="sm" disabled={disabled || typeof target === 'string' || dryRun.isPending} onClick={() => dryRun.mutate({ key, target })}>See what this removes</Button>
           {preview !== null && preview.key === key ? <Button variant="danger" size="sm" disabled={purge.isPending} onClick={() => purge.mutate()}>Remove</Button> : null}
         </div>
         {preview !== null && preview.key === key ? <p aria-live="polite" className="text-sm">{preview.text}</p> : null}
