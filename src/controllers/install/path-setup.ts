@@ -15,7 +15,7 @@ import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, rmSync
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { DATA_DIR_NAME } from '../../system/names'
 import { osOf } from '../../system/platform/platform'
-import { type InstallEnv, platformOf } from '../../resources/install-plan/env'
+import { type InstallEnv, platformOf, xdgConfigDir } from '../../resources/install-plan/env'
 import { installedProgramPath } from '../../resources/install-plan/entry'
 import { plannedBackup, readTextOrNull, writeTarget } from '../../resources/install-plan/files'
 import type { StepNote } from './plan'
@@ -107,7 +107,7 @@ function absoluteOr(value: string | undefined, fallback: string): string {
 }
 
 function fishFile(env: ShellEnv): string {
-  return join(absoluteOr(env.xdgConfigHomeEnv, join(env.homeDir, '.config')), 'fish', 'conf.d', 'kinfold.fish')
+  return join(xdgConfigDir(env), 'fish', 'conf.d', 'kinfold.fish')
 }
 
 /** The shell is the one $SHELL names: the person's login shell, whatever shell ran the installer. */

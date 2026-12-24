@@ -1,10 +1,14 @@
 // OpenCode: a plugin file under ~/.config/opencode/plugins (the V2 plugin
-// contract, so 2.0 or later) and an MCP entry in opencode.json. Built from
+// contract, so 2.0 or later) and an MCP entry in opencode.json. The folder is
+// under XDG_CONFIG_HOME when that is set, on every OS
+// (packages/util/src/global-roots.ts in OpenCode 2.x, read 2026-12-24);
+// OPENCODE_CONFIG_DIR is not followed. Built from
 // recorded payloads in test/fixtures/opencode/ (src/plugins/adapters/opencode.ts).
 // The plugin captures every event itself, and takes no context back.
 
 import { detectOpenCode } from '../detectors'
 import { legacyShimRemoval, opencodeInstallActions, opencodeUninstallActions, opencodeWiringLine, opencodeWiringState } from '../host-wiring'
+import { xdgEnvs } from '../../../resources/install-plan/env'
 import { opencodeMcpInstallActions, opencodeMcpUninstallActions } from '../../../resources/install-plan/mcp-wiring'
 import { opencodeTuiInstallActions, opencodeTuiUninstallActions } from '../families/opencode-tui'
 import type { AgentProfile, Capabilities } from '../profile'
@@ -23,7 +27,7 @@ export const OPENCODE_PROFILE: AgentProfile = {
   detection: (env, forced) => detectOpenCode(env, forced),
   wiring: {
     install: async (env, options) => [...(await opencodeInstallActions(env, options?.opencodeAssets)), ...opencodeTuiInstallActions(env), ...opencodeMcpInstallActions(env), ...legacyShimRemoval(env)],
-    uninstall: (env) => [...opencodeUninstallActions(env), ...opencodeTuiUninstallActions(env), ...opencodeMcpUninstallActions(env)],
+    uninstall: (env) => xdgEnvs(env).flatMap((each) => [...opencodeUninstallActions(each), ...opencodeTuiUninstallActions(each), ...opencodeMcpUninstallActions(each)]),
     // A plugin file by our name that is not ours is not our wiring.
     state: (env) => {
       const state = opencodeWiringState(env)

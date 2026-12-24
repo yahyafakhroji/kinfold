@@ -5,6 +5,9 @@
 //   zed.dev/docs/configuring-zed (~/.config/zed/settings.json is the one path
 //     the docs show; its examples carry // comments, and the default file_types
 //     map treats settings.json as JSONC)
+//   github.com/zed-industries/zed, crates/paths/src/paths.rs, read 2026-12-24
+//     (on Linux the folder is `zed` under XDG_CONFIG_HOME when that is set; on
+//     macOS it is always ~/.config/zed)
 // The docs give no Windows settings path, so Windows is a manual step rather
 // than a guessed file. A settings.json with comments or trailing commas is
 // common and can't be merged safely: the writer refuses it untouched and the
@@ -12,7 +15,7 @@
 // and those are wired through their own profiles.
 
 import { join } from 'node:path'
-import { type InstallEnv, platformOf } from '../../../resources/install-plan/env'
+import { type InstallEnv, platformOf, xdgConfigDir, xdgEnvs } from '../../../resources/install-plan/env'
 import { type JsonAgentFile, jsonAgentFileInstallActions, jsonAgentFileUninstallActions, mcpEntryText, stdioMcpEntry } from '../families/json-agent'
 import { mcpEntryState } from '../families/mcp-entry'
 import { type AgentProfile, type Capabilities, NO_HEADLESS, SHORT_NO_HOOKS } from '../profile'
@@ -25,7 +28,7 @@ const NO_WINDOWS_PATH = 'add the entry by hand, no Windows settings path is docu
 
 const isWindows = (env: InstallEnv): boolean => platformOf(env).os === 'windows'
 
-const settingsPath = (env: InstallEnv): string => join(env.homeDir, '.config', 'zed', 'settings.json')
+const settingsPath = (env: InstallEnv): string => join(platformOf(env).os === 'linux' ? xdgConfigDir(env) : join(env.homeDir, '.config'), 'zed', 'settings.json')
 
 export const ZED_MCP_FILE: JsonAgentFile = {
   path: settingsPath,
@@ -50,7 +53,7 @@ export const ZED_PROFILE: AgentProfile = {
       env.out(`${HOST}: no Windows settings path is documented; add the entry by hand, nothing was written`)
       return []
     },
-    uninstall: (env) => jsonAgentFileUninstallActions(env, HOST, ZED_MCP_FILE),
+    uninstall: (env) => (platformOf(env).os === 'linux' ? xdgEnvs(env) : [env]).flatMap((each) => jsonAgentFileUninstallActions(each, HOST, ZED_MCP_FILE)),
     state: (env) => {
       if (spec === undefined || isWindows(env)) return 'no'
       const state = mcpEntryState(env, spec, HOST)

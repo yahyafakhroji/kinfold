@@ -9,7 +9,6 @@ import { MCP_HOST_ENV } from '../../../../resources/reads/read-reporter'
 import { assertWriterContract, fileWriter } from '../../../../plugins/tests/agents/families/writer-contract.test-support'
 import { jsonAgentFileInstallActions, jsonAgentFileUninstallActions } from '../../../../plugins/agents/families/json-agent'
 import { profileOf } from '../../../../plugins/agents/install-profiles'
-import { capabilityLine } from '../../../../plugins/agents/profile'
 import { agentWiringActions } from '../../../install/install'
 import { KILO_CODE_PROFILE, KILO_MCP_FILE } from '../../../../plugins/agents/profiles/kilo-code'
 import { shimContent } from '../../../../plugins/agents/families/plugin-file'
@@ -55,8 +54,7 @@ test('kilo-code is registered, checked live, and detected by its binary', () => 
   expect(KILO_CODE_PROFILE.detection).toEqual({ binaries: ['kilo'] })
   // No observer provider runs through Kilo; a new agent falls back to OpenRouter auto.
   expect(KILO_CODE_PROFILE.capabilities('macos').observer).toBe(false)
-  expect(capabilityLine(KILO_CODE_PROFILE, 'macos')).toContain('no config-folder variable honoured')
-  expect(capabilityLine(KILO_CODE_PROFILE, 'windows')).toContain('Windows config folder unverified')
+  for (const os of ['macos', 'linux', 'windows'] as const) expect(KILO_CODE_PROFILE.limit(os)).toBeNull()
   expect(KILO_CODE_PROFILE.manualSteps('macos', world().env).join(' ')).toContain('kilo.jsonc')
 })
 

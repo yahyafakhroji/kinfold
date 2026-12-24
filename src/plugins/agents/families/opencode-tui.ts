@@ -20,7 +20,7 @@
 
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import type { InstallEnv } from '../../../resources/install-plan/env'
+import { type InstallEnv, installPaths } from '../../../resources/install-plan/env'
 import { describeTextChange, readTextOrNull } from '../../../resources/install-plan/files'
 import type { Action } from '../../../resources/install-plan/action'
 import { LEGACY_SHIM_MARKER, SHIM_MARKER } from '../../../system/names'
@@ -49,7 +49,7 @@ const header = (what: string): string[] => [
 
 /** Where the folder goes: beside Kinfold's plugin file, in OpenCode's plugins directory. */
 export function opencodeTuiDir(env: InstallEnv): string {
-  return join(env.homeDir, '.config', 'opencode', 'plugins', OPENCODE_TUI_DIR)
+  return join(installPaths(env).opencodePluginsDir, OPENCODE_TUI_DIR)
 }
 
 const isOurs = (text: string): boolean => {

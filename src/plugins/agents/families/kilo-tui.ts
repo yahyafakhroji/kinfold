@@ -15,7 +15,7 @@
 import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { type InstallEnv, platformOf } from '../../../resources/install-plan/env'
+import { type InstallEnv, platformOf, xdgConfigDir } from '../../../resources/install-plan/env'
 import { describeTextChange, existingBackups, readTextOrNull, type Settings } from '../../../resources/install-plan/files'
 import type { Action } from '../../../resources/install-plan/action'
 import { LEGACY_SHIM_MARKER, SHIM_MARKER } from '../../../system/names'
@@ -32,7 +32,8 @@ const LABEL = 'kilo-code tui.json'
 
 const onWindows = (env: InstallEnv): boolean => platformOf(env).os === 'windows'
 
-const kiloDir = (env: InstallEnv): string => join(env.homeDir, '.config', 'kilo')
+/** Kilo's config folder: `kilo` under XDG_CONFIG_HOME, or under ~/.config on every OS (packages/core/src/global.ts in Kilo-Org/kilocode, read 2026-12-24). */
+export const kiloDir = (env: InstallEnv): string => join(xdgConfigDir(env), 'kilo')
 
 export function kiloTuiPath(env: InstallEnv): string {
   return join(kiloDir(env), KILO_TUI_DIR, KILO_TUI_FILE)
