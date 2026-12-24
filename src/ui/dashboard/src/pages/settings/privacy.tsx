@@ -3,7 +3,7 @@
 // never shown; it can be hidden in place or its row removed.
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { type MouseEvent, useState } from 'react'
 import { Button } from '../../components/ui/button'
 import { Notice } from '../../components/ui/notice'
 import { Skeleton } from '../../components/ui/skeleton'
@@ -53,8 +53,12 @@ function Findings({ disabled }: { disabled: boolean }) {
   const findings = useQuery({ queryKey: ['/data/findings'], queryFn: () => get<{ findings: Finding[]; pendingByRule: Record<string, number> }>('/data/findings?action=pending') })
   const reload = (): void => void client.invalidateQueries({ queryKey: ['/data/findings'] })
   const scan = useMutation({ mutationFn: () => api('POST', '/data/scan', {}), onSuccess: reload })
-  const resolve = useMutation({ mutationFn: ({ id, action }: { id: number; action: 'redact' | 'purge' }) => api('POST', `/data/findings/${id}/resolve`, { action }), onSuccess: reload })
   const [armed, setArmed] = useState<number | null>(null)
+  const resolve = useMutation({ mutationFn: ({ id, action }: { id: number; action: 'redact' | 'purge' }) => api('POST', `/data/findings/${id}/resolve`, { action }), onSuccess: reload, onSettled: () => setArmed(null) })
+  // The confirmation takes the first button's place, so the second click of a double click lands on it and must not count.
+  const confirmPurge = (event: MouseEvent, id: number): void => {
+    if (event.detail <= 1) resolve.mutate({ id, action: 'purge' })
+  }
   const rows = findings.data?.findings ?? []
   return (
     <div className="space-y-3">
@@ -72,7 +76,7 @@ function Findings({ disabled }: { disabled: boolean }) {
               <span className="flex gap-2">
                 <Button size="sm" disabled={disabled || resolve.isPending} onClick={() => resolve.mutate({ id: finding.id, action: 'redact' })}>Hide it</Button>
                 {armed === finding.id
-                  ? <Button variant="danger" size="sm" disabled={disabled || resolve.isPending} onClick={() => resolve.mutate({ id: finding.id, action: 'purge' })}>Remove it for good</Button>
+                  ? <Button variant="danger" size="sm" disabled={disabled || resolve.isPending} onClick={(event) => confirmPurge(event, finding.id)}>Remove it for good</Button>
                   : <Button variant="dangerQuiet" size="sm" disabled={disabled} onClick={() => setArmed(finding.id)}>Remove the record…</Button>}
               </span>
             </li>
