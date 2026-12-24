@@ -49,7 +49,7 @@ kinfold restore ~/kinfold.kfb
 - **What a backup leaves out.** The OpenRouter key and any other observer key, which you enter again. The key behind redaction markers, so markers written after a restore don't match older markers for the same secret. Nothing old is lost. Records about the machine, such as the install channel and logs, also stay behind.
 - **An unencrypted store** backs up and restores without a code. The file is then readable by anyone who has it.
 - **Switching back.** `kinfold restore --undo` puts the kept store back in use, with no recovery code, and keeps the restored one in its place, so you can switch again. It refuses when nothing is kept, when the kept store's key doesn't open it, or while a backup or restore is running.
-- **If a restore or a switch back is cut short,** `kinfold key resume` finishes it or puts things back as they were.
+- **If a restore or a switch back is cut short,** `kinfold key resume` finishes it or puts things back as they were. A restore stopped before it changed anything can leave its copy of the backup in the data folder; the next daemon start or `kinfold key resume` removes it.
 
 - The dashboard's Backup page downloads the same file and restores from one: choose the file, check its date and version, type the recovery code and confirm.
 - When a store is kept, the page offers to switch back to it, with the date it was replaced.

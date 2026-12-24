@@ -34,6 +34,8 @@ import { isRecord } from '../../system/contract/event'
 import type { KeyStore } from '../../resources/secrets/key-store'
 import { RecoveryCodeError, decodeRecoveryCode } from '../../resources/sqlite/recovery'
 import { DATA_DIR_MODE, DATA_FILE_MODE } from '../../resources/store/data-dir'
+import { acquireRestoreLock, restoreLockedText, sweepStaged } from '../install/restore-lock'
+import type { UpdateLock } from '../update/lock'
 import type { RouteAnswer } from './data-routes'
 import { errorName } from '../../system/errors'
 
@@ -157,6 +159,12 @@ export function backupRoutes(deps: BackupRouteDeps): BackupRoutes {
   }
   // Uploads from a daemon that stopped before restoring them: the id that named them is gone.
   for (const name of readdirSync(incomingDir())) rmSync(join(incomingDir(), name), { force: true })
+  try {
+    if (sweepStaged(deps.dataDir)) deps.log('removed a snapshot that a restore cut short had staged')
+  } catch (error: unknown) {
+    // The next start tries again; the daemon is worth more than the tidying.
+    deps.log(`restore-staging not removed: ${errorName(error, 'error')}`)
+  }
 
   async function download(): Promise<Response> {
     if (busy) return Response.json(BUSY.body, { status: BUSY.status })
@@ -253,7 +261,7 @@ export function backupRoutes(deps: BackupRouteDeps): BackupRoutes {
   }
 
   /** The swap, after the code checked out: runs past the request that started it, and reports through /restore/status. */
-  async function run(staged: Staged): Promise<void> {
+  async function run(staged: Staged, lock: UpdateLock): Promise<void> {
     try {
       let lines: string[] = []
       await deps.restart(async () => {
@@ -280,6 +288,7 @@ export function backupRoutes(deps: BackupRouteDeps): BackupRoutes {
       status = { state: 'failed', step: null, lines: [], error: error instanceof BackupError ? error.message : `the restore failed (${errorName(error, 'error')})` }
     } finally {
       busy = false
+      lock.release()
     }
   }
 
@@ -302,7 +311,15 @@ export function backupRoutes(deps: BackupRouteDeps): BackupRoutes {
     const before = status
     status = { state: 'running', step: 'check', lines: [], error: null }
     let staged: Staged
+    let lock: UpdateLock | null = null
     try {
+      // A command line that found no daemon a moment ago may be restoring by itself, in the same staging folder.
+      lock = acquireRestoreLock(deps.dataDir)
+      if (lock === null) {
+        busy = false
+        status = before
+        return { status: 409, body: { error: restoreLockedText(deps.dataDir) } }
+      }
       // Everything that can refuse runs here, while the store is still open and untouched.
       staged = await stageSnapshot({ dataDir: deps.dataDir, archivePath: upload.path, header: upload.header, key })
       try {
@@ -314,11 +331,12 @@ export function backupRoutes(deps: BackupRouteDeps): BackupRoutes {
     } catch (error: unknown) {
       busy = false
       status = before
+      lock?.release()
       deps.log(`restore refused: ${error instanceof BackupError ? error.kind : errorName(error, 'error')}`)
       return error instanceof BackupError ? { status: 400, body: { error: error.message } } : { status: 500, body: { error: `the restore could not start (${errorName(error, 'error')})` } }
     }
     deps.log('restore started')
-    void run(staged)
+    void run(staged, lock)
     return { status: 202, body: { started: true } }
   }
 

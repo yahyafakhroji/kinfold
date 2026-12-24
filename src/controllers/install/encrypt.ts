@@ -44,6 +44,7 @@ import { capitalized, keyStoreOf } from './key-store-choice'
 import { HEALTH_WAIT_MS } from './plan'
 import { PromptCancelled } from './prompt/prompts'
 import { confirmRecoveryCode, recoverySinkFromEnv } from './recovery-confirm'
+import { sweepStaged } from './restore-lock'
 import { remoteSession } from '../../resources/secrets/owner-check'
 import { managedServiceOf } from './service/control'
 
@@ -509,7 +510,9 @@ async function resume(ctx: Context): Promise<void> {
   const marker = maintenancePath(ctx.path)
   const backup = foundBackupPath(ctx.path)
   if (!existsSync(marker) && !existsSync(backup)) {
-    ctx.log('nothing to resume: no kinfold encrypt, decrypt, rekey or restore was cut short')
+    ctx.log(sweepStaged(ctx.env.dataDir)
+      ? 'removed the copy of a backup that a restore cut short had left; memory.db was not touched'
+      : 'nothing to resume: no kinfold encrypt, decrypt, rekey or restore was cut short')
     return
   }
   const journal = readJournal(ctx.path)

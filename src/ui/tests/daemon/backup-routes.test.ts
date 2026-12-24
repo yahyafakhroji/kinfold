@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readArchive } from '../../../resources/backup/archive'
 import { BACKUP_TMP_DIR, createBackup } from '../../../resources/backup/create'
 import { readBackupRecord } from '../../../resources/backup/record'
-import { applyRestore, inspectBackup, replacedPath, stageSnapshot } from '../../../resources/backup/restore'
+import { applyRestore, inspectBackup, replacedPath, stageSnapshot, stagingDir } from '../../../resources/backup/restore'
 import { snapshotInto } from '../../../resources/backup/snapshot'
 import { templateStore } from '../../../resources/tests/backup/store-templates.test-support'
 import { type DashboardRig, startRig } from '../../../controllers/tests/dashboard/test-support'
@@ -231,6 +231,63 @@ test('the upload limit is enforced by counting, whatever the request declares', 
   expect(readdirSync(join(dataDir, RESTORE_INCOMING_DIR))).toEqual([])
   const fits = await upload(rig, new Uint8Array(3_000))
   expect(fits.status).toBe(400)
+})
+
+/** A data folder with a staged snapshot in it, as a restore killed before its marker leaves it. */
+function stagedLeftover(prepare: (dataDir: string) => void = () => {}): string {
+  serial += 1
+  const dataDir = join(root, `data-${serial}`)
+  templateStore('plain', dataDir)
+  mkdirSync(stagingDir(dataDir), { mode: 0o700 })
+  writeFileSync(join(stagingDir(dataDir), DB_FILE), 'a staged snapshot')
+  prepare(dataDir)
+  rigs.push(startRig(dataDir, { dbKeys: dbKeyStoreOf(null), keyStore: null }))
+  return dataDir
+}
+
+test('a daemon start removes the snapshot a killed restore had staged', () => {
+  const dataDir = stagedLeftover()
+  expect(existsSync(stagingDir(dataDir))).toBe(false)
+  expect(existsSync(join(dataDir, 'restore.lock'))).toBe(false)
+})
+
+test('a daemon start leaves the staged snapshot of a restore that is running', () => {
+  // A live process other than this one: the parent that runs the tests.
+  const lock = `${process.ppid}\n${Date.now()}\n`
+  const dataDir = stagedLeftover((dir) => writeFileSync(join(dir, 'restore.lock'), lock))
+  expect(readFileSync(join(stagingDir(dataDir), DB_FILE), 'utf8')).toBe('a staged snapshot')
+  expect(readFileSync(join(dataDir, 'restore.lock'), 'utf8')).toBe(lock)
+})
+
+test('a restore in the daemon holds the restore lock until it ends, and refuses while another process has it', async () => {
+  let release: () => void = () => {}
+  const waiting = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let sleeps = 0
+  const { rig, dataDir } = box({ encrypted: false, titles: ['mine'], backup: { sleep: () => (sleeps += 1, waiting), lockAttempts: 2 } })
+  const lock = join(dataDir, 'restore.lock')
+  const source = await backupFile({ encrypted: false })
+  const id = await uploaded(rig, source.file)
+  writeFileSync(lock, `${process.ppid}\n${Date.now()}\n`)
+  const refused = await rig.bearer('POST', '/restore', { upload: id })
+  expect(refused.status).toBe(409)
+  expect(((await refused.json()) as { error: string }).error).toContain('another kinfold restore is running')
+  expect(existsSync(stagingDir(dataDir))).toBe(false)
+  rmSync(lock)
+  const holder = openPlain(join(dataDir, DB_FILE))
+  holder.query('SELECT count(*) FROM observations').get()
+  try {
+    expect((await rig.bearer('POST', '/restore', { upload: id })).status).toBe(202)
+    for (let tries = 0; sleeps === 0 && tries < 400; tries += 1) await Bun.sleep(5)
+    expect(readFileSync(lock, 'utf8').split('\n')[0]).toBe(String(process.pid))
+  } finally {
+    holder.close()
+    release()
+  }
+  expect((await settled(rig)).state).toBe('done')
+  expect(existsSync(lock)).toBe(false)
+  expect(await titlesOver(rig)).toContain('from the backup')
 })
 
 test('a wrong recovery code is refused before anything changes, and is never echoed or logged', async () => {

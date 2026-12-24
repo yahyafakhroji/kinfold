@@ -136,6 +136,46 @@ posixOnly('file modes')('create never replaces an entry another store wrote', ()
   expect(readdirSync(dir)).toEqual(['db-key.key'])
 })
 
+/** A pid no process has. */
+const DEAD_PID = 2 ** 22 - 7
+
+posixOnly('file modes')('a write removes the temp files dead runs left, and nothing else in the folder', () => {
+  const home = tempHome()
+  const dir = join(home, '.config', 'kinfold')
+  const store = createKeyFileStore(dir, { dataDir: join(home, '.kinfold') })
+  store.set('db-key', VALUE)
+  const dead = [`.db-key.key.kinfold-tmp-${DEAD_PID}`, `.db-key-next.key.kinfold-new-${DEAD_PID}-0123456789ab`]
+  const kept = [
+    // A live run may be between its write and its rename.
+    `.db-key.key.kinfold-tmp-${process.ppid}`,
+    `.db-key-next.key.kinfold-new-${process.ppid}-0123456789ab`,
+    // Not names this store writes.
+    `.notes.kinfold-tmp-${DEAD_PID}`,
+    `db-key.key.kinfold-tmp-${DEAD_PID}`,
+    '.db-key.key.kinfold-tmp-',
+    'db-key-replaced.key',
+  ]
+  const plant = (): void => {
+    for (const name of [...dead, ...kept]) writeFileSync(join(dir, name), `${VALUE}\n`, { mode: 0o600 })
+  }
+  plant()
+  store.set('db-key', VALUE)
+  expect(readdirSync(dir).sort()).toEqual([...kept, 'db-key.key'].sort())
+  plant()
+  expect(store.create('other', VALUE)).toBe(true)
+  expect(readdirSync(dir).sort()).toEqual([...kept, 'db-key.key', 'other.key'].sort())
+})
+
+posixOnly('file modes')('a leftover that cannot be removed does not stop a write', () => {
+  const home = tempHome()
+  const dir = join(home, '.config', 'kinfold')
+  const store = createKeyFileStore(dir, { dataDir: join(home, '.kinfold') })
+  store.set('db-key', VALUE)
+  mkdirSync(join(dir, `.db-key.key.kinfold-tmp-${DEAD_PID}`))
+  store.set('db-key', 'another-value')
+  expect(store.get('db-key')).toBe('another-value')
+})
+
 posixOnly('file modes')('a loose folder or file is refused without reading it', () => {
   const home = tempHome()
   const dir = join(home, '.config', 'kinfold')

@@ -2,13 +2,14 @@ import { afterEach, expect, test } from 'bun:test'
 import { fakeTerminal } from './prompt/fake-terminal'
 import { runFramed } from '../../install/prompt/frame'
 import { decodeKeys } from '../../install/prompt/keys'
-import { copyFileSync, existsSync, fstatSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, fstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { templateStore } from '../../../resources/tests/backup/store-templates.test-support'
 import { seedObservation } from '../../../resources/tests/context/test-support'
 import { T0, seedSession } from '../../../resources/tests/observer/test-support'
 import { DB_KEY_NEXT_REF, DB_KEY_REF } from '../../../resources/secrets/credentials'
 import { backupPath } from '../../../resources/sqlite/convert'
+import { stagingDir } from '../../../resources/backup/restore'
 import { type DbKeyStore, NO_DB_KEYS, newDbKey } from '../../../resources/sqlite/keys'
 import { fileState, maintenancePath, openEncrypted, openPlain } from '../../../resources/sqlite/open'
 import { decodeRecoveryCode, encodeRecoveryCode } from '../../../resources/sqlite/recovery'
@@ -425,6 +426,23 @@ test('a backup whose key is gone is kept: resume refuses rather than read it as 
   expect(w.out.at(-1)).toBe(`kinfold resume: the Keychain has no ${DB_KEY_REF}`)
   expect(rows(openEncrypted(backupPath(path), key))).toBe(10)
   expect(existsSync(maintenancePath(path))).toBe(true)
+})
+
+test('with no run to resume, resume removes the snapshot a killed restore had staged, unless a restore is running', async () => {
+  const { w, env, path } = world(null)
+  const staged = join(stagingDir(w.dataDir), DB_FILE)
+  mkdirSync(stagingDir(w.dataDir), { mode: 0o700 })
+  writeFileSync(staged, 'a staged snapshot')
+  // A live process other than this one: the parent that runs the tests.
+  writeFileSync(join(w.dataDir, 'restore.lock'), `${process.ppid}\n${Date.now()}\n`)
+  expect(await runKeyCommand(env, 'resume')).toBe(EXIT_OK)
+  expect(existsSync(staged)).toBe(true)
+  writeFileSync(join(w.dataDir, 'restore.lock'), `${DEAD_PID}\n${Date.now()}\n`)
+  expect(await runKeyCommand(env, 'resume')).toBe(EXIT_OK)
+  expect(w.out.at(-1)).toBe('removed the copy of a backup that a restore cut short had left; memory.db was not touched')
+  expect(existsSync(stagingDir(w.dataDir))).toBe(false)
+  expect(existsSync(join(w.dataDir, 'restore.lock'))).toBe(false)
+  expect(rows(openPlain(path))).toBe(10)
 })
 
 test('while a run is cut short, the other commands refuse and point at resume; a backup that does not open is never deleted', async () => {

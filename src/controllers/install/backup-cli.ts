@@ -25,7 +25,7 @@ import { dbKeyStoreOf } from '../../resources/sqlite/keys'
 import { fileState, maintenancePath } from '../../resources/sqlite/open'
 import { RecoveryCodeError, decodeRecoveryCode, encodeRecoveryCode } from '../../resources/sqlite/recovery'
 import { DATA_DIR_MODE, DATA_FILE_MODE, DB_FILE } from '../../resources/store/data-dir'
-import { type UpdateLock, acquireLock, lockHolder } from '../update/lock'
+import type { UpdateLock } from '../update/lock'
 import { VERSION } from '../../system/version'
 import type { BackupArgs } from './args'
 import { checkHealth, readDaemonInfo } from './daemon-client'
@@ -34,10 +34,9 @@ import { EXIT_FAILED, EXIT_OK } from './install'
 import { keyStoreOf } from './key-store-choice'
 import type { CommandBusy } from '../../resources/install-plan/ports'
 import { PromptCancelled } from './prompt/prompts'
+import { acquireRestoreLock, restoreLockedText } from './restore-lock'
 
 class Refusal extends Error {}
-
-export const RESTORE_LOCK_FILE = 'restore.lock'
 
 export const STATUS_POLL_MS = 500
 /** A restore waits up to 36 s for agent sessions and then copies; past this the command stops watching, the daemon does not stop working. */
@@ -208,10 +207,9 @@ async function followDaemon(env: InstallEnv, daemon: Endpoint, busy: CommandBusy
 /** Two restores with the daemon down would share restore-staging/: one at a time. */
 function takeRestoreLock(env: InstallEnv): UpdateLock {
   mkdirSync(env.dataDir, { recursive: true, mode: DATA_DIR_MODE })
-  const lock = acquireLock(env.dataDir, RESTORE_LOCK_FILE)
+  const lock = acquireRestoreLock(env.dataDir)
   if (lock !== null) return lock
-  const holder = lockHolder(env.dataDir, RESTORE_LOCK_FILE)
-  throw new Refusal(`another kinfold restore is running${holder === null ? '' : ` (pid ${holder})`}; wait for it to finish, then restore again. Nothing was changed`)
+  throw new Refusal(restoreLockedText(env.dataDir))
 }
 
 async function restoreIntoStore(env: InstallEnv, file: string, key: string | null, busy: CommandBusy | undefined): Promise<void> {
@@ -230,7 +228,7 @@ async function restore(env: InstallEnv, file: string): Promise<void> {
   if (existsSync(maintenancePath(join(env.dataDir, DB_FILE)))) throw new Refusal(CUT_SHORT)
   const daemon = await runningDaemon(env)
   if (manifest.encrypted && daemon === null && keyStoreOf(env) === null) throw new Refusal('this backup is encrypted, and there is no key store here to keep its key in')
-  // Taken before the code is asked for, so a second restore is refused at once; the daemon serialises its own.
+  // Taken before the code is asked for, so a second restore is refused at once; the daemon takes it for its own.
   const lock = daemon === null ? takeRestoreLock(env) : null
   try {
     const key = manifest.encrypted ? await readKey(env) : null
