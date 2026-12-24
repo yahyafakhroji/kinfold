@@ -62,10 +62,16 @@ test('a saved change restarts the core onto the new settings', async () => {
 
 test('two quick changes restart the core once per change, one after the other, and leave one core', async () => {
   const cookie = await rig.login()
-  const [first, second] = await Promise.all([
-    rig.page('PUT', '/embedding/settings', { cookie, body: { provider: 'openrouter' } }),
-    rig.page('PUT', '/embedding/settings', { cookie, body: { provider: 'local' } }),
-  ])
+  // The route answers 503 while the core restarts for the other change, so a refused save is sent again.
+  const save = async (provider: string): Promise<Response> => {
+    let response = await rig.page('PUT', '/embedding/settings', { cookie, body: { provider } })
+    for (let i = 0; i < 150 && response.status === 503; i += 1) {
+      await Bun.sleep(20)
+      response = await rig.page('PUT', '/embedding/settings', { cookie, body: { provider } })
+    }
+    return response
+  }
+  const [first, second] = await Promise.all([save('openrouter'), save('local')])
   expect([first.status, second.status]).toEqual([200, 200])
   let answer = await rig.bearer('GET', '/embedding/settings')
   for (let i = 0; i < 150 && !(built.length >= 2 && answer.status === 200 && rig.logs.filter((line) => line.includes('restarting the store core')).length >= 1); i += 1) {

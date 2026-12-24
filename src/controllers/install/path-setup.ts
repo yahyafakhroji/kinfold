@@ -15,9 +15,9 @@ import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, rmSync
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { DATA_DIR_NAME } from '../../system/names'
 import { osOf } from '../../system/platform/platform'
-import { type InstallEnv, platformOf, xdgConfigDir } from '../../resources/install-plan/env'
+import { type InstallEnv, errorMessage, platformOf, xdgConfigDir } from '../../resources/install-plan/env'
 import { installedProgramPath } from '../../resources/install-plan/entry'
-import { plannedBackup, readTextOrNull, writeTarget } from '../../resources/install-plan/files'
+import { planOrSkip, plannedBackup, readTextOrNull, requireWritableLink, writeTarget } from '../../resources/install-plan/files'
 import type { StepNote } from './plan'
 import type { Action } from '../../resources/install-plan/action'
 import type { InstallRecord, PathSetup } from '../../resources/install-plan/setup/record'
@@ -240,9 +240,20 @@ function blockActions(env: InstallEnv, path: string, kind: BlockKind): Action[] 
   ]
 }
 
+/** Why the block cannot go into a startup file (a link into a read-only store, say); null when it can, or is there already. */
+function unwritable(path: string): string | null {
+  try {
+    if (readTextOrNull(path)?.includes(BLOCK_START) !== true) requireWritableLink(path)
+    return null
+  } catch (error: unknown) {
+    return errorMessage(error)
+  }
+}
+
 function blockRemovalActions(env: InstallEnv, path: string): Action[] {
   const before = readTextOrNull(path)
   if (before === null || !before.includes(BLOCK_START)) return []
+  requireWritableLink(path)
   // The fish file is ours whole; anywhere else only the block goes.
   if (path === fishFile(env)) return [{ kind: 'remove', path, summary: 'the kinfold PATH file for fish' }]
   const after = withoutBlock(before)
@@ -271,7 +282,7 @@ export function pathRemovalActions(env: InstallEnv, saved: InstallRecord | null)
   const at = situationOf(env)
   if (at.windows) return saved?.pathSetup === 'added' ? [{ kind: 'windows-user-path', change: 'remove', dir: at.binDir }] : []
   const unlink: Action[] = linkState(at.link, at.program) === 'ours' ? [{ kind: 'unlink-command', path: at.link, target: at.program }] : []
-  return [...unlink, ...candidateFiles(env, saved).flatMap((path) => blockRemovalActions(env, path))]
+  return [...unlink, ...candidateFiles(env, saved).flatMap((path) => planOrSkip(env.out, (reason) => `kinfold command: the PATH block stays; ${reason}`, () => blockRemovalActions(env, path)))]
 }
 
 export interface PathRecordFields {
@@ -359,12 +370,18 @@ function posixPlan(env: InstallEnv, at: Situation, add: boolean): PathPlan {
     return { actions: linking, record: { pathSetup: 'declined', pathLink: at.link }, summary: `kinfold command: ${link}; to run it by name, add this to your shell's startup file: ${POSIX_LINE}`, activate: null }
   }
   if (!add) return { actions: linking, record: { pathSetup: 'declined', pathLink: at.link }, summary: `kinfold command: ${link}; PATH left alone, so run it by that path`, activate: null }
-  const first = tilde(env, shell.files[0] as string)
   const login = loginBashNote(env)
+  const files = shell.files.filter((path) => unwritable(path) === null)
+  const refused = shell.files.flatMap((path) => unwritable(path) ?? []).map((reason) => reason.replaceAll(env.homeDir, '~'))
+  if (files.length === 0) {
+    return { actions: linking, record: { pathSetup: 'declined', pathLink: at.link }, summary: `kinfold command: ${link}; ${refused.join('; ')}. To run it by name, add this to your shell's startup file: ${POSIX_LINE}`, activate: null }
+  }
+  const first = tilde(env, files[0] as string)
+  const notes = [...refused, ...(login === null ? [] : [login])].map((note) => `; ${note}`).join('')
   return {
-    actions: [...linking, ...shell.files.flatMap((path) => blockActions(env, path, shell.kind))],
-    record: { pathSetup: 'added', pathLink: at.link, pathFiles: shell.files },
-    summary: `kinfold command: ${link}, with ~/.local/bin on PATH through ${shell.files.map((path) => tilde(env, path)).join(' and ')}${login === null ? '' : `; ${login}`}`,
+    actions: [...linking, ...files.flatMap((path) => blockActions(env, path, shell.kind))],
+    record: { pathSetup: 'added', pathLink: at.link, pathFiles: files },
+    summary: `kinfold command: ${link}, with ~/.local/bin on PATH through ${files.map((path) => tilde(env, path)).join(' and ')}${notes}`,
     activate: `source ${first}`,
   }
 }

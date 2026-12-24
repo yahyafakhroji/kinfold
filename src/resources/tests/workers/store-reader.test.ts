@@ -67,7 +67,8 @@ test('the main thread keeps running while the worker reads', async () => {
   const timer = setInterval(() => (ticks += 1), 10)
   try {
     expect(await reader.run('ping', { value: 3 })).toEqual({ value: 3 })
-    expect(ticks).toBeGreaterThan(10)
+    // A held thread gives none or one, however busy the machine is.
+    expect(ticks).toBeGreaterThan(3)
   } finally {
     clearInterval(timer)
   }

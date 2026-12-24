@@ -228,7 +228,7 @@ export const ROOT_RETRY_AFTER_TIMEOUT_MS = 60 * 60_000
 
 export interface ResolverOptions extends ResolveOptions {
   now?: () => number
-  /** Refreshes a key the prompt path already has without holding the thread; absent, that path waits for git each time. */
+  /** Refreshes a key the prompt path already has, and finds the first commit, without holding the thread; absent, both wait for git. */
   refreshGit?: AsyncGitRunner
 }
 
@@ -252,12 +252,36 @@ export function createProjectKeyResolver(git: GitRunner = runGit, options: Resol
   const roots = new Map<string, string>()
   /** Folders whose history walk timed out, and when to try it again. */
   const rootRetryAt = new Map<string, number>()
+  const walking = new Set<string>()
+  /**
+   * Walks the history without holding the thread. The events that arrive
+   * meanwhile go under the key alone; the first one after the walk carries the
+   * first commit, and its registration merges the two if the repo had another key.
+   */
+  const walk = (cwd: string, refreshGit: AsyncGitRunner): void => {
+    if (walking.has(cwd)) return
+    walking.add(cwd)
+    void rootCommitOfAsync(cwd, refreshGit).then(
+      (root) => {
+        rootRetryAt.delete(cwd)
+        if (root === null) return
+        roots.set(cwd, root)
+        const held = cache.get(cwd)
+        if (held !== undefined && held.key.kind !== 'path') cache.set(cwd, { ...held, key: { ...held.key, rootCommit: root } })
+      },
+      () => rootRetryAt.set(cwd, now() + ROOT_RETRY_AFTER_TIMEOUT_MS),
+    ).finally(() => walking.delete(cwd))
+  }
   const rootFor = (cwd: string, key: ProjectKey): ProjectKey => {
     if (options.withRoot !== true || key.kind === 'path') return key
     const known = roots.get(cwd)
     if (known !== undefined) return { ...key, rootCommit: known }
     const retryAt = rootRetryAt.get(cwd)
     if (retryAt !== undefined && now() < retryAt) return key
+    if (options.refreshGit !== undefined) {
+      walk(cwd, options.refreshGit)
+      return key
+    }
     try {
       const root = rootCommitOf(cwd, git)
       rootRetryAt.delete(cwd)

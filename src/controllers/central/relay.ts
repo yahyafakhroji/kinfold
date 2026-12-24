@@ -9,7 +9,7 @@
 // make a prompt wait.
 
 import { cleanText, type PrepareOptions } from '../../resources/capture/prepare'
-import { shownBudgetMs } from '../daemon/context-route'
+import { shownBudgetMs, waitedSince } from '../daemon/context-route'
 import type { RouteAnswer } from '../daemon/data-routes'
 import { unavailableOutcome } from '../mcp/outcome'
 import type { ToolOutcome } from '../mcp/tools'
@@ -220,10 +220,15 @@ export function createRelay(deps: RelayDeps): Relay {
     },
 
     context: async (request) => {
+      const startedAt = now()
       const prompt = request.prompt === undefined ? {} : { prompt: cleanText(request.prompt, 'prompt', deps.prepare()).value }
-      const budget = Math.max(50, shownBudgetMs(request.host) - CONTEXT_MARGIN_MS)
+      const project = scoped(request.cwd)
+      // The hook's wait began when it sent the request: what this device's busy thread and git took comes off it.
+      const left = shownBudgetMs(request.host) - CONTEXT_MARGIN_MS - waitedSince(request, now() - startedAt, now())
+      // Nobody reads an answer that cannot be back in time, and the hub would count its memory as shown.
+      if (left <= TAILNET_TRIP_MS) return EMPTY_CONTEXT
       // The hub gets what is left after the trip there and back; past that, it records the answer late.
-      const call = await ask('/central/context', { request: { ...request, ...prompt }, project: scoped(request.cwd), budgetMs: Math.max(20, budget - TAILNET_TRIP_MS) }, budget)
+      const call = await ask('/central/context', { request: { ...request, ...prompt }, project, budgetMs: left - TAILNET_TRIP_MS }, left)
       if (call.ok && call.status === 200 && isRecord(call.body)) return call.body as unknown as ContextResult
       const failure: HubFailure = call.ok ? 'bad-answer' : call.reason
       return { ...EMPTY_CONTEXT, display: { unavailable: unavailableLine(failure, request, deps.hubName, call.ok ? null : call.gap ?? null) } }

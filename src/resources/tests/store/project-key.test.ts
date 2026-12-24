@@ -270,15 +270,42 @@ test("the key alone never walks the history for the first commit, and reuses a k
 
 /** A folder whose remote can be renamed, with every git call recorded by whether it held the thread. */
 function refreshRig() {
-  const rig = { clock: 0, remote: 'git@github.com:me/old.git', held: [] as string[], background: [] as string[], stuck: false }
+  const rig = { clock: 0, remote: 'git@github.com:me/old.git', held: [] as string[], background: [] as string[], stuck: false, slowWalk: false }
   const answer = (args: readonly string[]): string | null => {
-    if (rig.stuck) throw new GitTimeoutError(3_000)
+    if (rig.stuck || (rig.slowWalk && args[0] === 'rev-list')) throw new GitTimeoutError(3_000)
     return args[0] === 'config' ? rig.remote : args[0] === 'rev-list' ? 'a'.repeat(40) : null
   }
   const git: GitRunner = (_cwd, args) => (rig.held.push(args[0]!), answer(args))
   const refreshGit: AsyncGitRunner = async (_cwd, args) => (rig.background.push(args[0]!), answer(args))
   return Object.assign(rig, { resolve: createProjectKeyResolver(git, { withRoot: true, now: () => rig.clock, refreshGit }) })
 }
+
+test('the first commit is looked for in the background: the first capture does not wait for the walk, and the next one has it', async () => {
+  const rig = refreshRig()
+  for (let event = 0; event < 5; event += 1) expect(rig.resolve('/a')).toEqual({ key: 'github.com/me/old', kind: 'git-remote', displayName: 'old' })
+  await Bun.sleep(0)
+  expect(rig.resolve('/a')).toMatchObject({ key: 'github.com/me/old', rootCommit: 'a'.repeat(40) })
+  expect(rig.held).toEqual(['config'])
+  expect(rig.background).toEqual(['rev-list'])
+})
+
+test('a background walk that times out leaves the key as it is and is not tried again for a while', async () => {
+  const rig = refreshRig()
+  rig.slowWalk = true
+  rig.resolve('/a')
+  await Bun.sleep(0)
+  for (let refresh = 1; refresh <= 3; refresh += 1) {
+    rig.clock = refresh * (PROJECT_KEY_TTL_MS + 1)
+    expect(rig.resolve('/a')).not.toHaveProperty('rootCommit')
+    await Bun.sleep(0)
+  }
+  expect(rig.background).toEqual(['rev-list'])
+  rig.slowWalk = false
+  rig.clock = ROOT_RETRY_AFTER_TIMEOUT_MS + 1
+  rig.resolve('/a')
+  await Bun.sleep(0)
+  expect(rig.resolve('/a').rootCommit).toBe('a'.repeat(40))
+})
 
 test('past its refresh time a known key answers at once and git is asked in the background, once', async () => {
   const rig = refreshRig()
@@ -314,7 +341,9 @@ test('a capture past the refresh time uses the key the background refresh just g
 test('a background refresh that times out keeps the key, waits before the next try, and is no answer for a capture', async () => {
   const rig = refreshRig()
   rig.resolve('/a')
+  await Bun.sleep(0)
   rig.held.length = 0
+  rig.background.length = 0
   rig.stuck = true
   rig.clock = PROJECT_KEY_TTL_MS + 1
   rig.resolve.keyOnly('/a')
