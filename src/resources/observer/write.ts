@@ -1,4 +1,6 @@
-// Turns a validated observer reply into rows. Each observation gets the
+// Turns a validated observer reply into rows. The redaction rules run over
+// the reply first: a model can restate a secret the edge left in place in a
+// form the rules do know. Each observation gets the
 // daemon's evidence verdict (never the model's claim), the time of its latest
 // cited event as occurred_at, and a content hash that makes a retried batch a
 // no-op. The summary belongs to the latest prompt the batch covers, or is
@@ -8,6 +10,7 @@
 // transaction (src/resources/store/observation-links.ts holds the evidence rule).
 
 import { createHash } from 'node:crypto'
+import { type MarkerKey, redactText } from '../redaction/redact'
 import type { Database } from '../sqlite/types'
 import {
   type ObservationRow,
@@ -20,7 +23,7 @@ import { recordActivity } from '../store/activity-store'
 import { insertLinks, observationIdByHash, settleContradictions } from '../store/observation-links'
 import { type SummaryWrite, writeSharedSummary } from '../store/summary-share'
 import { finalStrength } from './sources'
-import type { ObserverEvent, ObserverOutput, ParsedObservation } from './types'
+import type { ObserverEvent, ObserverOutput, ParsedObservation, ParsedSummary } from './types'
 
 export interface WriteCounts {
   observations: number
@@ -32,6 +35,31 @@ export interface WriteCounts {
   /** Links stored by this batch, and rows those links hid. */
   links: number
   contradicted: number
+}
+
+function redactSummary(summary: ParsedSummary, clean: (text: string, field: string) => string): ParsedSummary {
+  return {
+    request: clean(summary.request, 'request'),
+    learned: clean(summary.learned, 'learned'),
+    completed: clean(summary.completed, 'completed'),
+    nextSteps: clean(summary.nextSteps, 'next_steps'),
+  }
+}
+
+/** The reply with secrets as markers, before it is hashed, stored or indexed. Anything only flagged is left for the scanner. */
+function redactOutput(output: ObserverOutput, marker: MarkerKey): ObserverOutput {
+  const clean = (text: string, field: string): string => redactText(text, field, marker).value
+  return {
+    ...output,
+    observations: output.observations.map((observation) => ({
+      ...observation,
+      title: clean(observation.title, 'title'),
+      narrative: clean(observation.narrative, 'narrative'),
+      facts: observation.facts.map((fact) => clean(fact, 'facts')),
+      files: observation.files.map((file) => clean(file, 'files')),
+    })),
+    summary: output.summary === null ? null : redactSummary(output.summary, clean),
+  }
 }
 
 export function observationHash(observation: ParsedObservation): string {
@@ -103,9 +131,10 @@ function writeLinks(db: Database, rows: readonly { observation: ParsedObservatio
 /** One transaction: rows, events done, run succeeded. A failure rolls all of it back and the caller records it. */
 export function writeBatchResult(
   db: Database,
-  input: { runId: number; output: ObserverOutput; batch: readonly ObserverEvent[]; session: ObserverSession; model: string; now: number },
+  input: { runId: number; output: ObserverOutput; batch: readonly ObserverEvent[]; session: ObserverSession; model: string; marker: MarkerKey; now: number },
 ): WriteCounts {
-  const { runId, output, batch, session, model, now } = input
+  const { runId, batch, session, model, marker, now } = input
+  const output = redactOutput(input.output, marker)
   return db.transaction(() => {
     const rows = output.observations.map((observation) => ({ observation, row: { ...observationRow(observation, batch, session, model, now), observerRunId: runId } }))
     const inserted = rows.filter(({ row }) => insertObservation(db, row)).length

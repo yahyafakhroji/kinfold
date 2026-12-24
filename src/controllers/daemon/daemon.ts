@@ -465,7 +465,7 @@ function startObserver(db: Database, options: DaemonObserverOptions, keys: HmacK
   const observer = createObserverScheduler({
     db,
     processSession: async (sessionId) => {
-      const outcome = await processSessionBatch({ db, runnerFor: options.runnerFor, log, ...(safety !== undefined ? { safety } : {}) }, sessionId)
+      const outcome = await processSessionBatch({ db, runnerFor: options.runnerFor, log, marker: keys.marker, ...(safety !== undefined ? { safety } : {}) }, sessionId)
       watch.step('observer write', () => {
         rebuildAfterWrite(db, sessionId, outcome, log)
         if (outcome.status === 'succeeded' && outcome.inserted > 0) afterWrite()

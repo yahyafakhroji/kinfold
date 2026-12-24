@@ -8,6 +8,8 @@
 // this batch alone makes its events failed-and-retryable.
 // Logs carry ids, counts, durations, provider/model and error class only.
 
+import { randomBytes } from 'node:crypto'
+import { type MarkerKey, UNKEYED_EPOCH } from '../redaction/redact'
 import type { Database } from '../sqlite/types'
 import {
   MAX_FALLBACK_ATTEMPTS,
@@ -47,7 +49,11 @@ export interface ProcessDeps {
   limits?: PromptLimits
   /** The daemon's safety gate for CLI login observers. Without it, no batch is gated. */
   safety?: SafetyGate
+  /** The daemon's marker key, for secrets the model restated. Without it they are still replaced, under a throwaway key. */
+  marker?: () => MarkerKey
 }
+
+const throwawayMarker = (): MarkerKey => ({ hmacKey: randomBytes(32).toString('hex'), epoch: UNKEYED_EPOCH })
 
 export type BatchOutcome =
   | { status: 'idle' }
@@ -268,7 +274,7 @@ export async function processSessionBatch(deps: ProcessDeps, sessionId: number):
     if (!parsed.ok) throw new ObserverError('bad_output', parsed.error)
     const echo = dropEchoes(parsed.output.observations, known, batch, session.projectKey)
     const output = { ...parsed.output, observations: echo.kept, droppedObservations: parsed.output.droppedObservations + echo.echoes }
-    const counts = writeBatchResult(deps.db, { runId, output, batch, session, model: reply.model, now: now() })
+    const counts = writeBatchResult(deps.db, { runId, output, batch, session, model: reply.model, marker: (deps.marker ?? throwawayMarker)(), now: now() })
     outcome = { status: 'succeeded', runId, events: batch.length, echoes: echo.echoes, droppedRelations: output.droppedRelations, ...counts }
   } catch (error: unknown) {
     const failure = toObserverError(error)

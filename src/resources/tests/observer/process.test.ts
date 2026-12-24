@@ -10,6 +10,8 @@ import type { FetchFn } from '../../observer/runners/openrouter'
 import { type TempStore, T0, fakeRunner, openTempStore, seedEvent, seedSession, stateCounts } from './test-support'
 import type { GateResult, SafetyGate } from '../../observer/safety-gate'
 import { ObserverError, type ObserverPrompt, type ObserverRunner, type ObserverSettings } from '../../observer/types'
+import { UNKEYED_EPOCH, formatRef, markerRefs, secretRef } from '../../redaction/redact'
+import { FAKE_SECRETS } from '../../../../test/fixtures/secrets'
 
 let temp: TempStore
 let logs: string[]
@@ -80,6 +82,53 @@ test('a second batch for the same prompt bumps the summary revision and dedupes 
   expect(second).toMatchObject({ status: 'succeeded', observations: 3, inserted: 0 })
   expect(observations()).toHaveLength(3)
   expect(summaries()).toEqual([expect.objectContaining({ prompt_number: 1, revision: 2, occurred_at: T0 + 1_030 })])
+})
+
+/** A reply that restates a secret in every field the observer writes. */
+function leakyReply(secret: string): (prompt: ObserverPrompt) => string {
+  return (prompt) => JSON.stringify({
+    observations: [{
+      type: 'discovery', title: `The key is ${secret}`, narrative: `It uses ${secret} now`, facts: [`key: ${secret}`, '98 pass'], files: [`/work/${secret}/a.ts`, 'src/a.ts'],
+      evidence: { strength: 'tool-verified', sourceEventIds: [prompt.eventIds[1]] },
+    }],
+    summary: { request: `use ${secret}`, learned: `${secret} works`, completed: `set ${secret}`, nextSteps: `rotate ${secret}` },
+  })
+}
+
+const MARKER = { hmacKey: 'ab'.repeat(32), epoch: 202610 }
+
+test('a secret the observer restates is stored, indexed and summarized as a marker under the daemon key', async () => {
+  const secret = FAKE_SECRETS.anthropic
+  const session = seedSession(temp.store, 'claude-code', 's1')
+  seedTurn(session)
+  const run = () => processSessionBatch({ db: temp.store.db, runnerFor: () => fakeRunner([leakyReply(secret)]), marker: () => MARKER, now: () => clock }, session)
+  expect(await run()).toMatchObject({ status: 'succeeded', observations: 1, inserted: 1, summary: true })
+
+  const ref = formatRef(secretRef(secret, MARKER.hmacKey), MARKER.epoch)
+  const row = observations()[0]!
+  for (const field of ['title', 'narrative', 'facts', 'files'] as const) {
+    const text = field === 'facts' || field === 'files' ? (JSON.parse(row[field] as string) as string[])[0]! : row[field] as string
+    expect(markerRefs(text).map(({ hex, epoch }) => formatRef(hex, epoch))).toEqual([ref])
+  }
+  expect((JSON.parse(row.facts as string) as string[])[1]).toBe('98 pass')
+  expect((JSON.parse(row.files as string) as string[])[1]).toBe('src/a.ts')
+  for (const field of ['request', 'learned', 'completed', 'next_steps']) expect(summaries()[0]![field]).toContain(ref)
+  expect(JSON.stringify([observations(), summaries()])).not.toContain(secret)
+  const indexed = temp.store.db.query('SELECT title, narrative, facts FROM observations_fts').all()
+  expect(JSON.stringify(indexed)).not.toContain(secret)
+  expect(temp.store.db.query("SELECT rowid FROM observations_fts WHERE observations_fts MATCH 'A1b2C3d4*'").all()).toEqual([])
+
+  // The hash is of the text as stored, so the same reply again adds nothing.
+  seedTurn(session, T0 + 1_000)
+  expect(await run()).toMatchObject({ status: 'succeeded', observations: 1, inserted: 0 })
+})
+
+test('without a marker key the secret is still replaced, under a throwaway key', async () => {
+  const session = seedSession(temp.store, 'claude-code', 's1')
+  seedTurn(session)
+  await process(fakeRunner([leakyReply(FAKE_SECRETS.anthropic)]), session)
+  expect(JSON.stringify([observations(), summaries()])).not.toContain(FAKE_SECRETS.anthropic)
+  expect(markerRefs(observations()[0]!.title as string)[0]!.epoch).toBe(UNKEYED_EPOCH)
 })
 
 test('a missing credential records the failure, leaves events retryable and calls no provider at all', async () => {
