@@ -12,6 +12,9 @@ export class SmokeError extends Error {
   }
 }
 
+/** The first event of a `claude --print` run with every tool off. The observer refuses an answer that does not say so. */
+export const STAND_IN_INIT = JSON.stringify({ type: 'system', subtype: 'init', tools: [] })
+
 export interface SmokeWorld {
   program: string
   root: string

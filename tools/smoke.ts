@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { currentPlatform } from '../src/system/platform/platform'
 import { detachPlan, spawnDetached } from '../src/controllers/update/detach'
-import { SmokeError, loadSmokePlatform } from './smoke/platform'
+import { STAND_IN_INIT, SmokeError, loadSmokePlatform } from './smoke/platform'
 import type { SmokePlatform, SmokeResult, SmokeWorld } from './smoke/platform'
 
 export { SmokeError }
@@ -289,11 +289,9 @@ function shQuote(value: string): string {
  * every other call goes to the real CLI, so version detection and MCP
  * registration keep working.
  */
-function writeObserverShim(world: SmokeWorld, realClaude: string | null): void {
-  mkdirSync(world.fakeBin, { recursive: true, mode: 0o700 })
-  if (realClaude === null) throw new SmokeError('setup', 'claude is not on PATH; the workflow installs it before the smoke')
+export function shellStandIn(marker: string, realClaude: string): string {
   const delegate = `exec ${shQuote(realClaude)} "$@"`
-  const text = [
+  return [
     '#!/bin/sh',
     'set -eu',
     'if [ "${1:-}" != "--print" ]; then',
@@ -308,13 +306,19 @@ function writeObserverShim(world: SmokeWorld, realClaude: string | null): void {
     'if [ -z "$id" ] || [ -z "$text" ]; then',
     '  exit 1',
     'fi',
-    `payload='{"observations":[{"type":"discovery","title":"Smoke event ${world.marker}","narrative":"'"$text"'","facts":["${world.marker}"],"files":[],"evidence":{"strength":"interpretation","sourceEventIds":["'"$id"'"]},"relations":[]}],"summary":null}'`,
+    `payload='{"observations":[{"type":"discovery","title":"Smoke event ${marker}","narrative":"'"$text"'","facts":["${marker}"],"files":[],"evidence":{"strength":"interpretation","sourceEventIds":["'"$id"'"]},"relations":[]}],"summary":null}'`,
     `escaped=$(printf '%s' "$payload" | sed -e 's/\\\\/\\\\\\\\/g' -e 's/"/\\\\"/g')`,
+    `printf '%s\\n' '${STAND_IN_INIT}'`,
     `printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","modelUsage":{"claude-haiku":{}}}\\n' "$escaped"`,
     '',
   ].join('\n')
+}
+
+function writeObserverShim(world: SmokeWorld, realClaude: string | null): void {
+  mkdirSync(world.fakeBin, { recursive: true, mode: 0o700 })
+  if (realClaude === null) throw new SmokeError('setup', 'claude is not on PATH; the workflow installs it before the smoke')
   const path = join(world.fakeBin, 'claude')
-  writeFileSync(path, text, { mode: 0o755 })
+  writeFileSync(path, shellStandIn(world.marker, realClaude), { mode: 0o755 })
   chmodSync(path, 0o755)
 }
 

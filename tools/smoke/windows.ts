@@ -15,7 +15,7 @@ import { join, win32 } from 'node:path'
 import { TASK_NAME, taskConfigPath } from '../../src/controllers/install/service/scheduled-task-service'
 import { windowsSystemTool } from '../../src/controllers/install/windows-system-path'
 import { windowsLeftoversScript, windowsNewShellScript } from './command'
-import { SmokeError } from './platform'
+import { STAND_IN_INIT, SmokeError } from './platform'
 import type { SmokePlatform, SmokeResult, SmokeWorld } from './platform'
 
 export const PYWINPTY_VERSION = '2.0.15'
@@ -94,6 +94,7 @@ export function observerShimSource(marker: string, realClaude: string): string {
     '  }],',
     '  summary: null,',
     '}',
+    `process.stdout.write(${JSON.stringify(`${STAND_IN_INIT}\n`)})`,
     'process.stdout.write(`${JSON.stringify({ type: "result", subtype: "success", is_error: false, result: JSON.stringify(payload), modelUsage: { "claude-haiku": {} } })}\\n`)',
     '',
   ].join('\n')
