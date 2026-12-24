@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { RestoreStatus } from '../../../../dashboard/src/lib/types'
-import { type Route, fakeDaemon, useDom } from '../test/dom'
+import { type Route, fakeDaemon, useDom, watchDownloads } from '../test/dom'
 
 useDom()
 
@@ -15,7 +15,7 @@ async function open(start: RestoreStatus) {
   const { fireEvent, render, waitFor } = await import('@testing-library/react/pure')
   const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
   const { BackupPage } = await import('../../../../dashboard/src/pages/backup')
-  const world = { now: start, drop: 0 }
+  const world = { now: start, drop: 0, ticket: { body: { ticket: 'one-use', expiresInMs: 60_000 } } as Route }
   const daemon = fakeDaemon({
     '/restore/status': (): Route => {
       if (world.drop > 0) {
@@ -30,6 +30,7 @@ async function open(start: RestoreStatus) {
       return { status: 202, body: { started: true } }
     },
     '/central/status': { body: { role: 'local' } },
+    '/dashboard/download': (): Route => world.ticket,
   })
   globalThis.fetch = daemon.fetch as typeof fetch
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -37,7 +38,7 @@ async function open(start: RestoreStatus) {
   const says = (text: string | RegExp): boolean => screen.queryAllByText(text).length > 0
   const asked = (): number => daemon.calls.filter((call) => call.path === '/restore/status').length
   const disabled = (name: string): boolean => (screen.getByRole('button', { name }) as HTMLButtonElement).disabled
-  return { screen, world, client, says, asked, disabled, fireEvent, waitFor }
+  return { screen, world, client, says, asked, disabled, fireEvent, waitFor, calls: daemon.calls }
 }
 
 const PATIENT = { timeout: 5_000 }
@@ -105,3 +106,27 @@ test('a restore the page lost sight of is picked up again when the daemon answer
   world.now = DONE
   await waitFor(() => expect(says('the old store is kept')).toBe(true), PATIENT)
 }, 25_000)
+
+test('Download a backup asks for a ticket and hands the file to the browser, which never puts it in the page', async () => {
+  const { screen, says, calls, fireEvent, waitFor } = await open(status({}))
+  const started = watchDownloads()
+  fireEvent.click(await screen.findByRole('button', { name: 'Download a backup' }))
+  await waitFor(() => expect(started).toEqual([{ href: '/backup?ticket=one-use', download: true }]))
+  expect(calls.filter((call) => call.method === 'POST')).toEqual([{ path: '/dashboard/download', method: 'POST', body: { path: '/backup' } }])
+  // The page itself never asks for the file: a backup can be larger than a tab may hold.
+  expect(calls.some((call) => call.path.startsWith('/backup'))).toBe(false)
+  expect(document.querySelectorAll('a[download]').length).toBe(0)
+  expect(says(/did not answer/)).toBe(false)
+})
+
+test('a download that cannot start says why, and none can start while a restore runs', async () => {
+  const { screen, world, says, fireEvent, waitFor } = await open(status({}))
+  const started = watchDownloads()
+  world.ticket = { status: 500, body: { error: 'internal error' } }
+  fireEvent.click(await screen.findByRole('button', { name: 'Download a backup' }))
+  await waitFor(() => expect(says('internal error')).toBe(true))
+  expect(started).toEqual([])
+  screen.unmount()
+  const busy = await open(RUNNING)
+  await busy.waitFor(() => expect(busy.disabled('Download a backup')).toBe(true))
+})

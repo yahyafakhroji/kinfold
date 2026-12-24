@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, expect, test } from 'bun:test'
-import { rmSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DASHBOARD_SESSIONS_FILE } from '../../dashboard/auth'
 import { type TempStore, openTempStore } from '../../../resources/tests/observer/test-support'
@@ -232,12 +232,9 @@ test('a cookie GET that changes something is refused from a page on another 127.
     expect((await fromPage(path, { referer: `${rig.origin}.evil.example/` })).status).toBe(403)
   }
   expect(rig.logs.filter((line) => line.startsWith('backup written'))).toEqual([])
-  // Our own page: the Download link is a same-origin navigation, and the page's fetches carry its header.
+  // Our own page: the browser reports a same-origin request, and the page's fetches carry its header.
   const ownPage: Record<string, string>[] = [{ 'sec-fetch-site': 'same-origin' }, { referer: `${rig.origin}/dashboard/` }]
   for (const headers of ownPage) {
-    const download = await fromPage('/backup', headers)
-    expect(download.status).toBe(200)
-    await download.arrayBuffer()
     expect((await fromPage('/update', headers)).status).toBe(200)
     expect((await fromPage('/central/status?check=1', headers)).status).toBe(200)
     // Past the check: the made-up preset is refused by the route itself, so this lists nothing.
@@ -247,6 +244,38 @@ test('a cookie GET that changes something is refused from a page on another 127.
   // Reads that change nothing, and the token, are as before.
   expect((await fromPage('/data/size', { 'sec-fetch-site': 'same-site' })).status).toBe(200)
   expect((await rig.bearer('GET', '/update')).status).toBe(200)
+})
+
+test('a signed-in browser downloads a file only with a ticket the page asked for, and each ticket works once', async () => {
+  const cookie = await rig.login()
+  const other = await rig.login()
+  const navigate = (path: string, as: string = cookie): Promise<Response> => rig.page('GET', path, { cookie: as, bare: true, headers: { 'sec-fetch-site': 'same-origin' } })
+  mkdirSync(join(temp.dataDir, 'logs'), { recursive: true })
+  writeFileSync(join(temp.dataDir, 'logs', 'daemon.log'), 'a line\n')
+  for (const path of ['/backup', '/dashboard/daemon-log']) {
+    for (const wrong of [path, `${path}?ticket=`, `${path}?ticket=${'Z'.repeat(43)}`]) expect({ wrong, status: (await navigate(wrong)).status }).toEqual({ wrong, status: 401 })
+    const link = `${path}?ticket=${await rig.ticket(path, cookie)}`
+    const first = await navigate(link)
+    expect({ path, status: first.status }).toEqual({ path, status: 200 })
+    expect(first.headers.get('content-disposition')).toStartWith('attachment; ')
+    await first.arrayBuffer()
+    expect((await navigate(link)).status).toBe(401)
+    expect((await navigate(`${path}?ticket=${await rig.ticket(path, cookie)}`, other)).status).toBe(401)
+  }
+  // A backup, which is recorded, is refused to a page on another port even with a ticket.
+  expect((await rig.page('GET', `/backup?ticket=${await rig.ticket('/backup', cookie)}`, { cookie, bare: true, headers: { 'sec-fetch-site': 'same-site' } })).status).toBe(403)
+  expect((await navigate(`/backup?ticket=${await rig.ticket('/dashboard/daemon-log', cookie)}`)).status).toBe(401)
+  // The log names the route, never the ticket.
+  expect(rig.logs.join('\n')).not.toContain('ticket=')
+})
+
+test('a ticket is for the two files only, and asking for one needs the page', async () => {
+  const cookie = await rig.login()
+  for (const body of [{}, { path: '/data/size' }, { path: '/backup', extra: 1 }, { path: 7 }]) expect((await rig.page('POST', '/dashboard/download', { cookie, body })).status).toBe(400)
+  expect((await rig.page('GET', '/dashboard/download', { cookie })).status).toBe(405)
+  expect((await rig.page('POST', '/dashboard/download', { cookie, body: { path: '/backup' }, bare: true })).status).toBe(403)
+  expect((await rig.page('POST', '/dashboard/download', { body: { path: '/backup' } })).status).toBe(401)
+  expect((await rig.bearer('POST', '/dashboard/download', { path: '/backup' })).status).toBe(401)
 })
 
 test('a dashboard rebuilt while the daemon runs is served under its new file names, and a made-up name lists nothing', () => {

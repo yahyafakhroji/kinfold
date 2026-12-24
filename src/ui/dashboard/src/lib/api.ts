@@ -59,6 +59,22 @@ export function uploadFile<T>(path: string, file: Blob): Promise<T> {
   return request<T>(path, { method: 'POST', headers: { 'x-sam-request': '1', 'content-type': 'application/octet-stream' }, body: file })
 }
 
+/**
+ * Starts a browser download of a file the daemon offers. The browser writes it
+ * to disk as it arrives, so a large backup never sits in the page's memory; the
+ * page only fetches the one-use ticket such a request needs, since a download
+ * carries none of the page's headers.
+ */
+export async function downloadFile(path: '/backup' | '/dashboard/daemon-log'): Promise<void> {
+  const { ticket } = await api<{ ticket: string }>('POST', '/dashboard/download', { path })
+  const link = document.createElement('a')
+  link.href = `${path}?ticket=${encodeURIComponent(ticket)}`
+  link.download = ''
+  document.body.append(link)
+  link.click()
+  link.remove()
+}
+
 /** How soon a page left open notices that its `kinfold dashboard` ended. */
 export const STATE_EVERY_MS = 5_000
 

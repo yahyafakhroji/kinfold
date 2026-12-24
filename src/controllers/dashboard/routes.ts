@@ -12,7 +12,7 @@ import { join } from 'node:path'
 import type { Parsed } from '../../resources/context/types'
 import { isRecord } from '../../system/contract/event'
 import { type EmbeddedAssets, embeddedAssets, safeDashboardName } from '../../system/runtime/embedded'
-import { isOwnPageRequest } from './access'
+import { DOWNLOADS, isOwnPageRequest } from './access'
 import { IMMUTABLE_ASSET_CACHE } from './headers'
 import { APP_ASSETS, APP_DIST, ASSET_NAME, listAssets } from './app-files'
 import { type DashboardAuth, type LeaseMode, clearedSessionCookie, sessionCookie, sessionFromCookie } from './auth'
@@ -198,6 +198,20 @@ function logout(request: Request, deps: DashboardDeps): Response {
   return new Response(null, { status: 204, headers: { 'set-cookie': clearedSessionCookie() } })
 }
 
+export function parseDownloadRequest(body: unknown): Parsed<string> {
+  if (!isRecord(body) || typeof body.path !== 'string' || !DOWNLOADS.has(body.path) || Object.keys(body).length !== 1) return { ok: false, error: `body must be {"path": "<${[...DOWNLOADS].join(' or ')}>"}` }
+  return { ok: true, value: body.path }
+}
+
+/** The page asks here with its own headers, then sends the browser to the file with the ticket in the address. */
+async function downloadTicket(request: Request, deps: DashboardDeps): Promise<Response> {
+  const body = await deps.readBody()
+  const path = body.ok ? parseDownloadRequest(body.value) : body
+  if (!path.ok) return json(400, { error: path.error })
+  const issued = deps.auth.issueDownload(sessionFromCookie(request.headers.get('cookie')), path.value)
+  return issued === null ? json(401, { error: 'unauthorized' }) : json(200, issued)
+}
+
 export function parseCodeRequest(body: unknown): Parsed<string> {
   if (!isRecord(body) || typeof body.lease !== 'string' || Object.keys(body).length !== 1) return { ok: false, error: 'body must be {"lease": "<lease id>"}' }
   return { ok: true, value: body.lease }
@@ -275,6 +289,7 @@ export async function dashboardRoute(request: Request, path: string, deps: Dashb
   if (path === '/dashboard/claim') return onlyPost(request, () => claim(request, deps))
   if (path === '/dashboard/session') return onlyPost(request, () => createSession(request, deps))
   if (path === '/dashboard/logout') return logout(request, deps)
+  if (path === '/dashboard/download') return onlyPost(request, () => downloadTicket(request, deps))
   if (path === '/dashboard/device-activity') return onlyGet(request, () => json(200, { rows: deps.deviceActivity?.() ?? [] }))
   if (path === '/dashboard/daemon-log') return request.method === 'GET' ? daemonLog(deps.daemonLogPath) : json(405, { error: 'method not allowed' })
   if (path === '/dashboard/login') return onlyGet(request, () => file('login.html', assets))

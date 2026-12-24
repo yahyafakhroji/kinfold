@@ -11,7 +11,10 @@
 // made under is live. A lapse is not a revocation: the command that made the
 // id can renew it after a daemon restart longer than 15 s or a suspended
 // terminal, and its sessions count again; only the id's holder knows it.
-// Releasing the lease (or --close) ends its sessions for good. Codes live in memory;
+// Releasing the lease (or --close) ends its sessions for good. A file the page
+// offers is a plain browser download, so a backup of any size goes to disk and
+// never through the page; the page first asks for a ticket (60 s, single use)
+// bound to its session and that one file. Codes and tickets live in memory;
 // sessions and leases are also kept in <data>/dashboard-sessions.json (0600)
 // so the daemon restart an update causes does not close the dashboard
 // mid-install. Codes and sessions are keyed by the SHA-256 of the secret, so a
@@ -26,12 +29,15 @@ import { writeFileAtomic } from '../../system/fs/atomic'
 export const LOGIN_CODE_TTL_MS = 60_000
 export const PENDING_SIGN_IN_TTL_MS = 60_000
 export const SESSION_TTL_MS = 43_200_000
+/** The browser starts the download at once; how long the file then takes does not count. */
+export const DOWNLOAD_TICKET_TTL_MS = 60_000
 export const LIVE_LEASE_TTL_MS = 15_000
 export const PRINT_LEASE_TTL_MS = 43_200_000
 export const SESSION_COOKIE = 'sam_session'
 export const MAX_LOGIN_CODES = 16
 export const MAX_SESSIONS = 64
 export const MAX_LEASES = 16
+export const MAX_DOWNLOAD_TICKETS = 16
 const SECRET_BYTES = 32
 const SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/
 const DIGEST_PATTERN = /^[0-9a-f]{64}$/
@@ -119,6 +125,11 @@ export interface IssuedCode {
   expiresInMs: number
 }
 
+export interface IssuedTicket {
+  ticket: string
+  expiresInMs: number
+}
+
 export interface DashboardAuth {
   /** Starts or renews a lease; null for a malformed id or when MAX_LEASES live leases are already held. */
   holdLease(id: string, mode: LeaseMode): { ttlMs: number } | null
@@ -150,6 +161,10 @@ export interface DashboardAuth {
   redeemCode(code: string): string | null
   hasSession(secret: string | null): boolean
   endSession(secret: string | null): void
+  /** A single-use ticket for one download by this session, or null without a live one; the oldest outstanding ticket is dropped past the cap. */
+  issueDownload(secret: string | null, path: string): IssuedTicket | null
+  /** True once for a ticket this session asked for, for this path. The ticket is gone either way. */
+  redeemDownload(secret: string | null, path: string, ticket: string | null): boolean
   /** Writes the leases' latest expiry if a renewal is unwritten; the daemon calls it on stop, since renewals are not written one by one. */
   flush(): void
 }
@@ -177,6 +192,7 @@ export function createDashboardAuth(now: () => number = Date.now, store: Session
   let codes = new Map<string, { expiresAt: number; lease: string }>()
   // Keyed by lease, newest last; holds the claim secret's digest, never the secret.
   let offers = new Map<string, { expiresAt: number; claimDigest: Buffer }>()
+  let downloads = new Map<string, { expiresAt: number; session: string; path: string }>()
   // Sessions a released lease ended, kept until they would have expired so their page can say the dashboard closed. Memory only.
   let closedSessions = new Map<string, { expiresAt: number }>()
   let sessions = without(saved.sessions, (_, record) => record.expiresAt <= now())
@@ -205,6 +221,11 @@ export function createDashboardAuth(now: () => number = Date.now, store: Session
     codes = without(codes, (_, record) => ended.has(record.lease))
     save()
     return before - sessions.size
+  }
+  const hasSession = (secret: string | null): secret is string => {
+    if (!valid(secret)) return false
+    const record = sessions.get(digest(secret))
+    return record !== undefined && record.expiresAt > now() && leaseLive(record.lease)
   }
   return {
     holdLease: (id, mode) => {
@@ -261,11 +282,7 @@ export function createDashboardAuth(now: () => number = Date.now, store: Session
       if (record !== undefined && record.expiresAt > now()) return leaseLive(record.lease) ? 'live' : 'closed'
       return (closedSessions.get(key)?.expiresAt ?? 0) > now() ? 'closed' : 'none'
     },
-    hasSession: (secret) => {
-      if (!valid(secret)) return false
-      const record = sessions.get(digest(secret))
-      return record !== undefined && record.expiresAt > now() && leaseLive(record.lease)
-    },
+    hasSession,
     endSession: (secret) => {
       if (!valid(secret)) return
       const key = digest(secret)
@@ -274,6 +291,19 @@ export function createDashboardAuth(now: () => number = Date.now, store: Session
         sessions = kept
         save()
       }
+    },
+    issueDownload: (secret, path) => {
+      if (!hasSession(secret)) return null
+      const ticket = newSecret()
+      downloads = new Map([...pruned(downloads, now(), MAX_DOWNLOAD_TICKETS), [digest(ticket), { expiresAt: now() + DOWNLOAD_TICKET_TTL_MS, session: digest(secret), path }]])
+      return { ticket, expiresInMs: DOWNLOAD_TICKET_TTL_MS }
+    },
+    redeemDownload: (secret, path, ticket) => {
+      if (!valid(ticket)) return false
+      const key = digest(ticket)
+      const issued = downloads.get(key)
+      downloads = without(downloads, (other) => other === key)
+      return issued !== undefined && issued.expiresAt > now() && issued.path === path && hasSession(secret) && issued.session === digest(secret)
     },
     flush: () => {
       if (unsaved) save()

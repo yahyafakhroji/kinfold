@@ -4,7 +4,7 @@
 // device's own link to the hub is shown above it. The daemon's raw log is a
 // download for anyone who needs more.
 
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { Download } from 'lucide-react'
 import { type ListColumn, ListView } from '../components/list-view'
@@ -16,7 +16,7 @@ import { Select } from '../components/ui/input'
 import { Notice } from '../components/ui/notice'
 import { KIND_LABELS, activitySentence } from '../lib/activity'
 import { deviceNotice } from '../lib/central'
-import { get } from '../lib/api'
+import { downloadFile, errorText, get } from '../lib/api'
 import { agentName, ago, deviceName, plural, when } from '../lib/format'
 import { type ListSearch, withFilter } from '../lib/list-search'
 import { useCentral, useDeviceNames } from '../lib/queries'
@@ -55,6 +55,7 @@ function DeviceEvents() {
 export function ActivityPage() {
   const search = useSearch({ strict: false }) as ListSearch
   const navigate = useNavigate()
+  const download = useMutation({ mutationFn: () => downloadFile('/dashboard/daemon-log') })
   const { names } = useDeviceNames()
   const onSearch = (next: ListSearch, how?: { replace: boolean }): void => void navigate({ to: '/activity', search: next, ...how })
   const columns: ListColumn<ActivityRow>[] = [
@@ -65,10 +66,11 @@ export function ActivityPage() {
     <>
       <PageHeader
         title="Activity"
-        aside={<Button asChild variant="quiet" size="sm"><a href="/dashboard/daemon-log" download><Download aria-hidden="true" className="h-3.5 w-3.5" />Download the daemon log</a></Button>}
+        aside={<Button size="sm" disabled={download.isPending} onClick={() => download.mutate()}><Download aria-hidden="true" className="h-3.5 w-3.5" />Download the daemon log</Button>}
       >
         What Kinfold did for your agents, and the things you did here. Kept for 90 days.
       </PageHeader>
+      {download.isError ? <Notice tone="bad" className="mb-5">{errorText(download.error)}</Notice> : null}
       <ThisDevice />
       <ListView
         noun="events"

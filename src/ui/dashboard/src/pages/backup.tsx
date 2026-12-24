@@ -13,7 +13,7 @@ import { Button } from '../components/ui/button'
 import { Card, CardTitle } from '../components/ui/card'
 import { Input } from '../components/ui/input'
 import { Notice } from '../components/ui/notice'
-import { ApiError, api, errorText, get, uploadFile } from '../lib/api'
+import { ApiError, api, downloadFile, errorText, get, uploadFile } from '../lib/api'
 import { ago, dateOnly } from '../lib/format'
 import { useHubOnly } from '../lib/queries'
 import { MISSED_POLLS, type RestoreFlow, STATUS_POLL_MS, canRestore, describeManifest, restoreBody, stepText, uploadedRestore } from '../lib/restore'
@@ -53,16 +53,18 @@ async function follow(onStep: (text: string) => void, onStatus: (status: Restore
   }
 }
 
-function BackUp({ lastBackupAt }: { lastBackupAt: number | null | undefined }) {
+function BackUp({ lastBackupAt, busy }: { lastBackupAt: number | null | undefined; busy: boolean }) {
+  const download = useMutation({ mutationFn: () => downloadFile('/backup') })
   return (
     <Card aria-label="Back up">
       <CardTitle>Back up</CardTitle>
       <p className="text-sm leading-relaxed">One file holding everything Kinfold remembers. Your agents keep working while it is written.</p>
       <p className="mt-2 text-sm leading-relaxed text-muted">If this memory is encrypted, the file is too, and restoring it needs your recovery code. Keep that code somewhere other than this computer; kinfold key show-recovery prints it.</p>
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <Button asChild variant="primary"><a href="/backup" download><Download aria-hidden="true" className="h-4 w-4" />Download a backup</a></Button>
+        <Button variant="primary" disabled={busy || download.isPending} onClick={() => download.mutate()}><Download aria-hidden="true" className="h-4 w-4" />Download a backup</Button>
         <span className="text-sm text-muted">{lastBackupAt === null ? 'No backup made yet.' : lastBackupAt !== undefined ? `Last backup ${ago(lastBackupAt)}.` : ''}</span>
       </div>
+      {download.isError ? <Notice tone="bad" className="mt-3">{errorText(download.error)}</Notice> : null}
     </Card>
   )
 }
@@ -234,7 +236,7 @@ export function BackupPage() {
       {hubOnly ? <Notice>This device uses memory kept on {hub}. Back it up and restore it there, in that computer's dashboard.</Notice> : (
         <>
           {status.data !== undefined && pageTells ? <Progress status={status.data} error={status.error} sawRunning={sawRunning} /> : null}
-          <BackUp lastBackupAt={status.data?.lastBackupAt} />
+          <BackUp lastBackupAt={status.data?.lastBackupAt} busy={card.busy} />
           <Restore {...card} />
           {status.data?.kept !== null && status.data?.kept !== undefined ? <SwitchBack replacedAt={status.data.kept.replacedAt} {...card} /> : null}
         </>

@@ -18,6 +18,10 @@ export interface DashboardRig {
   bearer: (method: string, path: string, body?: unknown) => Promise<Response>
   /** Runs the whole login as `kinfold dashboard --print` would: a lease, a code with the token, then a session with the code; returns the cookie pair. */
   login: () => Promise<string>
+  /** A one-use ticket for a file, as the page asks for it before it starts the download. */
+  ticket: (path: string, cookie: string) => Promise<string>
+  /** The download as the browser sends it: a same-origin navigation with the ticket in the address, and none of the page's own headers. */
+  download: (path: string, cookie: string) => Promise<Response>
   /** A lease held as --print holds it, then one login code under it. */
   issueCode: () => Promise<{ code: string }>
   stop: () => Promise<void>
@@ -70,5 +74,12 @@ export function startRig(dataDir: string, options: Partial<DaemonOptions> = {}):
     if (session.status !== 204) throw new Error(`session answered ${session.status}`)
     return cookiePair(session.headers.get('set-cookie'))
   }
-  return { daemon, token, logs, origin, url, page, bearer, issueCode, login, stop: () => daemon.stop() }
+  const ticket = async (path: string, cookie: string): Promise<string> => {
+    const issued = await page('POST', '/dashboard/download', { cookie, body: { path } })
+    if (issued.status !== 200) throw new Error(`download ticket answered ${issued.status}`)
+    return ((await issued.json()) as { ticket: string }).ticket
+  }
+  const download = async (path: string, cookie: string): Promise<Response> =>
+    page('GET', `${path}?ticket=${await ticket(path, cookie)}`, { cookie, bare: true, headers: { 'sec-fetch-site': 'same-origin' } })
+  return { daemon, token, logs, origin, url, page, bearer, issueCode, login, ticket, download, stop: () => daemon.stop() }
 }

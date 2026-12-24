@@ -9,7 +9,9 @@
 // check calls the hub, the model list starts a CLI), and the cookie's SameSite
 // rule ignores the port, so a page on another 127.0.0.1 port could send them
 // with the cookie. Those GETs must come from our own origin as the browser
-// itself reports it.
+// itself reports it. The two files the page offers are browser downloads,
+// which carry none of the page's headers, so each also needs a one-use ticket
+// the page asked for.
 
 import { type DashboardAuth, sessionFromCookie } from './auth'
 
@@ -48,6 +50,9 @@ export function isStateChanging(method: string): boolean {
   return !SAFE_METHODS.has(method)
 }
 
+/** The files the page offers. With the cookie each needs `?ticket=`; the CLI's token needs none. */
+export const DOWNLOADS: ReadonlySet<string> = new Set(['/backup', '/dashboard/daemon-log'])
+
 /** GETs with a side effect: /backup snapshots the store and records a backup, /update shows its banner once, /central/status?check=1 calls the hub, /observer/models starts an agent's CLI or asks a model service. */
 const SIDE_EFFECT_READS = new Set(['/backup', '/update', '/central/status', '/observer/models'])
 
@@ -55,8 +60,8 @@ const SIDE_EFFECT_READS = new Set(['/backup', '/update', '/central/status', '/ob
  * Whether a GET came from our own page. Sec-Fetch-Site is set by the browser
  * and a page cannot change it; a page on another port of 127.0.0.1 reads
  * `same-site`, never `same-origin`. A browser too old to send it must show
- * our page's header and Origin, or a Referer on our origin (the Download
- * link is a plain navigation, which carries neither of the first two).
+ * our page's header and Origin, or a Referer on our origin (a
+ * download is a plain navigation, which carries neither of the first two).
  */
 export function isOwnPageRead(request: Request, port: number): boolean {
   const site = request.headers.get('sec-fetch-site')
@@ -82,10 +87,13 @@ export function checkAccess(request: Request, access: Access, deps: AccessDeps):
     if (access === 'cookie' || !deps.hasToken(authorization)) return { ok: false, status: 401, error: 'unauthorized' }
     return { ok: true, via: 'token' }
   }
-  if (access === 'token' || !deps.auth.hasSession(sessionFromCookie(request.headers.get('cookie')))) {
-    return { ok: false, status: 401, error: 'unauthorized' }
-  }
+  const session = sessionFromCookie(request.headers.get('cookie'))
+  if (access === 'token' || !deps.auth.hasSession(session)) return { ok: false, status: 401, error: 'unauthorized' }
   if (isStateChanging(request.method) && !isOwnPageRequest(request, deps.port)) return { ok: false, status: 403, error: 'forbidden origin' }
-  if (!isStateChanging(request.method) && SIDE_EFFECT_READS.has(new URL(request.url).pathname) && !isOwnPageRead(request, deps.port)) return { ok: false, status: 403, error: 'forbidden origin' }
+  const url = new URL(request.url)
+  if (!isStateChanging(request.method) && SIDE_EFFECT_READS.has(url.pathname) && !isOwnPageRead(request, deps.port)) return { ok: false, status: 403, error: 'forbidden origin' }
+  if (!isStateChanging(request.method) && DOWNLOADS.has(url.pathname) && !deps.auth.redeemDownload(session, url.pathname, url.searchParams.get('ticket'))) {
+    return { ok: false, status: 401, error: 'this download was already started or waited too long; start it again from the dashboard' }
+  }
   return { ok: true, via: 'cookie' }
 }
