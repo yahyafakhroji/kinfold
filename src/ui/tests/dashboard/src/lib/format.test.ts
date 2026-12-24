@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { agentName, ago, bytes, deviceName, measuredSentence, savedLabel, tokens, when } from '../../../../dashboard/src/lib/format'
+import { agentName, ago, bytes, deviceName, measuredSentence, savedLabel, tokens, visibleText, when } from '../../../../dashboard/src/lib/format'
 
 test('token figures are rounded to what a reader takes in', () => {
   expect([tokens(181_937), tokens(14_049), tokens(3_215), tokens(412)]).toEqual(['182,000', '14,000', '3,220', '412'])
@@ -53,4 +53,12 @@ test('every agent Kinfold has a profile for reads by its own name, not its id', 
 
 test('a device that was not recorded says since when Kinfold records it', () => {
   expect(deviceName(null, new Map(), null, new Date(2026, 10, 17).getTime())).toBe('Not recorded before Nov 17, 2026')
+})
+
+test('stored text loses the characters that hide or reorder it, and keeps its lines and its scripts', () => {
+  expect(visibleText('a\u202Eb')).toBe('ab')
+  expect(visibleText('\u061C\u200Ba\u200E\u200F\u202A\u202B\u202C\u202D\u2060\u2066\u2067\u2068\u2069\uFEFFb')).toBe('ab')
+  expect(visibleText('one\n\ttwo')).toBe('one\n\ttwo')
+  // Joiners are part of how emoji families and Persian words are written; Arabic and Hebrew letters stay as they are.
+  for (const text of ['👨\u200D👩\u200D👧', 'می\u200Cخواهم', 'שלום']) expect(visibleText(text)).toBe(text)
 })

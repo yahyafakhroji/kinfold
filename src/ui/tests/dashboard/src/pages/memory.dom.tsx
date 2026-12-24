@@ -93,3 +93,23 @@ test('forgetting leaves the panel alone when another memory was opened meanwhile
   await waitFor(() => expect(screen.queryAllByRole('button', { name: 'Memory number 1' }).length).toBe(0))
   expect(screen.getByText('Body of 2')).toBeDefined()
 })
+
+/** What a model could have copied out of tool output: a right-to-left override in the middle. */
+const turned = (text: string): string => `${text} \u202Edesrever`
+const straight = (text: string): string => `${text} desrever`
+
+test('no stored text on the Memory page can reorder what stands around it', async () => {
+  const hostile = { ...memory(1), title: turned('title'), narrative: turned('narrative'), facts: [turned('fact')], files: [turned('file')], projectName: turned('project'), links: [{ id: 2, kind: 'confirms', direction: 'outgoing', title: turned('linked') }] }
+  const { screen } = await open('/memory?open=1', {
+    '/memory/list/memories': { body: { rows: [{ ...row(1), title: turned('title'), project: turned('project') }], total: 1, page: 1, pageSize: 50, sort: 'age', dir: 'desc' } },
+    '/memory/observations/1': { body: hostile },
+    '/memory/facets': { body: { projects: [{ value: 'p', label: turned('filter'), observations: 1 }], hosts: [], types: [] } },
+  })
+  await screen.findByText(straight('narrative'))
+  await screen.findByText(straight('filter'))
+  expect(document.body.textContent).not.toContain('\u202E')
+  for (const text of ['title', 'narrative', 'fact', 'file', 'project', 'linked']) {
+    const found = screen.getAllByText(straight(text))
+    expect({ text, isolated: found.every((element) => element.tagName === 'BDI') }).toEqual({ text, isolated: true })
+  }
+})

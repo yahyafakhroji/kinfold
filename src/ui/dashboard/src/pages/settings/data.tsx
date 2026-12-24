@@ -9,7 +9,7 @@ import { Input, Select } from '../../components/ui/input'
 import { Notice } from '../../components/ui/notice'
 import { Skeleton } from '../../components/ui/skeleton'
 import { api, errorText, get } from '../../lib/api'
-import { bytes, count } from '../../lib/format'
+import { bytes, count, visibleText } from '../../lib/format'
 import { describeCounts } from '../../lib/purge'
 import { recordsRemoved, useFacets, useHubOnly } from '../../lib/queries'
 import { Field, HubOnlyNote, Section } from './section'
@@ -151,7 +151,7 @@ function PurgeBlock({ disabled }: { disabled: boolean }) {
             <Field label="Project" htmlFor="purge-value">
               <Select id="purge-value" className="w-full" value={value} disabled={disabled} onChange={(event) => { setValue(event.target.value); setPreview(null) }}>
                 <option value="">Choose a project</option>
-                {projects.map((project) => <option key={project.value} value={project.value}>{project.label}</option>)}
+                {projects.map((project) => <option key={project.value} value={project.value}>{visibleText(project.label)}</option>)}
               </Select>
             </Field>
           ) : (

@@ -12,6 +12,7 @@ import { useEffect, useRef } from 'react'
 import { AgentFilter, DeviceFilter, ProjectFilter } from '../components/filters'
 import { type ListColumn, ListView } from '../components/list-view'
 import { PageHeader } from '../components/page'
+import { Stored } from '../components/stored'
 import { Badge } from '../components/ui/badge'
 import { Button } from '../components/ui/button'
 import { Info } from '../components/ui/info'
@@ -40,7 +41,7 @@ export function SessionsPage() {
   const onSearch = (next: ListSearch, how?: { replace: boolean }): void => void navigate({ to: '/sessions', search: next, ...how })
   const columns: ListColumn<SessionRow>[] = [
     { id: 'started', header: 'Started', sort: 'started', cell: (row) => <span className="whitespace-nowrap tabular-nums">{when(row.startedAt)}</span> },
-    { id: 'project', header: 'Project', sort: 'project', cell: (row) => <span className="font-medium">{row.project}</span> },
+    { id: 'project', header: 'Project', sort: 'project', cell: (row) => <span className="font-medium"><Stored text={row.project} /></span> },
     { id: 'agent', header: 'Agent', sort: 'agent', cell: (row) => agentName(row.host) },
     ...(central ? [{ id: 'device', header: 'Device', sort: 'device', wide: true, cell: (row: SessionRow) => deviceName(row.device, names, here, since) }] : []),
     { id: 'prompts', header: 'Prompts', sort: 'prompts', className: 'tabular-nums', cell: (row) => count(row.prompts) },
@@ -79,7 +80,7 @@ function useSession(id: number) {
 
 function SessionTitle({ id }: { id: number }) {
   const session = useSession(id).data
-  return <>{session === undefined ? 'Session' : `${session.project} · ${agentName(session.host)}`}</>
+  return session === undefined ? <>Session</> : <><Stored text={session.project} /> · {agentName(session.host)}</>
 }
 
 function SessionSubtitle({ id }: { id: number }) {
@@ -91,11 +92,10 @@ function SessionSubtitle({ id }: { id: number }) {
 
 export function SessionFullPage() {
   const { id } = useParams({ strict: false }) as { id: number }
-  const session = useSession(id).data
   return (
     <div className="mx-auto max-w-3xl">
       <p className="mb-3 text-sm"><Link to="/sessions" className="text-accent hover:underline">← All sessions</Link></p>
-      <PageHeader title={session === undefined ? 'Session' : `${session.project} · ${agentName(session.host)}`}><SessionSubtitle id={id} /></PageHeader>
+      <PageHeader title={<SessionTitle id={id} />}><SessionSubtitle id={id} /></PageHeader>
       <SessionDetail id={id} scroll="window" />
     </div>
   )
@@ -197,19 +197,19 @@ function TurnCard({ turn }: { turn: SessionTurn }) {
           {turn.late ? <Badge tone="warn">Memory came late</Badge> : null}
         </span>
       </header>
-      <p className="whitespace-pre-wrap break-words">{turn.expired ? <span className="text-muted">Removed by your retention setting.</span> : turn.prompt}</p>
+      <p className="whitespace-pre-wrap break-words">{turn.expired ? <span className="text-muted">Removed by your retention setting.</span> : <Stored text={turn.prompt} />}</p>
       <Recall turn={turn} />
       {turn.reply !== null ? (
         <div className="mt-3 border-t border-border/70 pt-3">
           <div className="mb-1 text-xs text-muted">The agent replied</div>
-          <p className="line-clamp-6 whitespace-pre-wrap break-words">{turn.reply}</p>
+          <p className="line-clamp-6 whitespace-pre-wrap break-words"><Stored text={turn.reply} /></p>
         </div>
       ) : null}
       {turn.saved.length > 0 || turn.summary !== null ? (
         <div className="mt-3 text-xs text-muted">
           {turn.saved.length > 0 ? (
             <span>Saved from this turn: {turn.saved.map((memory, index) => (
-              <span key={memory.id}>{index > 0 ? ' · ' : ''}<Link to="/memory" search={{ open: memory.id }} className="text-accent hover:underline">{memory.title}</Link></span>
+              <span key={memory.id}>{index > 0 ? ' · ' : ''}<Link to="/memory" search={{ open: memory.id }} className="text-accent hover:underline"><Stored text={memory.title} /></Link></span>
             ))}</span>
           ) : null}
           {turn.summary !== null ? (
@@ -218,7 +218,7 @@ function TurnCard({ turn }: { turn: SessionTurn }) {
               <dl className="mt-2 grid gap-1 text-text">
                 {[['Asked', turn.summary.request], ['Learned', turn.summary.learned], ['Done', turn.summary.completed], ['Next', turn.summary.nextSteps]]
                   .filter((entry): entry is [string, string] => entry[1] !== null && entry[1] !== '')
-                  .map(([label, text]) => <div key={label}><dt className="inline font-medium">{label}: </dt><dd className="inline">{text}</dd></div>)}
+                  .map(([label, text]) => <div key={label}><dt className="inline font-medium">{label}: </dt><dd className="inline"><Stored text={text} /></dd></div>)}
               </dl>
             </details>
           ) : null}
@@ -236,7 +236,7 @@ function Recall({ turn }: { turn: SessionTurn }) {
     <p className="mt-2 text-xs">
       <span className="text-muted">Memory used: </span>
       {turn.recalled.map((memory, index) => (
-        <span key={`${memory.id}-${index}`}>{index > 0 ? ' · ' : ''}<Link to="/memory" search={{ open: memory.id }} className="text-accent hover:underline">{memory.title === '' ? `memory ${memory.id} (since removed)` : memory.title}</Link></span>
+        <span key={`${memory.id}-${index}`}>{index > 0 ? ' · ' : ''}<Link to="/memory" search={{ open: memory.id }} className="text-accent hover:underline">{memory.title === '' ? `memory ${memory.id} (since removed)` : <Stored text={memory.title} />}</Link></span>
       ))}
       {turn.late ? <span className="text-muted"> It arrived after the agent had started, so it was sent again with the next prompt.</span> : null}
     </p>

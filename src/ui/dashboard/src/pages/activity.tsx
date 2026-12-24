@@ -9,6 +9,7 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { Download } from 'lucide-react'
 import { type ListColumn, ListView } from '../components/list-view'
 import { PageHeader } from '../components/page'
+import { Stored } from '../components/stored'
 import { Button } from '../components/ui/button'
 import { Card, CardTitle } from '../components/ui/card'
 import { Select } from '../components/ui/input'
@@ -107,7 +108,7 @@ function ActivityDetail({ id, search }: { id: number; search: ListSearch }) {
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
         <dt className="text-muted">When</dt><dd>{when(row.at)}</dd>
         {row.host !== null ? <><dt className="text-muted">Agent</dt><dd>{agentName(row.host)}</dd></> : null}
-        {row.project !== null ? <><dt className="text-muted">Project</dt><dd>{row.project}</dd></> : null}
+        {row.project !== null ? <><dt className="text-muted">Project</dt><dd><Stored text={row.project} /></dd></> : null}
         {central && row.device !== null ? <><dt className="text-muted">Device</dt><dd>{deviceName(row.device, names, here)}</dd></> : null}
       </dl>
       {row.sessionId !== null ? <Link to="/sessions" search={{ open: row.sessionId }} className="text-accent hover:underline">Open the session</Link> : null}
