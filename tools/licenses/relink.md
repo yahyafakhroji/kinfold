@@ -1,11 +1,11 @@
 ## Rebuilding with changed LGPL libraries
 
-The programs are built from these sources. Each repository below is Kinfold's copy of the upstream one, tagged `kinfold-bun-1.4.4` at the commit used.
+The programs are built from these sources. Each repository below is Kinfold's copy of the upstream one, tagged `kinfold-bun-1.5.0` at the commit used.
 
 | Source | Commit | Copy |
 |---|---|---|
-| Bun 1.4.4 | `38afee6c84fcf48c0edb2466aa4b27d287a59c30` | https://github.com/yahyafakhroji/bun |
-| JavaScriptCore (WebKit) | `d6375c72affe0f70222cdcb45012b10f0bf3a9d5` | https://github.com/yahyafakhroji/WebKit |
+| Bun 1.5.0 | `9749a871ac9f4fec0bc51eea60116890314e5e37` | https://github.com/yahyafakhroji/bun |
+| JavaScriptCore (WebKit) | `98ba5155977261a0fdb17431816ab17b7fff031b` | https://github.com/yahyafakhroji/WebKit |
 | tinycc, plus `patches/tinycc/` in Bun | `05f0fafaa3be31e31d7b4b5c17dc60f62c991171` | https://github.com/yahyafakhroji/tinycc |
 
 ### Written offer of source
@@ -14,13 +14,13 @@ For three years from the day a Kinfold release is published, Kinfold's maintaine
 
 ### Steps
 
-1. Set up what Bun needs to build itself, including the LLVM version it names: https://github.com/yahyafakhroji/bun/blob/kinfold-bun-1.4.4/CONTRIBUTING.md
+1. Set up what Bun needs to build itself, including the LLVM version it names: https://github.com/yahyafakhroji/bun/blob/kinfold-bun-1.5.0/CONTRIBUTING.md
 2. Get Bun, and WebKit inside it:
 
    ```sh
-   git clone --branch kinfold-bun-1.4.4 https://github.com/yahyafakhroji/bun
+   git clone --branch kinfold-bun-1.5.0 https://github.com/yahyafakhroji/bun
    cd bun
-   git clone --branch kinfold-bun-1.4.4 https://github.com/yahyafakhroji/WebKit vendor/WebKit
+   git clone --branch kinfold-bun-1.5.0 https://github.com/yahyafakhroji/WebKit vendor/WebKit
    ```
 
 3. Change JavaScriptCore in `vendor/WebKit`, then build:

@@ -3,7 +3,7 @@
 ## Build from source
 
 - Kinfold is open source, so you can run it from a checkout, change it, and build your own program.
-- You need git, [Bun](https://bun.sh) 1.4.4 (the version in `.bun-version`) and a C compiler (`xcode-select --install` on macOS, `build-essential` on Debian or Ubuntu), because Kinfold builds its encryption library from pinned source.
+- You need git, [Bun](https://bun.sh) 1.5.0 (the version in `.bun-version`) and a C compiler (`xcode-select --install` on macOS, `build-essential` on Debian or Ubuntu), because Kinfold builds its encryption library from pinned source.
 
 ```sh
 git clone https://github.com/yahyafakhroji/kinfold.git

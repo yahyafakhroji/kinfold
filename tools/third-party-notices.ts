@@ -31,7 +31,7 @@ export const BUNDLED_PACKAGES: readonly string[] = [
 ]
 
 export const VENDORED_VERSIONS = {
-  bun: '1.4.4',
+  bun: '1.5.0',
   sqlite3mc: '2.6.1',
   sqliteVec: '0.1.9',
   onnxruntime: '1.26.0',

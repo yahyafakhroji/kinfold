@@ -22,9 +22,19 @@ import { uninstall } from '../../install/uninstall'
 import type { WslStatus } from '../../wsl/entry'
 import { posixOnly } from '../../../../test/platform-guards'
 
-// The real hooks, put back after each swap: mock.module lasts for the whole
-// process, and other test files use the real module.
+// The module is mocked once and answers with whatever wslHooks holds: Bun 1.5.0
+// ignores a second mock.module for a module an earlier test file imported. The
+// mock lasts for the whole process and other test files use the real hooks, so
+// each test puts them back.
 const realWsl = { ...(await import('../../wsl/entry')) }
+type WslHooks = Pick<typeof realWsl, 'wslInstall' | 'wslStatus' | 'wslUninstall'>
+let wslHooks: WslHooks = realWsl
+mock.module('../../wsl/entry', () => ({
+  ...realWsl,
+  wslInstall: (...args: Parameters<WslHooks['wslInstall']>) => wslHooks.wslInstall(...args),
+  wslStatus: (...args: Parameters<WslHooks['wslStatus']>) => wslHooks.wslStatus(...args),
+  wslUninstall: (...args: Parameters<WslHooks['wslUninstall']>) => wslHooks.wslUninstall(...args),
+}))
 
 const CLAUDE = '2.1.310 (Claude Code)'
 const OPENCODE = 'opencode v2.1.4'
@@ -454,12 +464,11 @@ interface WslCalls {
 /** Stand-ins for the three WSL hooks that count their calls and answer what they are given. */
 function countingWslHooks(answers: { install?: number | null; status?: WslStatus | null; uninstall?: number | null } = {}): WslCalls {
   const calls = { install: 0, status: 0, uninstall: 0 }
-  mock.module('../../wsl/entry', () => ({
-    ...realWsl,
+  wslHooks = {
     wslInstall: async () => (calls.install += 1, answers.install ?? null),
     wslStatus: async () => (calls.status += 1, answers.status ?? null),
     wslUninstall: async () => (calls.uninstall += 1, answers.uninstall ?? null),
-  }))
+  }
   return calls
 }
 
@@ -498,13 +507,13 @@ test('the WSL hooks run first only inside WSL', async () => {
     expect(w.out[0]).toBe('WSL (preview): y')
     expect(w.out).toContain('hosts:')
   } finally {
-    mock.module('../../wsl/entry', () => realWsl)
+    wslHooks = realWsl
   }
 })
 
 test('WSL hooks that return null change nothing', async () => {
   // Null hooks stand in for the real module, so this holds whatever src/controllers/wsl/entry.ts becomes.
-  mock.module('../../wsl/entry', () => ({ ...realWsl, wslInstall: async () => null, wslStatus: async () => null, wslUninstall: async () => null }))
+  wslHooks = { wslInstall: async () => null, wslStatus: async () => null, wslUninstall: async () => null }
   try {
     const outputs: string[][] = []
     const codes: number[][] = []
@@ -521,12 +530,12 @@ test('WSL hooks that return null change nothing', async () => {
     expect(codes[1]).toEqual(codes[0])
     expect(outputs[0]?.length).toBeGreaterThan(0)
   } finally {
-    mock.module('../../wsl/entry', () => realWsl)
+    wslHooks = realWsl
   }
 })
 
 test('a WSL status that throws prints an unknown line and status goes on', async () => {
-  mock.module('../../wsl/entry', () => ({ ...realWsl, wslStatus: async () => { throw new Error('powershell.exe exited 1') } }))
+  wslHooks = { ...realWsl, wslStatus: async () => { throw new Error('powershell.exe exited 1') } }
   try {
     const w = both({ platform: 'linux' })
     w.env = { ...w.env, wsl: true }
@@ -534,7 +543,7 @@ test('a WSL status that throws prints an unknown line and status goes on', async
     expect(w.out[0]).toBe('WSL (preview): status unknown (powershell.exe exited 1)')
     expect(w.out[1]).toBe('hosts:')
   } finally {
-    mock.module('../../wsl/entry', () => realWsl)
+    wslHooks = realWsl
   }
 })
 
