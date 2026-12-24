@@ -1,5 +1,107 @@
 # kinfold
 
+## 0.7.0
+
+### Minor Changes
+
+- 32b3efb: Codex and Cursor can now search your memory. `kinfold install` adds the Kinfold search server to Codex's `config.toml` and Cursor's `mcp.json`, and an existing install gets it on the next `kinfold install` or `kinfold update`.
+  
+  - The agent table and `kinfold status` said both could search, but install had wired only their hooks.
+  - Your other servers, settings and comments stay as they are, and uninstall takes out only the Kinfold entry.
+  - When Kinfold cannot edit the file safely, such as a `config.toml` with inline tables, install leaves it alone and prints the lines to add.
+- b185cf2: Releases are signed, and `kinfold install` and `kinfold update` refuse one that isn't. The signature covers the version and the checksums, so a program replaced on GitHub, or an old release offered as a new one, stops the update with nothing changed.
+  
+  The public key is built into the program, so the check starts with the first update after this one.
+  
+  Also: a release has one more file, `SHA256SUMS.sig`.
+
+### Patch Changes
+
+- 32b3efb: BREAKING: `kinfold <command> --help` prints that command's usage and exits 0. `kinfold status --help` used to be a usage error, and `kinfold hook --help` and `kinfold mcp --help` started the command.
+- 7bfa198: BREAKING: The dashboard signs out open tabs once with this update, and its session cookie alone no longer reads or changes anything. Run `kinfold dashboard` again to sign in.
+  
+  - The page now also sends a key that only its own address can read. Kinfold refuses the cookie without it, so another page or program on this computer cannot use the cookie.
+  - Reloads, more tabs, `kinfold dashboard --print` links and later updates keep you signed in as before.
+  - If your browser blocks site data for `127.0.0.1`, allow it. The sign-in page tells you when that is the reason.
+  - A script that signs in with a `--print` link must send the `pageKey` from the sign-in answer as the `X-SAM-Request` header. That answer is now status 200 with a body, where it was 204.
+  - Downloads of a backup or the daemon log from the dashboard now start with a link that works once, and the page says why when one cannot start. `kinfold backup` is unchanged.
+- 7bfa198: Fix delete buttons on the dashboard that could act on the wrong record or project, a Backup page that lost sight of a running restore, and removed records that stayed on screen.
+  
+  - A double click on "Remove the record" of a leak finding no longer confirms itself. Opening another memory starts Forget from its first step again.
+  - The preview of what a removal would delete is shown only for the project and agent you asked about.
+  - The Backup page follows a restore after a reload, keeps going through a short loss of contact, and holds its buttons until the restore ends.
+  - After you remove memory, every page asks for its records again.
+  - A list link to a page that no longer exists opens the last page.
+  - Closing the side panel puts the keyboard back on the row you opened, and the list stays readable beside the panel.
+  - Hidden and direction-changing characters in stored text can no longer rearrange what stands around them.
+  
+  Also: the list of a provider's models is answered only to the dashboard's own page.
+- 8b50bfb: With `HTTP_PROXY` set, Kinfold no longer sends requests for its own daemon, for the hub or for a local model server through the proxy.
+  
+  Before, the proxy received those requests, with the daemon's token and the text of your prompts in them, and recall stopped working because the daemon was never asked. If your proxy keeps logs, treat them as holding prompts. Requests to the internet, such as the update check and OpenRouter, still use the proxy.
+  
+  Also: in an OpenCode or Kilo built on a Bun older than 1.4.4, which cannot go around a proxy, Kinfold shows no recall while `HTTP_PROXY` is set, unless `NO_PROXY` lists `127.0.0.1` (`no_proxy` too, if you set both).
+- b3fe9ba: BREAKING: A device sends nothing to its hub while Tailscale is down on that device. Captures wait and recall says the hub is unreachable. `kinfold central join` says that Tailscale is not up.
+  
+  Before, the device called the hub's address anyway, over whatever network it was on. Kinfold looks for Tailscale's address on the device's own network interfaces. A device that runs Tailscale in userspace mode, or reaches the tailnet only through its host as a container or virtual machine can, has no such interface and can no longer use the hub. Run Tailscale on the device itself, with its network interface.
+  
+  Also: the hub refuses requests sent by web pages or addressed to another name; a device whose hub does not take its captures waits longer between tries, up to a minute, and sends as soon as a prompt or `kinfold status` finds the hub answering.
+- b3fe9ba: BREAKING: `kinfold central remove <name>` removes nothing when two paired devices share that name. It lists their ids and exits 1, so you can remove the right one by id. Before, it removed whichever had paired first.
+  
+  `kinfold purge` and `kinfold findings --purge` print one more line when they are done, naming what they do not reach: backups you made, and the store a restore replaced (`memory.db.kinfold-replaced`). A purge now also deletes any copy of a purged event that the capture spool had set aside, and so does retention once the event's text expires.
+- 32b3efb: BREAKING: With `XDG_CONFIG_HOME` set, `kinfold install` now sets up OpenCode, Kilo Code, Devin and Zed in that folder, where they read their config. It used to write to `~/.config`, so Kinfold looked wired and captured nothing.
+  
+  - This applies to OpenCode and Kilo Code on every system, Devin on macOS and Linux, and Zed on Linux.
+  - Run `kinfold install` again if you set the variable; it keeps the agents you had chosen and sets them up in the new folder. `kinfold update` does the same. `kinfold uninstall` clears both folders.
+- 32b3efb: BREAKING: `kinfold install` and `kinfold uninstall` skip an agent whose config they cannot read, name the file and the reason, and finish the rest. One settings file with a comment or a typo used to end the whole install with an error.
+  
+  - This covers Claude Code, Codex, Cursor and OpenCode. The other agents already worked this way.
+  - A script that relied on the failed exit code should look for the skipped line in the output.
+  - A config that is a link, as in a dotfiles folder, stays a link, and Kinfold changes the file it leads to. Install used to put a plain file in place of the link.
+  - `kinfold uninstall` gives these agents their file back byte for byte when nothing in it changed since the first install, and removes a `hooks.json` that Kinfold made, unless a later install had to rewrite it; that one stays with Kinfold's entries taken out.
+- 6456ccc: `kinfold key resume` now recovers from three interrupted runs it used to refuse, and `kinfold encrypt`, `rekey` and `restore` no longer remove a database key they did not write.
+  
+  - `kinfold key resume` finishes a `rekey` or `decrypt` that stopped while it was replacing or deleting the old key. It also clears a run that was killed while it copied `memory.db`, once it has checked that the store is untouched. Before, it refused, and every other key command sent you back to it.
+  - `kinfold encrypt`, `decrypt` and `rekey` look at the store again after you answer their prompts. If another run changed the store meanwhile, they stop and leave its key alone.
+  - A restore that gives up over an unencrypted store keeps `db-key-replaced`, the key of a store an earlier restore set aside.
+  - Before a conversion or a restore changes anything, its journal and safety copy are synced to disk, so a power loss leaves `kinfold key resume` what it needs.
+  
+  Also: the daemon at start, and `kinfold key resume`, remove the copy of a backup that a killed restore left in the data folder; on Linux, storing a key removes temporary key files left by killed runs; and a restore from the dashboard is refused while `kinfold restore` runs from the command line.
+- 258b794: BREAKING: Kinfold refuses OpenCode as an observer on Linux and Windows while the computer has system-wide OpenCode plugins. `kinfold observe` now runs the same safety check as the daemon before it uses a Codex, OpenCode or Goose login.
+  
+  - Kinfold looks for those plugins in `/etc/opencode` on Linux and `%ProgramData%\opencode` on Windows. Remove them or pick another observer. macOS already had this check.
+  - When you update Codex, OpenCode or Goose, the observer waits until the new build passes the safety check. Your events stay queued, and a batch no longer runs on a build that Kinfold has not checked.
+  - With your Claude login as the observer, Kinfold now reads which tools each `claude` run loaded. It refuses the reply of a build that loaded any, although Kinfold turns them all off, and keeps your events queued.
+  - If the observer model repeats a secret in its reply, Kinfold replaces it with a marker before it stores the memory.
+  - Session text can no longer pass for the markers that separate the blocks of the observer's prompt.
+  - The next steps at the end of recalled memory now read "Unverified next steps, written by the observer model after the latest session". A script that looks for "Next steps from the latest session summary" needs the new text.
+  
+  Also: the daemon stays responsive with thousands of events waiting for the observer. The first start after this update adds an index to the store, which can take about a second on a large one.
+- 2de82c2: BREAKING: Redaction catches more secrets, and text inside `<private>` tags no longer reaches recall. After you update, the daemon rechecks what is stored under the new rules, so `kinfold findings` may list new entries.
+  
+  Nothing stored is changed until you run `kinfold findings --redact <id>` or `--purge <id>`.
+  
+  - Quoted passwords are redacted up to the closing quote, spaces included, also in JSON held inside a JSON string. Before, only the first word went, or nothing when that word was short. A quoted text of more than eight words counts as a sentence and is treated as before.
+  - A URL password that contains `@` is redacted whole.
+  - Stripe live keys, GitLab tokens and npm tokens are redacted wherever they appear, and Azure keys after `AccountKey=`. Before, they were stored unless a word such as `secret` or `token` stood beside them.
+  - Recall no longer matches on words inside `<private>...</private>`. They stay out of `kinfold watch --debug` and are not sent to OpenRouter when you use it as the embedder. An opening tag with no closing one is still kept as typed.
+  
+  Also: large text full of unclosed `<private>` tags or private key headers no longer slows the capture hook until the agent stops it and the event is lost.
+- 92cff4a: Memory is no longer lost to a session when the daemon was busy as your prompt arrived: if the answer came after the hook stopped waiting, that memory is offered again with your next prompt.
+  
+  Before, the daemon counted only its own working time, so it could record memory as sent that your agent never received. `kinfold watch --debug` and the daemon log now show the whole wait for such an answer.
+  
+  The installed hook starts faster: it no longer loads the SQLite and keychain code, which it never used. On one busy Apple-silicon Mac the median tool-call hook took 6 to 10 ms less.
+  
+  The daemon checks a project's git remote in the background once it knows the project, so the first prompt after 5 idle minutes no longer waits for git. If you rename a remote, search and recall may use the old project name for one more request. After more than an hour of quiet the daemon asks git first, as before.
+  
+  Also: `kinfold watch` and the OpenCode and Kilo toasts keep telling you about an update after you change an embedding setting or restore a backup; an update notice that came too late to be seen is shown again at the next session start.
+- b8f203f: `kinfold update` checks the downloaded program a second time, right before it installs it. An update can wait up to 30 minutes for your agents to go quiet, and a file that changed during that wait is now refused with nothing changed.
+  
+  An update that another one replaced while it waited now stops instead of installing over it, and so does one that waited longer than 45 minutes, for example at a keychain question. `kinfold restore` stops the same way when the recovery code takes that long.
+  
+  Also: `kinfold update` removes the partial program copy that a killed install left in the `bin` folder; npm packages are built only from programs that match the checksums on the GitHub Release.
+
 ## 0.6.4
 
 ### Added
