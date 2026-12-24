@@ -169,8 +169,8 @@ function proxied() {
   if (typeof Bun === 'undefined' || Bun.semver.order(Bun.version, '1.4.4') >= 0) return false;
   const env = process.env;
   if (!(env.HTTP_PROXY || env.http_proxy)) return false;
-  const exempt = (env.NO_PROXY || env.no_proxy || '').split(',').map((entry) => entry.trim());
-  return !exempt.includes('127.0.0.1') && !exempt.includes('*');
+  const lists = [env.no_proxy, env.NO_PROXY].filter((list) => list !== undefined);
+  return lists.length === 0 || !lists.every((list) => list.split(',').some((entry) => ['127.0.0.1', '*'].includes(entry.trim())));
 }
 
 // The recall line is a setting: display.json says whether to show it. Missing means shown.

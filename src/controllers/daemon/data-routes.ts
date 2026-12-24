@@ -113,7 +113,7 @@ export function dataHandlers(deps: DataDeps): DataHandlers {
     retention: () => readDataSettings(db),
     putRetention: (change) => {
       const saved = writeDataSettings(db, change, deps.now())
-      const applied = applyRetention(db, deps.now())
+      const applied = applyRetention(db, deps.now(), { spoolDir })
       removed()
       log(`data retention saved events=${saved.retention.events} prompts=${saved.retention.prompts} observations=${saved.retention.observations} summaries=${saved.retention.summaries} warn_bytes=${saved.warnBytes}`)
       const line = describeRetention(applied)

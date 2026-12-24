@@ -70,13 +70,13 @@ function removed(counts: PurgeCounts): number {
   return Object.values(counts).reduce((sum, n) => sum + n, 0)
 }
 
-/** The quarantine files of the events in scope. Few files wait there, so they are looked up among the events, not the other way round. */
-function quarantinedInScope(db: Database, scope: PurgeScope, spoolDir: string): string[] {
+/** The quarantine files of the events a condition names. Few files wait there, so they are looked up among the events, not the other way round. */
+export function quarantinedWhere(db: Database, where: string, params: Record<string, string | number>, spoolDir: string): string[] {
   const held = quarantinedEvents(spoolDir)
   if (held.size === 0) return []
   return db.query<{ id: string }, Record<string, string | number>>(
-    `SELECT event_id AS id FROM events WHERE (${scope.where.events}) AND event_id IN (SELECT value FROM json_each($held))`,
-  ).all({ ...scope.params, held: JSON.stringify([...held.keys()]) }).map((row) => held.get(row.id)!)
+    `SELECT event_id AS id FROM events WHERE (${where}) AND event_id IN (SELECT value FROM json_each($held))`,
+  ).all({ ...params, held: JSON.stringify([...held.keys()]) }).map((row) => held.get(row.id)!)
 }
 
 export function purge(db: Database, target: PurgeTarget, options: PurgeOptions): PurgeReport {
@@ -87,7 +87,7 @@ export function purge(db: Database, target: PurgeTarget, options: PurgeOptions):
     const ids = purgedObservationIds(db, scope)
     if (options.dryRun) return { counts: countScope(db, scope, ids), packsRebuilt: 0 }
     const projects = affectedProjects(db, scope)
-    const setAside = options.spoolDir === undefined ? [] : quarantinedInScope(db, scope, options.spoolDir)
+    const setAside = options.spoolDir === undefined ? [] : quarantinedWhere(db, scope.where.events, scope.params, options.spoolDir)
     const counts = deleteScope(db, scope, ids)
     if (ids.length > 0 && options.deferCleanup !== true) optimizeFts(db)
     const now = options.now()

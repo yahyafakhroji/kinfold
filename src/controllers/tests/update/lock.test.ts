@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { LOCK_MAX_AGE_MS, TAKEOVER_CLAIM_FILE, TAKEOVER_CLAIM_MAX_AGE_MS, UPDATE_LOCK_FILE, acquireUpdateLock, updateLockHolder } from '../../update/lock'
+import { INSTALL_ALLOWANCE_MS, LOCK_MAX_AGE_MS, TAKEOVER_CLAIM_FILE, TAKEOVER_CLAIM_MAX_AGE_MS, UPDATE_LOCK_FILE, acquireUpdateLock, updateLockHolder } from '../../update/lock'
 
 let dir: string
 beforeEach(() => {
@@ -137,3 +137,15 @@ test('of many runs racing for one dead lock, exactly one wins', async () => {
   expect(results.filter((result) => result === 'won')).toHaveLength(1)
   expect(results.filter((result) => result === 'lost')).toHaveLength(7)
 }, 30_000)
+
+test('a run that has waited so long that its lock could be taken during the install no longer holds it', () => {
+  let clock = T
+  const lock = acquireUpdateLock(dir, { pid: 200, alive: alive(200), now: () => clock })!
+  clock = T + LOCK_MAX_AGE_MS - INSTALL_ALLOWANCE_MS
+  expect(lock.held()).toBe(true)
+  clock += 1
+  expect(lock.held()).toBe(false)
+  // Still this run's file to take away.
+  lock.release()
+  expect(readdirSync(dir)).toEqual([])
+})

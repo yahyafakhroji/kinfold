@@ -20,6 +20,7 @@ export const PROXY_IN_THE_WAY = 'HTTP_PROXY is set and this Bun cannot go around
 export function proxyWouldRead(env: Readonly<Record<string, string | undefined>> = process.env, bun: string | undefined = process.versions.bun): boolean {
   if (bun === undefined || Bun.semver.order(bun, HONOURS_DIRECT) >= 0) return false
   if (!(env.HTTP_PROXY || env.http_proxy)) return false
-  const exempt = (env.NO_PROXY || env.no_proxy || '').split(',').map((entry) => entry.trim())
-  return !exempt.includes('127.0.0.1') && !exempt.includes('*')
+  // Set twice, the two can differ, and which one the runtime reads is not ours to guess: each has to exempt this machine.
+  const lists = [env.no_proxy, env.NO_PROXY].filter((list) => list !== undefined)
+  return lists.length === 0 || !lists.every((list) => list.split(',').some((entry) => ['127.0.0.1', '*'].includes(entry.trim())))
 }

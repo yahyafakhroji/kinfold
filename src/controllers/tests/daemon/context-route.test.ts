@@ -8,7 +8,7 @@ import { sessionDeliveries } from '../../../resources/store/context-store'
 import { MAX_OBSERVER_ATTEMPTS } from '../../../resources/store/observer-store'
 import { upsertProject, upsertSession } from '../../../resources/store/writes'
 import { DAEMON_ONLY_TIMEOUT_MS } from '../../../resources/context/daemon'
-import { PROMPT_SERVE_BUDGET_MS, contextHandler, shownBudgetMs } from '../../daemon/context-route'
+import { PROMPT_SERVE_BUDGET_MS, contextHandler, shownBudgetMs, withOwnNotice } from '../../daemon/context-route'
 import { readUpdateState, writeUpdateState } from '../../update/state'
 import { type RunningDaemon, startDaemon } from '../../daemon/daemon'
 
@@ -242,6 +242,17 @@ describe('update notices', () => {
     const answer = await handler()({ host: 'claude-code', cwd: projectKey, hostSessionId: 'cc-1', channel: 'session_start', sentAt: T0 - PROMPT_SERVE_BUDGET_MS - 1 })
     expect(answer.updateNotice?.version).toBe('0.2.0')
     expect(readUpdateState(NOTICE_HOME()).notified).toEqual({})
+  })
+
+  test('on a device, a notice whose request waited past the hook\'s wait is not marked shown either', async () => {
+    seedState()
+    const updates = { dataDir: NOTICE_HOME(), version: '0.1.0', envVars: () => ({}) }
+    const ask = withOwnNotice(updates, async () => ({ text: '', observationIds: [], tokens: 0 }), () => T0)
+    const start = { host: 'claude-code', cwd: projectKey, hostSessionId: 'cc-1', channel: 'session_start' } as const
+    expect((await ask({ ...start, sentAt: T0 - PROMPT_SERVE_BUDGET_MS - 1 })).updateNotice?.version).toBe('0.2.0')
+    expect(readUpdateState(NOTICE_HOME()).notified).toEqual({})
+    expect((await ask({ ...start, sentAt: T0 - 1 })).updateNotice?.version).toBe('0.2.0')
+    expect(readUpdateState(NOTICE_HOME()).notified).toEqual({ 'claude-code': '0.2.0' })
   })
 
   test('a 500 ms answer is shown to OpenCode, which waits that long, but not to Claude Code', async () => {

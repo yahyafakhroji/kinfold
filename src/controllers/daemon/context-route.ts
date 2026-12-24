@@ -225,3 +225,14 @@ export function contextHandler(deps: ContextRouteDeps): (request: ContextRequest
     }
   }
 }
+
+/** A device's recall: the hub's answer with this device's own update notice, since the hub never sends its own to a device. */
+export function withOwnNotice(updates: NonNullable<ContextRouteDeps['updates']>, ask: (request: ContextRequest) => Promise<ContextResult>, now: () => number = Date.now): (request: ContextRequest) => Promise<ContextResult> {
+  return async (request) => {
+    const startedAt = performance.now()
+    const answer = await ask(request)
+    const at = now()
+    const notice = updateNoticeFor(updates, request, waitedSince(request, Math.round(performance.now() - startedAt), at, undefined), at)
+    return { ...answer, ...noticeField(notice) }
+  }
+}

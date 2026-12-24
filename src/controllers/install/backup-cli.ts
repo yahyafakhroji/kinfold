@@ -233,6 +233,7 @@ async function restore(env: InstallEnv, file: string): Promise<void> {
   const lock = daemon === null ? takeRestoreLock(env) : null
   try {
     const key = manifest.encrypted ? await readKey(env) : null
+    if (lock?.held() === false) throw new Refusal('the recovery code took too long, or another restore started meanwhile; nothing was changed. Run it again')
     const busy = env.ui?.busy('restoring the memory')
     try {
       if (daemon === null) await restoreIntoStore(env, source, key, busy)

@@ -681,7 +681,7 @@ test('an update whose lock another run took over while it waited stops before th
     return QUIET_MS
   }
   expect(await runUpdate(w.env, { dryRun: false, auto: true }, { version: '0.1.0', runProgram: noRun, quietForMs })).toBe(1)
-  expect(readAutoState(w.dataDir).failure?.reason).toBe('another update started while this one waited; nothing was changed')
+  expect(readAutoState(w.dataDir).failure?.reason).toBe('this update waited too long, or another one started meanwhile; nothing was changed')
   expect(readFileSync(binPath, 'utf8')).toBe(OLD_PROGRAM)
   // The other run's lock is not this run's to remove.
   expect(existsSync(join(w.dataDir, UPDATE_LOCK_FILE))).toBe(true)

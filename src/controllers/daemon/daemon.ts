@@ -69,7 +69,7 @@ import { debugWatchRoute, observerTrace, turnTrace } from './debug-trace'
 import { sessionRoute } from './session-routes'
 import { countEmbeddingCall } from '../../resources/store/impact-reads'
 import { type DisplaySettings, readDisplaySettings } from '../../resources/store/display-settings'
-import { HOLDOUT_HOSTS, contextHandler } from './context-route'
+import { HOLDOUT_HOSTS, contextHandler, withOwnNotice } from './context-route'
 import { dataHandlers } from './data-routes'
 import { mcpReadHandler } from './mcp-read-route'
 import { memoryHandlers } from './memory-routes'
@@ -94,7 +94,6 @@ import type { CentralCore } from '../central/hub-routes'
 import { type CentralMode, centralModeOf } from '../../resources/central/mode'
 import { type Relay, createRelay } from '../central/relay'
 import { type Tailscale, systemTailscale } from '../central/tailscale'
-import { noticeField, updateNoticeFor } from './context-route'
 import { type BackupRoutes, backupRoutes, uploadLimitFor } from './backup-routes'
 import { snapshotInWorker, snapshotInto } from '../../resources/backup/snapshot'
 import type { KeyStore } from '../../resources/secrets/key-store'
@@ -844,7 +843,7 @@ export function startDaemon(options: DaemonOptions): RunningDaemon {
     const exclusive = exclusiveOverAll(vectors.queries, readers, () => checkpoints?.hold() ?? Promise.resolve(() => {}))
     // Bound once the data handlers exist, a few lines on; a retention run cannot come before that.
     let sizeChanged = (): void => {}
-    const dataTicks = relay !== null ? { stop: () => {} } : startDataTicks({ db: store.db, markerKey: hmacKeys.marker, log, exclusive, onRemoved: () => sizeChanged(), step: watch.step, ...options.dataControl })
+    const dataTicks = relay !== null ? { stop: () => {} } : startDataTicks({ db: store.db, spoolDir: join(dataDir, SPOOL_DIR), markerKey: hmacKeys.marker, log, exclusive, onRemoved: () => sizeChanged(), step: watch.step, ...options.dataControl })
 
     // The hooks cannot open the store, so they read the display switches from a file this daemon keeps in step.
     const publishDisplay = (settings: DisplaySettings): void => {
@@ -862,13 +861,7 @@ export function startDaemon(options: DaemonOptions): RunningDaemon {
       holdout: { on: () => readDisplaySettings(store.db).holdout },
       trace,
     })
-    // The device's own update notice rides on the hub's answer; the hub never sends its own to a device.
-    const deviceContext = (target: Relay) => async (request: Parameters<typeof context>[0]) => {
-      const startedAt = performance.now()
-      const answer = await target.context(request)
-      const notice = updateNoticeFor({ dataDir, version, envVars, canAutoUpdate, ...stagePlace }, request, Math.round(performance.now() - startedAt), Date.now())
-      return { ...answer, ...noticeField(notice) }
-    }
+    const deviceContext = (target: Relay) => withOwnNotice({ dataDir, version, envVars, canAutoUpdate, ...stagePlace }, (request) => target.context(request))
     sizeChanged = () => data.sizeChanged?.()
     const data = dataHandlers({ db: store.db, dbPath: store.path, markerKey: hmacKeys.marker, now: Date.now, log, holdoutHosts: HOLDOUT_HOSTS, onDisplay: publishDisplay, reports: readers.reports, onRemoved: () => routes.memory.views?.invalidate() })
     // Measured once the start has settled, so `kinfold size` and the Data page find a report instead of waiting on dbstat.

@@ -17,3 +17,9 @@ test('an older Bun does, when a proxy is set and 127.0.0.1 is not exempt', () =>
   expect(proxyWouldRead({ ...PROXY, no_proxy: '*' }, '1.3.14')).toBe(false)
   expect(proxyWouldRead({ ...PROXY, NO_PROXY: '*.corp.example,10.127.0.0.1.example' }, '1.3.14')).toBe(true)
 })
+
+test('with both spellings of the exemption set, 127.0.0.1 has to be in each: which one Bun reads is not ours to guess', () => {
+  expect(proxyWouldRead({ ...PROXY, NO_PROXY: '127.0.0.1', no_proxy: 'other.example' }, '1.3.14')).toBe(true)
+  expect(proxyWouldRead({ ...PROXY, NO_PROXY: 'other.example', no_proxy: '127.0.0.1' }, '1.3.14')).toBe(true)
+  expect(proxyWouldRead({ ...PROXY, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' }, '1.3.14')).toBe(false)
+})

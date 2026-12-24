@@ -39,7 +39,7 @@
 - Purge shows what it would delete and asks first, and so does `kinfold findings --purge <id>`, which shows the finding and never the secret.
 - A script passes `--yes`.
 - Without a terminal or `--yes`, neither deletes anything.
-- A purge clears the open store, and any copy of a purged event that the capture spool had set aside. It does not reach backups you made or the store a restore replaced (`memory.db.kinfold-replaced`), and says so when it is done. An event that was set aside and never stored stays in the data folder's `spool/quarantine`, where you can delete it by hand.
+- A purge clears the open store, and any copy of a purged event that the capture spool had set aside; retention removes that copy too once the event expires. It does not reach backups you made or the store a restore replaced (`memory.db.kinfold-replaced`), and says so when it is done. An event that was set aside and never stored stays in the data folder's `spool/quarantine`, where you can delete it by hand.
 
 ## One project per repo
 

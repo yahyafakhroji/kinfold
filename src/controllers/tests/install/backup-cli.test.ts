@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
+import { RESTORE_LOCK_FILE } from '../../install/restore-lock'
 import { fakeTerminal } from './prompt/fake-terminal'
 import { runFramed } from '../../install/prompt/frame'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
@@ -144,6 +145,20 @@ test('a mistyped code is caught by its checksum before the backup is opened, wit
   expect(await runBackupCommand(fresh.env, { command: 'restore', file })).toBe(EXIT_FAILED)
   expect(fresh.w.out.join('\n')).not.toContain(typo)
   expect(fresh.keyStore.values.get(DB_KEY_REF)).toBe(fresh.key!)
+})
+
+test('a restore whose lock another one took while the code was being typed changes nothing', async () => {
+  const old = machine({ titles: ['first'] })
+  const file = await backupOf(old)
+  const fresh = machine({ titles: ['mine'], code: encodeRecoveryCode(old.key!) })
+  const askSecret = fresh.env.io.askSecret
+  const env = { ...fresh.env, io: { ...fresh.env.io, askSecret: async (question: string) => {
+    writeFileSync(join(fresh.env.dataDir, RESTORE_LOCK_FILE), `${process.ppid}\n${Date.now()}\n`)
+    return askSecret(question)
+  } } }
+  expect(await runBackupCommand(env, { command: 'restore', file })).toBe(EXIT_FAILED)
+  expect(fresh.w.out.join('\n')).toContain('another restore started meanwhile; nothing was changed')
+  expect(titles(fresh)).toEqual(['mine'])
 })
 
 test('without a terminal the code comes from stdin', async () => {

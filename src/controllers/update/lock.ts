@@ -15,6 +15,9 @@ export const UPDATE_LOCK_FILE = 'auto-update.lock'
 /** Far longer than an update takes: the download gives up after five minutes and the install after fifteen. */
 export const LOCK_MAX_AGE_MS = 3_600_000
 
+/** What an install may take once the lock was last looked at: a quarter of an hour, then the updater gives up on it. */
+export const INSTALL_ALLOWANCE_MS = 900_000
+
 export interface UpdateLockDeps {
   /** Default: this process's. */
   pid?: number
@@ -27,7 +30,10 @@ export interface UpdateLockDeps {
 }
 
 export interface UpdateLock {
-  /** Whether the file still names this run: a run that waited past LOCK_MAX_AGE_MS can have been taken over. */
+  /**
+   * Whether this run may still go ahead: the file names it, and is young
+   * enough that no other run takes it over before an install could end.
+   */
   held(): boolean
   /** Removes the lock when this run still owns it. */
   release(): void
@@ -158,11 +164,11 @@ export function acquireLock(dataDir: string, file: string, deps: UpdateLockDeps 
       rmSync(join(dataDir, takeoverFile(file)), { force: true })
     }
   }
-  const held = (): boolean => written(dataDir, file)?.pid === pid
+  const own = (): boolean => written(dataDir, file)?.pid === pid
   return {
-    held,
+    held: () => own() && (deps.now ?? Date.now)() - now <= LOCK_MAX_AGE_MS - INSTALL_ALLOWANCE_MS,
     release(): void {
-      if (held()) rmSync(path, { force: true })
+      if (own()) rmSync(path, { force: true })
     },
   }
 }

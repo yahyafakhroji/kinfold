@@ -497,7 +497,7 @@ async function applyUpdateSteps(env: InstallEnv, options: StepOptions, deps: Upd
       if (approved !== EXIT_OK) throw new UpdateStop(`nothing changed; Kinfold ${running} is still installed`)
     }
     // Both waits above can be long, and what was checked before them is what must run now.
-    if (options.lock?.held() === false) throw new UpdateStop('another update started while this one waited; nothing was changed')
+    if (options.lock?.held() === false) throw new UpdateStop('this update waited too long, or another one started meanwhile; nothing was changed')
     if ((await fileSha256(temp.path)) !== expected) throw new UpdateStop('the downloaded program changed before it was installed; nothing was changed')
     env.out(`kinfold update: ${latest} downloaded and checked; installing it`)
     busy?.label(`installing Kinfold ${latest}`)

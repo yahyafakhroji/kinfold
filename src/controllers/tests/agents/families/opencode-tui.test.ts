@@ -177,7 +177,7 @@ test('with a proxy set, the TUI part asks the daemon directly, and on a Bun that
     .replace('await fetch(', `await ((url, init) => { (globalThis.asked ??= []).push(['${bun}', init.proxy]); return Response.json({ cursor: 1, rows: [] }) })(`)
   const seen = globalThis as { asked?: [string, unknown][] }
   try {
-    for (const [name, bun, env] of [['new', '1.4.4', "({ HTTP_PROXY: 'http://p' })"], ['old', '1.3.14', "({ http_proxy: 'http://p' })"], ['none', '1.3.13', '({})'], ['exempt', '1.3.12', "({ HTTP_PROXY: 'http://p', NO_PROXY: 'localhost,127.0.0.1' })"], ['other', '1.3.11', "({ HTTP_PROXY: 'http://p', NO_PROXY: '*.corp.example' })"]] as const) {
+    for (const [name, bun, env] of [['new', '1.4.4', "({ HTTP_PROXY: 'http://p' })"], ['old', '1.3.14', "({ http_proxy: 'http://p' })"], ['none', '1.3.13', '({})'], ['exempt', '1.3.12', "({ HTTP_PROXY: 'http://p', NO_PROXY: 'localhost,127.0.0.1' })"], ['other', '1.3.11', "({ HTTP_PROXY: 'http://p', NO_PROXY: '*.corp.example' })"], ['split', '1.3.10', "({ HTTP_PROXY: 'http://p', NO_PROXY: '127.0.0.1', no_proxy: 'other.example' })"]] as const) {
       const part = await loadPart(dataDir, `part-proxy-${name}`, caught(bun, env))
       await settle(100)
       part.stop()

@@ -13,7 +13,8 @@ import { resolveRowFindings } from '../store/findings-store'
 import { expireRelatedServed } from '../store/related-served-store'
 import { type ExpiringRows, countExpiring, expireEventPayloads, expireMcpReads, expirePromptTexts } from '../store/retention-store'
 import { optimizeFts } from '../store/purge-store'
-import { ensureSecureDelete, purge, scrub } from './purge'
+import { removeSpoolEntry } from '../spool/spool'
+import { ensureSecureDelete, purge, quarantinedWhere, scrub } from './purge'
 
 export const DAY_MS = 86_400_000
 export const RETENTION_BATCH = 500
@@ -89,8 +90,14 @@ function expireRows(db: Database, table: 'observations' | 'summaries', cutoff: n
   return rows
 }
 
-export function applyRetention(db: Database, now: number, limits: RetentionLimits = { batch: RETENTION_BATCH, maxBatches: MAX_BATCHES }): RetentionOutcome {
+export interface RetentionOptions extends Partial<RetentionLimits> {
+  /** The capture spool: an expired event that was also set aside in its quarantine goes from there too. */
+  spoolDir?: string
+}
+
+export function applyRetention(db: Database, now: number, options: RetentionOptions = {}): RetentionOutcome {
   const startedAt = Date.now()
+  const limits: RetentionLimits = { batch: options.batch ?? RETENTION_BATCH, maxBatches: options.maxBatches ?? MAX_BATCHES }
   const { retention } = readDataSettings(db)
   ensureSecureDelete(db)
   const eventsCutoff = cutoffFor(retention.events, now)
@@ -106,6 +113,7 @@ export function applyRetention(db: Database, now: number, limits: RetentionLimit
   const mcpReads = eventsCutoff === null ? 0 : expireReads(db, eventsCutoff)
   // One scrub for everything this run removed: the batches above leave theirs to it.
   if (events.rows + prompts.rows + mcpReads + (deleted[0] ?? 0) + (deleted[1] ?? 0) > 0) scrub(db)
+  if (options.spoolDir !== undefined) for (const path of quarantinedWhere(db, 'payload_expired_at IS NOT NULL', {}, options.spoolDir)) removeSpoolEntry(path)
   return {
     events: events.rows,
     prompts: prompts.rows,
