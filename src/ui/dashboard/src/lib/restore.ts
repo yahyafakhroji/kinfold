@@ -8,6 +8,8 @@ import { bytes, dateOnly } from './format'
 
 /** How often the page asks how a restore is going; the daemon stays up long enough after a fatal one for several asks. */
 export const STATUS_POLL_MS = 700
+/** How many asks in a row may go unanswered before the page says so: the restore itself carries on either way. */
+export const MISSED_POLLS = 5
 
 export interface Manifest {
   createdAt: number
