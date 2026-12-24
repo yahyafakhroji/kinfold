@@ -183,7 +183,7 @@ describe('an undo that succeeds', () => {
     expect(statSync(replacedPath(join(pair.dataDir, DB_FILE))).mtimeMs).toBe(NOW)
   })
 
-  posixOnly('folder fsync')('the folder is synced once the journal is there, and after the renames before db-key changes', async () => {
+  posixOnly('folder fsync')('the journal and the folder are synced once it is there, and the folder after the renames before db-key changes', async () => {
     const pair = await makePair('encrypted', 'encrypted')
     const db = join(pair.dataDir, DB_FILE)
     const real = diskSync.fsync
@@ -198,7 +198,7 @@ describe('an undo that succeeds', () => {
     } finally {
       diskSync.fsync = real
     }
-    expect(seen).toEqual(['journal started, moved false, old key', 'journal swapped, moved true, old key'])
+    expect(seen).toEqual(['journal started, moved false, old key', 'journal started, moved false, old key', 'journal swapped, moved true, old key'])
   })
 
   test('the steps are reported in order', async () => {
@@ -268,6 +268,20 @@ describe('an undo that is refused changes nothing', () => {
     const pair = await makePair('encrypted', 'encrypted')
     writeFileSync(maintenancePath(join(pair.dataDir, DB_FILE)), '{"op":"encrypt","pid":1}\n')
     await expectRefused(pair, 'busy', 'kinfold key resume')
+  })
+
+  test('a run that began between the checks and the marker keeps its own marker', async () => {
+    const pair = await makePair('encrypted', 'encrypted')
+    const marker = maintenancePath(join(pair.dataDir, DB_FILE))
+    const other = JSON.stringify({ op: 'rekey', pid: process.ppid, startedAt: 1, source: 'db-key', target: 'db-key-next' })
+    const before = [...pair.keyStore.values]
+    // The checks read this key after they looked for a marker.
+    const keyStore = { ...pair.keyStore, get: (account: string) => (writeFileSync(marker, other), pair.keyStore.get(account)) }
+    expect((await refusal(() => undo(pair, { keyStore }))).kind).toBe('busy')
+    expect(readFileSync(marker, 'utf8')).toBe(other)
+    expect([...pair.keyStore.values]).toEqual(before)
+    rmSync(marker)
+    expect(titles(pair)).toEqual([FROM_BACKUP])
   })
 
   test('the store in use has no key that opens it, so it could not be kept', async () => {

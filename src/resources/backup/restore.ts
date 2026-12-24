@@ -33,7 +33,7 @@ import { DATA_DIR_MODE, DB_FILE } from '../store/data-dir'
 import { openStore } from '../store/db'
 import { LATEST_SCHEMA_VERSION, MIGRATIONS } from '../store/schema'
 import { type ArchiveHeader, type BackupManifest, BackupError, extractSnapshot, readArchive } from './archive'
-import { type PreviousStore, type RestoreJournal, readRestoreJournal, writeRestoreJournal } from './journal'
+import { type PreviousStore, type RestoreJournal, readRestoreJournal, startJournal, writeRestoreJournal } from './journal'
 
 export const RESTORE_STAGING_DIR = 'restore-staging'
 /** Agent sessions let go of an idle reader within 30 s and cannot reopen past the marker; a few seconds more and the file is free. */
@@ -499,7 +499,12 @@ export async function applyRestore(input: RestoreInput): Promise<RestoreOutcome>
   const fault = (point: FaultPoint): void => {
     if (input.faultAt === point) throw new RestoreCrash(point)
   }
-  writeRestoreJournal(dbPath, journal)
+  try {
+    startJournal(dbPath, journal)
+  } catch (error: unknown) {
+    discardStaged(input.dataDir)
+    throw error
+  }
   try {
     fault('after-journal')
     input.onStep?.('close')

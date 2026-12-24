@@ -423,7 +423,8 @@ test('a backup whose key is gone is kept: resume refuses rather than read it as 
   journal(path, { op: 'decrypt', source: DB_KEY_REF, target: null })
   copyFileSync(path, backupPath(path))
   expect(await runKeyCommand(env, 'resume')).toBe(EXIT_FAILED)
-  expect(w.out.at(-1)).toBe(`kinfold resume: the Keychain has no ${DB_KEY_REF}`)
+  expect(w.out.at(-1)).toContain('does not open with the old key; nothing was changed')
+  expect(w.out.at(-1)).toContain('run kinfold key recover')
   expect(rows(openEncrypted(backupPath(path), key))).toBe(10)
   expect(existsSync(maintenancePath(path))).toBe(true)
 })
@@ -457,6 +458,121 @@ test('while a run is cut short, the other commands refuse and point at resume; a
   expect(w.out.at(-1)).toContain('does not open with the old key; nothing was changed')
   expect(existsSync(backupPath(path))).toBe(true)
   expect(existsSync(maintenancePath(path))).toBe(true)
+})
+
+/** `key recover` with this code on stdin. */
+const recoverWith = (env: InstallEnv, key: string): Promise<number> =>
+  runKeyCommand({ ...env, io: { ...env.io, interactive: false, readStdin: async () => `${encodeRecoveryCode(key)}\n` } }, 'recover')
+
+test('a cut-short run whose keys are gone: resume names key recover, and key recover with the right code ends it', async () => {
+  const old = newDbKey()
+  const { w, env, path } = world(old)
+  const key = newDbKey()
+  journal(path, { op: 'rekey', source: DB_KEY_REF, target: DB_KEY_NEXT_REF })
+  rekeyByHand(path, old, key)
+  w.keychain.delete(DB_KEY_REF)
+  w.keychainValues.delete(DB_KEY_REF)
+  expect(await runKeyCommand(env, 'resume')).toBe(EXIT_FAILED)
+  expect(w.out.at(-1)).toContain('Run kinfold key recover with your recovery code')
+
+  // The old code opens nothing now, so the run stays on record.
+  expect(await recoverWith(env, old)).toBe(EXIT_FAILED)
+  expect(w.out.at(-1)).toBe('kinfold recover: that recovery code does not open memory.db; nothing changed')
+  expect(existsSync(maintenancePath(path))).toBe(true)
+  expect(w.keychain.has(DB_KEY_REF)).toBe(false)
+
+  expect(await recoverWith(env, key)).toBe(EXIT_OK)
+  expect(w.keychainValues.get(DB_KEY_REF)).toBe(key)
+  expect(existsSync(maintenancePath(path))).toBe(false)
+  expect(rows(openEncrypted(path, key))).toBe(10)
+  expect(await runKeyCommand(env, 'resume')).toBe(EXIT_OK)
+  expect(w.out.at(-1)).toContain('nothing to resume')
+})
+
+for (const torn of [false, true]) {
+  test(`key recover with a cut-short run's backup beside a ${torn ? 'torn' : 'whole'} store: the wrong code keeps everything, the right one ends the run`, async () => {
+    const key = newDbKey()
+    const { w, env, path } = world(key)
+    w.keychain.delete(DB_KEY_REF)
+    w.keychainValues.delete(DB_KEY_REF)
+    journal(path, { op: 'decrypt', source: DB_KEY_REF, target: null })
+    copyFileSync(path, backupPath(path))
+    const whole = readFileSync(path)
+    // The first page is right, so the code opens it; what follows is not.
+    if (torn) writeFileSync(path, Buffer.concat([whole.subarray(0, 4096), Buffer.alloc(whole.length - 4096, 0x5a)]))
+
+    expect(await recoverWith(env, newDbKey())).toBe(EXIT_FAILED)
+    expect(w.out.at(-1)).toBe('kinfold recover: that recovery code does not open memory.db; nothing changed')
+    expect(readFileSync(backupPath(path))).toEqual(whole)
+    expect(existsSync(maintenancePath(path))).toBe(true)
+    expect(w.keychain.has(DB_KEY_REF)).toBe(false)
+
+    expect(await recoverWith(env, key)).toBe(EXIT_OK)
+    expect(w.keychainValues.get(DB_KEY_REF)).toBe(key)
+    expect(existsSync(backupPath(path))).toBe(false)
+    expect(existsSync(maintenancePath(path))).toBe(false)
+    expect(rows(openEncrypted(path, key))).toBe(10)
+  })
+}
+
+test('key recover starts the service a cut-short run had stopped', async () => {
+  const key = newDbKey()
+  const { env, path } = world(key)
+  journal(path, { op: 'decrypt', source: DB_KEY_REF, target: null })
+  const service = fakeService({ running: false })
+  expect(await recoverWith({ ...env, service }, key)).toBe(EXIT_OK)
+  expect(service.calls).toContain('start')
+})
+
+test('a run that began while key recover waited for the code keeps its marker, its backup and its new key', async () => {
+  for (const cutShortBefore of [true, false]) {
+    const key = newDbKey()
+    const { w, env, path } = world(key)
+    if (cutShortBefore) journal(path, { op: 'decrypt', source: DB_KEY_REF, target: null })
+    const live = JSON.stringify({ op: 'rekey', source: DB_KEY_REF, target: DB_KEY_NEXT_REF, pid: process.ppid, startedAt: 5 })
+    const readStdin = async (): Promise<string> => {
+      writeFileSync(maintenancePath(path), live)
+      copyFileSync(path, backupPath(path))
+      w.keychain.add(DB_KEY_NEXT_REF)
+      w.keychainValues.set(DB_KEY_NEXT_REF, newDbKey())
+      return `${encodeRecoveryCode(key)}\n`
+    }
+    expect(await runKeyCommand({ ...env, io: { ...env.io, interactive: false, readStdin } }, 'recover')).toBe(EXIT_FAILED)
+    expect(w.out.at(-1)).toContain('a kinfold rekey is running')
+    expect(readFileSync(maintenancePath(path), 'utf8')).toBe(live)
+    expect(existsSync(backupPath(path))).toBe(true)
+    expect(w.keychainValues.has(DB_KEY_NEXT_REF)).toBe(true)
+  }
+})
+
+test('key recover changes nothing when the store is torn and the backup is too', async () => {
+  const key = newDbKey()
+  const { w, env, path } = world(key)
+  w.keychain.delete(DB_KEY_REF)
+  w.keychainValues.delete(DB_KEY_REF)
+  journal(path, { op: 'decrypt', source: DB_KEY_REF, target: null })
+  const whole = readFileSync(path)
+  const half = Buffer.concat([whole.subarray(0, 4096), Buffer.alloc(whole.length - 4096, 0x5a)])
+  for (const file of [path, backupPath(path)]) writeFileSync(file, half)
+  expect(await recoverWith(env, key)).toBe(EXIT_FAILED)
+  for (const file of [path, backupPath(path)]) expect(readFileSync(file)).toEqual(half)
+  expect(existsSync(maintenancePath(path))).toBe(true)
+})
+
+test('key recover leaves the marker of a run that is alive, of a restore and of an unknown run', async () => {
+  const key = newDbKey()
+  const { w, env, path } = world(key)
+  const restore = { op: 'restore', pid: DEAD_PID, startedAt: 0, previous: 'none', encrypted: true, keepPrevious: false, settings: {} }
+  for (const [entry, reason] of [
+    [{ op: 'rekey', source: DB_KEY_REF, target: DB_KEY_NEXT_REF, pid: process.ppid, startedAt: 0 }, 'a kinfold rekey is running'],
+    [restore, 'a kinfold restore was cut short; run kinfold key resume first'],
+    [{}, 'was cut short; run kinfold key resume first'],
+  ] as const) {
+    writeFileSync(maintenancePath(path), JSON.stringify(entry))
+    expect(await recoverWith(env, key)).toBe(EXIT_FAILED)
+    expect(w.out.at(-1)).toContain(reason)
+    expect(JSON.parse(readFileSync(maintenancePath(path), 'utf8'))).toEqual(entry)
+  }
 })
 
 test('a run that is still alive is left alone', async () => {
