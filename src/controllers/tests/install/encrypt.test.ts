@@ -129,6 +129,14 @@ test('if moving the new key into db-key fails after a good rekey, nothing is del
   const next = w.keychainValues.get(DB_KEY_NEXT_REF)!
   expect(w.keychain.has(DB_KEY_NEXT_REF)).toBe(true)
   expect(rows(openEncrypted(path, next))).toBe(10)
+  // The Keychain replaces an item by deleting it first, so db-key is gone too: resume must not need it.
+  expect(w.keychain.has(DB_KEY_REF)).toBe(false)
+  expect(await runKeyCommand(env, 'resume')).toBe(EXIT_OK)
+  expect(w.out).toContain('the rekey had finished; its last step is done now')
+  expect(w.keychainValues.get(DB_KEY_REF)).toBe(next)
+  expect(w.keychain.has(DB_KEY_NEXT_REF)).toBe(false)
+  expect(existsSync(maintenancePath(path))).toBe(false)
+  expect(rows(openEncrypted(path, next))).toBe(10)
 })
 
 test('kinfold decrypt asks for the word, stores plaintext again and deletes the key', async () => {
@@ -328,6 +336,28 @@ test('rekey killed after the conversion, before the key moved: resume moves db-k
   expect(w.keychainValues.get(DB_KEY_REF)).toBe(key)
   expect(w.keychain.has(DB_KEY_NEXT_REF)).toBe(false)
   expect(rows(openEncrypted(path, key))).toBe(10)
+})
+
+test('decrypt killed after its key went, before the marker did: resume clears the marker', async () => {
+  const { w, env, path } = world(null)
+  journal(path, { op: 'decrypt', source: DB_KEY_REF, target: null })
+  expect(await runKeyCommand(env, 'resume')).toBe(EXIT_OK)
+  expect(w.out).toContain('the decrypt had finished; its last step is done now')
+  expect(existsSync(maintenancePath(path))).toBe(false)
+  expect(rows(openPlain(path))).toBe(10)
+})
+
+test('a backup whose key is gone is kept: resume refuses rather than read it as plaintext', async () => {
+  const key = newDbKey()
+  const { w, env, path } = world(key)
+  w.keychain.delete(DB_KEY_REF)
+  w.keychainValues.delete(DB_KEY_REF)
+  journal(path, { op: 'decrypt', source: DB_KEY_REF, target: null })
+  copyFileSync(path, backupPath(path))
+  expect(await runKeyCommand(env, 'resume')).toBe(EXIT_FAILED)
+  expect(w.out.at(-1)).toBe(`kinfold resume: the Keychain has no ${DB_KEY_REF}`)
+  expect(rows(openEncrypted(backupPath(path), key))).toBe(10)
+  expect(existsSync(maintenancePath(path))).toBe(true)
 })
 
 test('while a run is cut short, the other commands refuse and point at resume; a backup that does not open is never deleted', async () => {

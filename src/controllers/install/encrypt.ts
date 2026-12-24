@@ -511,12 +511,15 @@ async function resume(ctx: Context): Promise<void> {
   if (journal === null) {
     throw new Refusal(`${marker} does not say which run it belongs to; if memory.db opens (kinfold status), remove ${marker}${existsSync(backup) ? ` and keep ${backup} until you have checked it` : ''}`)
   }
-  const source = keyAt(ctx, journal.source)
+  // The source entry is gone when the run stopped inside its last step: decrypt deletes it there, and a
+  // rekey on the Keychain deletes it to write the new one. Only what must open the original needs it.
+  const source = journal.source === null ? null : ctx.store.get(journal.source)
+  const sourceGone = journal.source !== null && source === null
   // The target entry is gone once a rekey's last step ran; then nothing can be in the converted state under it.
   const target = journal.target === null ? null : ctx.store.get(journal.target)
   const converted = journal.target !== null && target === null ? null : checkedCounts(ctx.path, target)
   if (existsSync(backup)) {
-    const original = checkedCounts(backup, source)
+    const original = checkedCounts(backup, keyAt(ctx, journal.source))
     if (original === null) throw new Refusal(`${backup} does not open with the old key; nothing was changed. Keep it, and run kinfold key recover if memory.db does not open`)
     if (converted !== null && sameCounts(original, converted)) {
       rmSync(backup, { force: true })
@@ -530,7 +533,7 @@ async function resume(ctx: Context): Promise<void> {
   } else if (converted !== null && fileState(ctx.path) === (journal.target === null ? 'plain' : 'encrypted')) {
     finish(ctx, journal.op)
     ctx.log(`the ${journal.op} had finished; its last step is done now`)
-  } else if (checkedCounts(ctx.path, source) !== null) {
+  } else if (!sourceGone && checkedCounts(ctx.path, source) !== null) {
     undo(ctx, journal.op)
     ctx.log(`the ${journal.op} had not changed memory.db; it is as it was`)
   } else {
