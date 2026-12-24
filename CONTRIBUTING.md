@@ -63,7 +63,7 @@ Releases come from those files:
 - Nothing is published without the maintainer's approval.
 - The jobs that create the GitHub Release, promote it and publish to npm run in the `release` environment, which has the maintainer as its required reviewer.
 - A release pauses at each of those jobs until the maintainer clicks "Approve and deploy" on the run; the builds and the smoke run without waiting. npm's trusted publisher for each package is pinned to the `release` environment, so a publish from outside it is refused.
-- Only admins and GitHub Actions can create `v*` tags, and no one can move or delete one.
+- The version workflow creates the `v*` tags. Anyone with write access can create one too, but no one can move or delete one, admins included. Decide who may create them before you give anyone else write access.
 
 - Betas come from the `beta` branch in changesets pre mode (`bunx changeset pre enter beta` there).
 - Its versions look like `0.6.0-beta.1` and publish as GitHub prereleases and under npm's `next` tag.

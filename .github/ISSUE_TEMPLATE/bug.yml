@@ -35,6 +35,7 @@ body:
     attributes:
       label: Operating system
       options:
+        - Choose one
         - macOS (Apple silicon)
         - macOS (Intel)
         - Linux (x64)
