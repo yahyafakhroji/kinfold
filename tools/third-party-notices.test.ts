@@ -47,3 +47,20 @@ test('the vendored license texts were fetched at the versions the build pins', (
     model: MODEL_REVISION,
   })
 })
+
+/** The notices' own section on rebuilding, up to the next heading of the same level. */
+const relinkSection = (): string => renderNotices().split('## Rebuilding with changed LGPL libraries')[1]?.split('\n## ')[0] ?? ''
+
+test('the notices offer the LGPL source in writing and say how to rebuild Kinfold with it', () => {
+  const section = relinkSection()
+  for (const needed of ['three years', 'github.com/yahyafakhroji/kinfold/issues', 'bun run build:release:local', 'tools/build-release.ts']) {
+    expect(section).toContain(needed)
+  }
+})
+
+test('the source named in the offer is the source of the Bun the programs are compiled with', () => {
+  const section = relinkSection()
+  // A Bun upgrade fails here until the copies are tagged and the text names the new versions.
+  expect(section).toContain(`kinfold-bun-${VENDORED_VERSIONS.bun}`)
+  expect(section).toContain((process.versions as Record<string, string>).webkit!)
+})
