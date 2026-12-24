@@ -5,7 +5,7 @@
 // <hidden>, and a file's content never prints at all.
 
 import { randomBytes } from 'node:crypto'
-import { chmodSync, closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, rmSync, writeSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, realpathSync, rmSync, writeSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fsyncDirectory } from '../../system/fs/atomic'
 import { observerMode } from '../../resources/observer/types'
@@ -199,7 +199,7 @@ function touch(path: string, mode: number): void {
   chmodSync(path, mode)
 }
 
-/** What each run has written, by path: two steps of one plan may write the same file, and the second then finds the first one's text, not the plan-time one. */
+/** What each run has written, by the file a path leads to (two paths can name one file through a linked folder): two steps of one plan may write the same file, and the second then finds the first one's text, not the plan-time one. */
 const written = new WeakMap<InstallEnv, Map<string, string>>()
 
 function writtenBy(env: InstallEnv): Map<string, string> {
@@ -222,7 +222,7 @@ function refuseIfChanged(env: InstallEnv, action: Extract<Action, { kind: 'write
   if (action.before === undefined) return
   // Read the way the planners read it: a startup file or a TOML config saved as UTF-16 decodes to the same text both times.
   const now = readTextOrNull(action.path)
-  if (now === action.before || (now !== null && now === writtenBy(env).get(action.path))) return
+  if (now === action.before || (now !== null && now === writtenBy(env).get(realpathSync(action.path)))) return
   throw new ChangedSincePlannedError(action.path)
 }
 
@@ -235,7 +235,7 @@ export async function applyAction(env: InstallEnv, action: Action): Promise<Step
     case 'write':
       refuseIfChanged(env, action)
       writeFileAtomic(writeTarget(action.path), action.encoding === undefined ? action.content : encodeText(action.content, action.encoding), action.mode)
-      return void writtenBy(env).set(action.path, action.content)
+      return void writtenBy(env).set(realpathSync(action.path), action.content)
     case 'install-record': return writeInstallRecord(action.dataDir, await withProgramHash(env, action.record))
     case 'remove': return rmSync(action.path, { force: true, recursive: action.recursive === true })
     case 'remove-program-dir': return removeProgramDir(env, action.path)

@@ -3,15 +3,18 @@
 // folder and ~/.config, where an install that did not see the variable wrote.
 
 import { afterEach, expect, test } from 'bun:test'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { posixOnly } from '../../../../test/platform-guards'
 import type { AgentId } from '../../../plugins/agents/profile'
 import { profileOf } from '../../../plugins/agents/install-profiles'
 import type { Action } from '../../../resources/install-plan/action'
 import type { InstallEnv } from '../../../resources/install-plan/env'
+import { EXIT_OK, install } from '../../install/install'
 import { applyAction } from '../../install/plan'
-import { type FakeWorld, createWorld } from '../install/test-support'
+import { readSetupState } from '../../install/setup/prefill'
+import { uninstall } from '../../install/uninstall'
+import { type FakeWorld, YES, createWorld } from '../install/test-support'
 
 let world: FakeWorld | null = null
 afterEach(async () => {
@@ -74,4 +77,43 @@ test('a relative XDG_CONFIG_HOME does not count, and Zed on macOS stays in ~/.co
     for (const path of written(await profileOf(host).wiring.install({ ...w.env, xdgConfigHomeEnv: 'relative' }))) expect(path).toStartWith(home)
   }
   for (const path of written(await profileOf('zed').wiring.install({ ...w.env, xdgConfigHomeEnv: join(w.root, 'xdg') }))) expect(path).toStartWith(home)
+})
+
+/** Every config file under the folders that still names Kinfold; its backups do not count. */
+const stillOurs = (...dirs: string[]): string[] =>
+  dirs.flatMap(filesUnder).filter((path) => !path.includes('.kinfold-backup-') && readFileSync(path, 'utf8').includes('kinfold'))
+
+posixOnly('POSIX paths')('an agent wired in ~/.config before is still chosen once XDG_CONFIG_HOME counts, so install --yes moves it over', async () => {
+  const w = createWorld({ opencodeVersion: 'opencode v2.1.4', keychainRefs: ['openrouter'] })
+  world = w
+  expect(await install(w.env, { ...YES, hosts: ['opencode'] })).toBe(EXIT_OK)
+  const config = join(w.root, 'xdg')
+  const moved: InstallEnv = { ...w.env, xdgConfigHomeEnv: config }
+  expect((await readSetupState(moved)).wiredHosts).toEqual(['opencode'])
+  expect(await install(moved, YES)).toBe(EXIT_OK)
+  expect(profileOf('opencode').wiring.state(moved)).toBe('yes')
+  expect(stillOurs(join(config, 'opencode'))).not.toEqual([])
+})
+
+posixOnly('POSIX paths').each(['folder', 'agent'] as const)('uninstall finishes when ~/.config leads to XDG_CONFIG_HOME through a linked %s', async (linked) => {
+  const w = createWorld({ opencodeVersion: 'opencode v2.1.4', keychainRefs: ['openrouter'] })
+  world = w
+  const config = join(w.root, 'dotfiles', 'config')
+  mkdirSync(join(config, 'opencode'), { recursive: true })
+  writeFileSync(join(config, 'opencode', 'opencode.json'), '{\n  "theme": "mine"\n}\n')
+  const home = join(w.home, '.config')
+  rmSync(home, { recursive: true, force: true })
+  if (linked === 'folder') symlinkSync(config, home)
+  else {
+    mkdirSync(home, { recursive: true })
+    symlinkSync(join(config, 'opencode'), join(home, 'opencode'))
+  }
+  const env: InstallEnv = { ...w.env, xdgConfigHomeEnv: config }
+  expect(await install(env, { ...YES, hosts: ['opencode'] })).toBe(EXIT_OK)
+  expect(stillOurs(config)).not.toEqual([])
+  w.out.length = 0
+  expect(await uninstall(env, { dryRun: false, removeCredentials: false })).toBe(EXIT_OK)
+  expect(w.out.join('\n')).not.toContain('changed while this was running')
+  expect(stillOurs(config)).toEqual([])
+  expect(readFileSync(join(config, 'opencode', 'opencode.json'), 'utf8')).toBe('{\n  "theme": "mine"\n}\n')
 })
