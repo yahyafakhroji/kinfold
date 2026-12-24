@@ -15,6 +15,8 @@ import { readUndoJournal } from '../../../resources/backup/journal'
 import { RestoreStranded, applyRestore, asidePath, inspectBackup, replacedPath, stageSnapshot } from '../../../resources/backup/restore'
 import { snapshotInto } from '../../../resources/backup/snapshot'
 import { templateStore } from '../../../resources/tests/backup/store-templates.test-support'
+import { diskSync } from '../../../system/fs/atomic'
+import { posixOnly } from '../../../../test/platform-guards'
 import { UNDO_FAULT_POINTS, type UndoFaultPoint, UndoCrash, applyUndo, checkUndo, keptStore, resumeUndo } from '../../../resources/backup/undo'
 
 let root: string
@@ -179,6 +181,24 @@ describe('an undo that succeeds', () => {
     await undo(pair)
     expect(keptStore(pair.dataDir)).toEqual({ path: replacedPath(join(pair.dataDir, DB_FILE)), replacedAt: NOW })
     expect(statSync(replacedPath(join(pair.dataDir, DB_FILE))).mtimeMs).toBe(NOW)
+  })
+
+  posixOnly('folder fsync')('the folder is synced once the journal is there, and after the renames before db-key changes', async () => {
+    const pair = await makePair('encrypted', 'encrypted')
+    const db = join(pair.dataDir, DB_FILE)
+    const real = diskSync.fsync
+    const seen: string[] = []
+    diskSync.fsync = (fd) => {
+      const key = pair.keyStore.values.get(DB_KEY_REF) === pair.currentKey ? 'old' : 'new'
+      seen.push(`journal ${readUndoJournal(db)?.phase ?? 'started'}, moved ${existsSync(asidePath(db)) && existsSync(db)}, ${key} key`)
+      real(fd)
+    }
+    try {
+      await applyUndo({ dataDir: pair.dataDir, keyStore: pair.keyStore, log: () => {}, sleep: noSleep })
+    } finally {
+      diskSync.fsync = real
+    }
+    expect(seen).toEqual(['journal started, moved false, old key', 'journal swapped, moved true, old key'])
   })
 
   test('the steps are reported in order', async () => {

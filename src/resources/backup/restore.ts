@@ -22,7 +22,7 @@
 
 import { existsSync, mkdirSync, renameSync, rmSync, statfsSync, utimesSync } from 'node:fs'
 import { join } from 'node:path'
-import { writeFileAtomic } from '../../system/fs/atomic'
+import { syncDirectoryIfPossible } from '../../system/fs/atomic'
 import { readInstallRecord, writeInstallRecord } from '../install-plan/setup/record'
 import { DB_KEY_NEXT_REF, DB_KEY_REF, DB_KEY_REPLACED_REF } from '../secrets/credentials'
 import type { KeyStore } from '../secrets/key-store'
@@ -383,6 +383,8 @@ function pathsOf(dataDir: string): Paths {
 /** Past the second rename: give db-key the new key, settle the old store, clear the marker. Every step can run again. */
 function finish(dataDir: string, keyStore: KeyStore | null, journal: RestoreJournal, log: (line: string) => void, afterKeys?: () => void): void {
   const paths = pathsOf(dataDir)
+  // The renames, before db-key stops opening the old store: a power loss must not bring the old names back beside the new key.
+  syncDirectoryIfPossible(dataDir)
   if (journal.encrypted) {
     const next = keyStore?.get(DB_KEY_NEXT_REF) ?? null
     if (keyStore !== null && next !== null) {

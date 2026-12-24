@@ -32,6 +32,18 @@ export function fsyncDirectory(dir: string, options: DirSyncOptions = {}): void 
   }
 }
 
+/** The fsync behind syncDirectoryIfPossible and the callers that sync a file they wrote themselves: a seam so a test can see the order and make one fail. */
+export const diskSync = { fsync: (fd: number): void => fsyncSync(fd) }
+
+/** fsyncDirectory for a caller that must go on without it: some filesystems refuse an fsync on a folder, and what is in it is already on disk. */
+export function syncDirectoryIfPossible(dir: string): void {
+  try {
+    fsyncDirectory(dir, { fsyncDir: diskSync.fsync })
+  } catch {
+    // Durability is then what the filesystem gives by itself.
+  }
+}
+
 export function writeFileAtomic(path: string, content: string | Uint8Array, mode: number, options: AtomicWriteOptions = {}): void {
   const temp = join(dirname(path), `.${basename(path)}.kinfold-tmp-${process.pid}`)
   const fd = openSync(temp, 'w', mode)

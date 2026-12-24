@@ -16,6 +16,8 @@ import { createBackup } from '../../../resources/backup/create'
 import { FAULT_POINTS, type FaultPoint, RestoreCrash, RestoreStranded, applyRestore, asidePath, inspectBackup, replacedPath, resumeRestore, stageSnapshot, stagingDir } from '../../../resources/backup/restore'
 import { snapshotInto } from '../../../resources/backup/snapshot'
 import { templateStore } from '../../../resources/tests/backup/store-templates.test-support'
+import { diskSync } from '../../../system/fs/atomic'
+import { posixOnly } from '../../../../test/platform-guards'
 
 let root: string
 let serial = 0
@@ -180,6 +182,25 @@ describe('a restore that succeeds', () => {
     expect(text).toContain(replaced)
     expect(text).toContain(DB_KEY_REPLACED_REF)
     expect(text).toContain('switch back')
+  })
+
+  posixOnly('folder fsync')('the folder is synced once the journal is there, and after the renames before db-key changes', async () => {
+    const source = await makeSource()
+    const target = makeTarget({ memory: true })
+    const db = join(target.dataDir, DB_FILE)
+    const real = diskSync.fsync
+    const seen: string[] = []
+    diskSync.fsync = (fd) => {
+      const key = target.keyStore.values.get(DB_KEY_REF) === target.key ? 'old' : 'new'
+      seen.push(`journal ${existsSync(maintenancePath(db))}, moved ${existsSync(asidePath(db)) && existsSync(db)}, ${key} key`)
+      real(fd)
+    }
+    try {
+      await restore(target, source)
+    } finally {
+      diskSync.fsync = real
+    }
+    expect(seen).toEqual(['journal true, moved false, old key', 'journal true, moved true, old key'])
   })
 
   test('an older schema is migrated forward', async () => {

@@ -37,6 +37,7 @@ import { diskCheckOf } from './disk/check'
 import { type InstallEnv, errorMessage, platformOf } from '../../resources/install-plan/env'
 import { SqliteError } from '../../resources/sqlite/types'
 import { errorCode } from '../../system/errors'
+import { diskSync, syncDirectoryIfPossible } from '../../system/fs/atomic'
 import type { OsName } from '../../system/platform/platform'
 import { EXIT_FAILED, EXIT_OK } from './install'
 import { capitalized, keyStoreOf } from './key-store-choice'
@@ -245,12 +246,15 @@ function createMarker(ctx: Context, op: Op): void {
   }
   try {
     writeSync(fd, `${JSON.stringify(journalFor(op))}\n`)
+    // On disk before a key or the store changes: after a power loss kinfold key resume has only this to go by.
+    diskSync.fsync(fd)
   } catch (error: unknown) {
     closeSync(fd)
     rmSync(marker, { force: true })
     throw error
   }
   closeSync(fd)
+  syncDirectoryIfPossible(ctx.env.dataDir)
 }
 
 /** The checks from before the prompts, again under the marker: another run may have finished while this one waited for the person. */

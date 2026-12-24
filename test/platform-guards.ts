@@ -14,6 +14,8 @@ export type PosixReason =
   | 'pty via expect'
   /** Deleting or replacing a file another handle still has open. */
   | 'unlink while open'
+  /** Windows cannot open a folder to sync it. */
+  | 'folder fsync'
   /** An expected path written with '/' where the code builds it with node:path. */
   | 'POSIX paths'
 /** Behaviour only macOS has. */

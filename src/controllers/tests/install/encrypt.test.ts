@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { fakeTerminal } from './prompt/fake-terminal'
 import { runFramed } from '../../install/prompt/frame'
 import { decodeKeys } from '../../install/prompt/keys'
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, fstatSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { templateStore } from '../../../resources/tests/backup/store-templates.test-support'
 import { seedObservation } from '../../../resources/tests/context/test-support'
@@ -25,6 +25,8 @@ import { stubDiskCheck } from '../../install/disk/stub-check'
 import { recordingKeyStore } from './test-support'
 import { LAUNCHCTL } from '../../install/launch-agent'
 import { LSOF } from '../../install/service/launch-agent-service'
+import { diskSync } from '../../../system/fs/atomic'
+import { posixOnly } from '../../../../test/platform-guards'
 
 const worlds: FakeWorld[] = []
 afterEach(async () => {
@@ -263,6 +265,25 @@ test('rekey does not write over db-key-next when that is the key that opens the 
   expect(w.out.at(-1)).toContain('does not open memory.db; nothing changed')
   expect(w.keychainValues.get(DB_KEY_NEXT_REF)).toBe(live)
   expect(rows(openEncrypted(path, live))).toBe(10)
+})
+
+posixOnly('folder fsync')('the marker is on disk, whole, before a key is written or the store changes', async () => {
+  const { w, env, path } = world(null)
+  const real = diskSync.fsync
+  const seen: string[] = []
+  diskSync.fsync = (fd) => {
+    if (seen.length < 2) {
+      const marker = JSON.parse(readFileSync(maintenancePath(path), 'utf8')) as Journal
+      seen.push(`${fstatSync(fd).isDirectory() ? 'folder' : 'marker'}: ${marker.op}, key ${w.keychain.has(DB_KEY_REF)}, store ${fileState(path)}`)
+    }
+    real(fd)
+  }
+  try {
+    expect(await runKeyCommand(env, 'encrypt')).toBe(EXIT_OK)
+  } finally {
+    diskSync.fsync = real
+  }
+  expect(seen).toEqual(['marker: encrypt, key false, store plain', 'folder: encrypt, key false, store plain'])
 })
 
 // ---- Runs that were cut short, and kinfold key resume --------------------------
