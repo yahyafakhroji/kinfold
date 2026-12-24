@@ -1,6 +1,6 @@
 // The program behind the terminal recordings (assets/*.tape). It is a small
 // shell that understands `kinfold install`, `status`, `key show-recovery`,
-// `backup <file>`, `restore <file>` and `clear`, and runs them in this process over the installer's test world: a temp HOME and
+// `backup <file>`, `restore <file>`, `central serve|join|devices` and `clear`, and runs them in this process over the installer's test world: a temp HOME and
 // data folder, a scripted launchctl, an in-memory keychain, scripted `claude`
 // and `opencode` commands, and a daemon started in this process on a free
 // loopback port. A real install would load a LaunchAgent, write Keychain
@@ -12,6 +12,10 @@
 // the tape makes with mktemp. The world has this machine's platform and
 // architecture and the pinned sqlite-vec build from .cache/vec0 (put there by
 // `bun tools/fetch-vec0.ts`), so status reads as it does on a real machine.
+//
+// For pairing, `pair-setup` makes a hub and a second device, `mini` and `laptop`
+// move between them, a fake Tailscale stands in for the tailnet and the hub
+// listens on loopback.
 //
 // Two commands are the recording's own: `setup` installs off camera and puts
 // three invented memories in the store, and `new-mac` swaps in a second, freshly installed world that has
@@ -28,6 +32,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import { hostname, userInfo } from 'node:os'
 import { createInterface } from 'node:readline'
 import { PassThrough } from 'node:stream'
 import '../test/preload'
@@ -42,6 +47,22 @@ if (VERSION_PATTERN.test(version)) {
     },
   })
 }
+
+// Pairing names the device after the real machine, which a recording must not show.
+Bun.plugin({
+  name: 'demo-device-name',
+  setup(build) {
+    build.onLoad({ filter: /[\\/]controllers[\\/]central[\\/]client\.ts$/ }, async ({ path }) => {
+      const source = await Bun.file(path).text()
+      const named = source.replace('input.deviceName ?? hostname()', "input.deviceName ?? 'laptop'")
+      if (named === source) throw new Error('demo: central/client.ts no longer names the device from hostname(); update tools/demo.ts')
+      return { contents: named, loader: 'ts' }
+    })
+  },
+})
+
+/** Names of this machine and its user: nothing drawn may contain one. */
+const PRIVATE_NAMES = [hostname(), hostname().split('.')[0] ?? '', userInfo().username].filter((name) => name.length > 2)
 
 const STEP_HOLD_MS = 110
 const TYPE_DELAY_MS = 1_400
@@ -78,7 +99,8 @@ process.env.KINFOLD_NO_UPDATE_CHECK = '1'
 // The daemon opens the encrypted store through test/preload's library override, which is read only under NODE_ENV=test.
 process.env.NODE_ENV = 'test'
 
-const { createWorld } = await import('../src/controllers/tests/install/test-support')
+const { createWorld, fakeService, startWorldDaemon } = await import('../src/controllers/tests/install/test-support')
+const { parseCentralArgs, runCentralCommand } = await import('../src/controllers/central/cli')
 const { install } = await import('../src/controllers/install/install')
 const { status } = await import('../src/controllers/install/status')
 const { installedProgramPath } = await import('../src/resources/install-plan/entry')
@@ -96,6 +118,8 @@ const { seedMcpObservation, seedMcpSession } = await import('../src/controllers/
 
 /** The newest recovery code shown, kept across machines: the second one is asked for the first one's. */
 let code = ''
+/** The hub's one-time pairing code, read off its own output. */
+let invite = ''
 
 /** The real renderer, with the two things a recording needs: a bar that can be seen, and the code's tail typed. */
 function recordingPrompts() {
@@ -116,6 +140,7 @@ function recordingPrompts() {
       return typed(code.split('-').slice(-2).join('-'), KEY_INTERVAL_MS).text(question, initial, validate)
     },
     password(question: string) {
+      if (question.startsWith('Code from the hub') && invite !== '') return typed(invite, KEY_INTERVAL_MS).password(question)
       if (!question.startsWith('Recovery code') || code === '') return real.password(question)
       return typed(code, CODE_KEY_INTERVAL_MS).password(question)
     },
@@ -187,6 +212,8 @@ function createMachine() {
   return { world, env, port, program }
 }
 
+type Machine = ReturnType<typeof createMachine>
+
 let machine = createMachine()
 let prompt = '$ '
 
@@ -194,16 +221,18 @@ let prompt = '$ '
 const write = process.stdout.write.bind(process.stdout)
 process.stdout.write = ((chunk: string | Uint8Array, ...rest: never[]) => {
   if (typeof chunk !== 'string') return write(chunk, ...rest)
+  invite = /Code: (KF-[0-9A-Z-]+)/.exec(chunk)?.[1] ?? invite
+  if (PRIVATE_NAMES.some((each) => chunk.toLowerCase().includes(each.toLowerCase()))) fail('the output held the name of this machine or its user; nothing more is drawn')
   const folders = [machine.world.cwd, machine.world.home].flatMap((folder) => [realpathSync.native(folder), folder])
   return write(folders.reduce((text, folder) => text.replaceAll(folder, '~'), chunk), ...rest)
 }) as typeof process.stdout.write
 
-function installFlags(current: typeof machine, yes: boolean) {
+function installFlags(current: Machine, yes: boolean) {
   return { yes, dryRun: false, skipCheck: false, replaceCredential: false, credentialStdin: false, flags: [], hosts: null, takeover: false, port: current.port, programSource: current.program, opencodeAssets: assets }
 }
 
 /** A terminal opened after the install has ~/.local/bin on PATH; the next command runs in one. */
-function withLocalBin(current: typeof machine): void {
+function withLocalBin(current: Machine): void {
   current.env = { ...current.env, pathEnv: `${current.env.pathEnv}:${join(current.world.home, '.local', 'bin')}` }
 }
 
@@ -219,11 +248,11 @@ function seed(): void {
 }
 
 /** The env of a command run off camera: nothing is drawn, and each line goes to `out`. */
-function quietly(current: typeof machine, out: (line: string) => void) {
+function quietly(current: Machine, out: (line: string) => void) {
   return { ...current.env, out, io: { ...current.env.io, interactive: false, printsToTerminal: false } }
 }
 
-async function quietInstall(current: typeof machine): Promise<void> {
+async function quietInstall(current: Machine): Promise<void> {
   const lines: string[] = []
   if ((await install(quietly(current, (line) => void lines.push(line)), installFlags(current, true))) !== 0) fail(`the quiet install failed:\n${lines.join('\n')}`)
   withLocalBin(current)
@@ -250,12 +279,58 @@ async function newMac(): Promise<void> {
   prompt = 'new-mac $ '
 }
 
+/** The tailnet, faked: two machines of one user, the hub reachable on loopback. */
+const HUB_NAME = 'mini.tail1234.ts.net'
+const DEVICE = { userId: '42', loginName: 'me', nodeId: 'nLAPTOP', nodeName: 'laptop', tags: [] }
+const tailscale = {
+  self: async () => ({ identity: { ...DEVICE, nodeId: 'nHUB', nodeName: 'mini' }, addresses: ['127.0.0.1'], dnsName: HUB_NAME }),
+  whois: async () => DEVICE,
+}
+let pair = null as { mini: Machine; laptop: Machine; port: number } | null
+
+/** What `central` needs of a machine: a service it can restart without launchd, and the real clock, which invites expire by. */
+function forPairing(current: Machine): void {
+  current.env = { ...current.env, service: { ...fakeService({ running: true }), label: 'LaunchAgent' }, now: Date.now }
+}
+
+/** Two installed Macs, off camera; the hub's daemon is started again with its tailnet listener. */
+async function pairSetup(): Promise<void> {
+  const mini = machine
+  await quietInstall(mini)
+  const laptop = createMachine()
+  await quietInstall(laptop)
+  await mini.world.launchd.daemon?.stop()
+  const daemon = startWorldDaemon(mini.world, mini.env.dataDir, { central: { mode: { role: 'hub', port: 0 }, tailscale, allowLoopback: true } })
+  mini.world.launchd.daemon = daemon
+  await daemon.central.hub?.ready
+  forPairing(mini)
+  forPairing(laptop)
+  pair = { mini, laptop, port: Number(daemon.central.hub?.state().listening?.split(':').at(-1)) }
+  prompt = 'mini $ '
+}
+
+async function central(args: string[]): Promise<void> {
+  const parsed = parseCentralArgs(['central', ...args])
+  if (pair === null || parsed === null || !parsed.ok) return void process.stdout.write('demo: run pair-setup, then central serve, join or devices\n')
+  // The hub listens on loopback and a free port, not the tailnet and 37812, so the join is pointed there.
+  const value = parsed.value.command === 'join' ? { ...parsed.value, hub: '127.0.0.1', port: pair.port } : parsed.value
+  await runFramed(machine.env, 'central', (framed) => runCentralCommand(framed, value, { tailscale, allowLoopback: true }))
+}
+
 async function run(command: string): Promise<void> {
   const [name, verb, argument] = command.split(' ')
   if (command === 'clear') {
     process.stdout.write('\u001b[2J\u001b[3J\u001b[H')
   } else if (command === 'setup') {
     await setup()
+  } else if (command === 'pair-setup') {
+    await pairSetup()
+  } else if ((command === 'mini' || command === 'laptop') && pair !== null) {
+    machine = pair[command]
+    prompt = `${command} $ `
+    process.stdout.write('\u001b[1A\u001b[2K')
+  } else if (name === 'kinfold' && verb === 'central') {
+    await central(command.split(' ').slice(2))
   } else if (command === 'new-mac') {
     await newMac()
   } else if (command === 'kinfold install') {
@@ -292,5 +367,5 @@ for (;;) {
   if (line === null || line === 'exit') break
   await run(line)
 }
-await machine.world.cleanup()
+for (const each of new Set([machine, ...(pair === null ? [] : [pair.mini, pair.laptop])])) await each.world.cleanup()
 process.exit(0)

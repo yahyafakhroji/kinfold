@@ -25,6 +25,8 @@ kinfold central join mini.tail1234.ts.net
 
 The command asks for the code; in a script, pipe it in. The code is the only secret in pairing, so it is not part of the command line, where other programs on the device could read it.
 
+![The hub shows a one-time code, the laptop joins by typing it, and the hub lists the laptop as paired](../assets/pair.gif)
+
 From then on the device's agents capture into the hub's memory and recall from it. `kinfold central invite` on the hub gives a code for the next device. A fresh device can join while it installs with `kinfold install --central <hub>`.
 
 - **Your projects when you join.** Joining copies each project the hub has never seen from the device's own memory: sessions, prompts and replies, observations and summaries.
