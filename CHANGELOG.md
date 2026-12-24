@@ -1,5 +1,32 @@
 # kinfold
 
+## 0.7.1
+
+### Patch Changes
+
+- cb66f9d: `kinfold key recover` now works after an `encrypt`, `decrypt` or `rekey` that was cut short and left no database key behind. Before, it sent you to `kinfold key resume`, which could not finish without the key.
+  
+  - Type the recovery code. When it opens the store, or the copy the run had made, Kinfold puts the key back and settles the run.
+  - `kinfold restore` and `kinfold restore --undo` stop with nothing changed when another command began changing the store a moment earlier. Before, they could write over that command's record of how to finish.
+- c2e3b04: BREAKING: With `OPENCODE_CONFIG_DIR` set, `kinfold install` now sets up OpenCode in that folder, the only one OpenCode 2 then reads. It used to write to `~/.config/opencode`, so Kinfold looked wired and captured nothing.
+  
+  - Run `kinfold install` again if you set the variable. `kinfold uninstall` clears that folder and the usual ones.
+  - Kinfold also refuses OpenCode as an observer when the computer's system-wide OpenCode config, or the preferences an organization manages on a Mac, names a plugin. Before, it looked only for plugin files.
+- ec7b305: `kinfold purge` now also deletes captured events that Kinfold had set aside and never stored, when you purge their session, project, agent or dates. Before, you had to delete those files by hand.
+  
+  If an earlier version redacted only the first word of a quoted passphrase, `kinfold findings` now lists the words it left. Nothing stored changes until you run `kinfold findings --redact <id>` or `--purge <id>`.
+- 471e0bc: A very long prompt with many unclosed tags no longer holds up the daemon. A 400 KB prompt of that kind took 1.6 to 7.6 seconds to read, and one pattern took minutes.
+  
+  - The first event from a large repository no longer makes every other request wait while git walks its history. The daemon looks for the first commit in the background.
+  - On a device connected to a hub, time a request spent waiting on the device now counts toward the prompt's time limit. When too little is left, the device does not ask, so the hub no longer records memory as shown that your agent never received.
+  - `kinfold install` finishes when your shell's startup file is a link into a folder you cannot write, as with Nix. It names the file and prints the line to add. Before, the install stopped there.
+  
+  Also: the dashboard's Activity page no longer blames an observer's settings when its installed version did not pass Kinfold's checks.
+- fc32d95: BREAKING: Recalled memory now says `tool-backed` where it said `tool-verified`. The label means a tool's output was cited for the entry, and nobody checked the entry against that output.
+  
+  - The `search` tool's `evidence` filter takes `tool-backed`, and still takes `tool-verified`. Stored memory does not change, and devices and hubs on different versions keep working together.
+  - On Windows, Kinfold also refuses OpenCode as an observer when the policy an organization sets in the registry names a plugin, since that plugin would run inside the observer.
+
 ## 0.7.0
 
 ### Minor Changes
