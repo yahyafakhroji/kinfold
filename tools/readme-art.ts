@@ -79,12 +79,15 @@ type Frames = ReadonlyArray<readonly [at: number, css: string]>
 
 const keyframes = (name: string, frames: Frames): string => `@keyframes ${name}{${frames.map(([at, css]) => `${round(at)}%{${css}}`).join('')}}`
 
+/** Digits kept from cos and acos, whose last digit differs between systems and would change the files. */
+const TRIG_DIGITS = 6
+
 /** When a pendulum that sets off at 0% and turns at 50% passes `share` of the way across. */
-const passesAt = (share: number): number => (50 * Math.acos(1 - 2 * share)) / Math.PI
+const passesAt = (share: number): number => round((50 * Math.acos(1 - 2 * share)) / Math.PI, TRIG_DIGITS)
 
 function dotFrames(distance: number): Frames {
   return Array.from({ length: DOT_FRAMES * 2 + 1 }, (_, step) => {
-    const swing = (1 - Math.cos((Math.PI * step) / DOT_FRAMES)) / 2
+    const swing = round((1 - Math.cos((Math.PI * step) / DOT_FRAMES)) / 2, TRIG_DIGITS)
     return [(50 * step) / DOT_FRAMES, `transform:translateX(${round(swing * distance, 1)}px)`] as const
   })
 }

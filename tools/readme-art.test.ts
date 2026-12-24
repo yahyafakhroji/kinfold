@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { builtProfiles } from '../src/plugins/agents/install-profiles'
@@ -33,6 +33,19 @@ test('the banner ends its loop on the frame it started from and holds still unde
     expect(last).toBe(first)
   }
   expect(banner.indexOf('@media (prefers-reduced-motion: no-preference)')).toBeLessThan(banner.indexOf('@keyframes'))
+})
+
+test('the banner is the same when the system rounds cos and acos differently in the last digit', () => {
+  const banner = renderBanner('light')
+  const { cos, acos } = Math
+  for (const nudge of [1 + 2 ** -52, 1 - 2 ** -53]) {
+    const spies = [spyOn(Math, 'cos').mockImplementation((x) => cos(x) * nudge), spyOn(Math, 'acos').mockImplementation((x) => acos(x) * nudge)]
+    try {
+      expect(renderBanner('light') === banner).toBe(true)
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+  }
 })
 
 test('README.md shows each picture in both themes', () => {
