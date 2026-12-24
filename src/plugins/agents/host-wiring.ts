@@ -20,7 +20,7 @@ import { type EmbeddedAssets, embeddedAssets } from '../../system/runtime/embedd
 import { DATA_FILE_MODE } from '../../resources/store/data-dir'
 import type { HostDetection } from './detectors'
 import { type InstallEnv, codexHomeProblem, errorMessage, installPaths, noticeOf } from '../../resources/install-plan/env'
-import { type Settings, planOrSkip, plannedBackup, readJsonObject, readTextOrNull, serializeJson, uninstallText } from '../../resources/install-plan/files'
+import { type Settings, isLinked, planOrSkip, plannedBackup, readJsonObject, readTextOrNull, requireWritableLink, serializeJson, uninstallText } from '../../resources/install-plan/files'
 import type { WiringState } from './families/claude-hooks'
 import { CODEX_HOOK_SPEC, CURSOR_HOOK_SPEC, type CommandHookHost, type CommandHookSpec, inspectHostHooks, mergeHostHooks, removeHostHooks } from './families/host-hooks'
 import { hookTarget } from './families/json-hooks'
@@ -76,6 +76,7 @@ function installActions(env: InstallEnv, host: CommandHookHost): Action[] {
     env.out(`${host}: hooks already wired in ${path}`)
     return []
   }
+  requireWritableLink(path)
   const backup = plannedBackup(path, env.now())
   const parts = [
     merge.added.length > 0 ? `add Kinfold hooks for ${merge.added.join(', ')}` : '',
@@ -104,9 +105,10 @@ function uninstallActions(env: InstallEnv, host: CommandHookHost): Action[] {
   const spec = HOST_HOOK_SPECS[host]
   const result = removeHostHooks(spec, file.value)
   if (result.removed === 0) return []
+  requireWritableLink(path)
   const backup = plannedBackup(path, env.now())
-  // No backup beside it means there was no file before ours.
-  if (backup !== null && Object.keys(withoutFrame(spec, result.settings)).length === 0) {
+  // No backup beside it means there was no file before ours. A link is the user's own either way, and only its file is emptied.
+  if (backup !== null && !isLinked(path) && Object.keys(withoutFrame(spec, result.settings)).length === 0) {
     return [{ kind: 'remove', path, summary: 'the hooks file Kinfold made, which holds nothing else' }]
   }
   return [

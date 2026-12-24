@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import { isRecord } from '../../system/contract/event'
 import { type InstallEnv, noticeOf } from './env'
 import { entryCommand, entryIdentity } from './entry'
-import { planOrSkip, plannedBackup, readJsonObject, serializeJson, uninstallText } from './files'
+import { planOrSkip, plannedBackup, readJsonObject, requireWritableLink, serializeJson, uninstallText } from './files'
 import { LEGACY_MCP_SERVER_NAME } from '../../system/names'
 import { MCP_HOST_ENV } from '../reads/read-reporter'
 import { MCP_SERVER_NAME, type McpEntryState, type McpTarget, claudeMcpEntry, hasOurMcpEntryNamed, openCodeMcpEntry, inspectMcpEntry, mergeMcpEntry, removeMcpEntry, removeMcpEntryNamed } from './mcp-config'
@@ -150,6 +150,7 @@ function opencodeInstall(env: InstallEnv): Action[] {
     env.out(`opencode: an MCP server named ${MCP_SERVER_NAME} that is not ours is in ${paths.opencodeConfig}; left alone`)
     return []
   }
+  requireWritableLink(paths.opencodeConfig)
   const merged = mergeMcpEntry(legacy ? removeMcpEntryNamed(config, 'opencode', LEGACY_MCP_SERVER_NAME).config : config, 'opencode', mcpTarget(env))
   const backup = file.exists ? plannedBackup(paths.opencodeConfig, env.now()) : null
   const parts = [
@@ -186,6 +187,7 @@ function opencodeUninstall(env: InstallEnv): Action[] {
   if (!file.exists) return []
   const state = inspectMcpEntry(file.value, 'opencode', mcpTarget(env))
   if (state !== 'yes' && state !== 'stale') return []
+  requireWritableLink(path)
   const removed = removeMcpEntry(file.value, 'opencode')
   const backup = plannedBackup(path, env.now())
   return [

@@ -1,11 +1,12 @@
 // File handling for files the user owns. A JSON file that fails to parse is an
 // error and stays untouched; writes go to a temp file in the same directory
-// and are renamed over the target, so a crash never leaves half a file; the
-// first change to a file is preceded by a 0600 backup of the original. Messages
+// and are renamed over the target, so a crash never leaves half a file; a file
+// that is a link (a dotfiles folder) is written where the link leads; the first
+// change to a file is preceded by a 0600 backup of the original. Messages
 // carry paths and counts only, never file contents.
 
-import { chmodSync, copyFileSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { accessSync, chmodSync, constants, copyFileSync, existsSync, lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
 import { isRecord } from '../../system/contract/event'
 import { errorMessage } from '../../system/errors'
 import { writeFileAtomic } from '../../system/fs/atomic'
@@ -17,6 +18,9 @@ export const BACKUP_INFIX = '.kinfold-backup-'
 /** What the pre-rename version wrote; still found and cleaned, never written. */
 const LEGACY_BACKUP_INFIX = '.sam-backup-'
 const BACKUP_MODE = 0o600
+
+/** Links followed for one file before it counts as leading back to itself; the kernel's own limit is 40 or less. */
+const MAX_LINKS = 40
 
 /** A parsed JSON object, as an agent's config file holds it. */
 export type Settings = Readonly<Record<string, unknown>>
@@ -52,6 +56,55 @@ export function planOrSkip(say: (line: string) => void, line: (reason: string) =
   } catch (error: unknown) {
     say(line(errorMessage(error)))
     return []
+  }
+}
+
+/** Whether the file itself is a link; a link among the folders above it does not count. */
+export function isLinked(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink()
+  } catch {
+    return false
+  }
+}
+
+/** Where a link leads, through every link after it, whether or not a file is there yet; null when it leads back to itself. */
+function linkEnd(path: string): string | null {
+  let at = path
+  for (let followed = 0; followed < MAX_LINKS; followed += 1) {
+    if (!isLinked(at)) return at
+    // A relative link counts from the real folder it sits in, which a linked folder above it can move.
+    const dir = existsSync(dirname(at)) ? realpathSync(dirname(at)) : dirname(at)
+    at = resolve(dir, readlinkSync(at))
+  }
+  return null
+}
+
+/**
+ * The file a write must land on: a file that is a link (a dotfiles folder) is
+ * written through it, so the link survives the rename, and one that leads to
+ * no file yet gets that file. Only the file's own link is followed: a linked
+ * folder above it is the same file under either name, and the plan names the
+ * path the person knows.
+ */
+export function writeTarget(path: string): string {
+  if (!isLinked(path)) return path
+  const target = linkEnd(path)
+  if (target === null) return path
+  if (existsSync(target)) return realpathSync(target)
+  return existsSync(dirname(target)) ? target : path
+}
+
+/** Throws when `path` is a link no write can go through, so a planner skips its agent before anything is changed. */
+export function requireWritableLink(path: string): void {
+  if (!isLinked(path)) return
+  const target = linkEnd(path)
+  if (target === null) throw new Error(`${path} is a link that leads back to itself; leaving it untouched`)
+  if (!existsSync(dirname(target))) throw new Error(`${path} is a link to ${target}, whose folder does not exist; leaving it untouched`)
+  try {
+    accessSync(dirname(target), constants.W_OK)
+  } catch {
+    throw new Error(`${path} is a link to ${target}, which cannot be written; leaving it untouched`)
   }
 }
 

@@ -17,7 +17,7 @@ import { createDbKey, createPlainStore, describeCreateDbKey, describeCreatePlain
 import { type InstallEnv, installPaths, noticeOf } from '../../resources/install-plan/env'
 import { NOT_FOUND_EXIT } from './system'
 import { requireKeyStore } from './key-store-choice'
-import { encodeText, readTextOrNull, writeBackup, writeFileAtomic } from '../../resources/install-plan/files'
+import { encodeText, readTextOrNull, writeBackup, writeFileAtomic, writeTarget } from '../../resources/install-plan/files'
 import { backupRemovalSummary, removeHmacBackup, removeRedundantBackup, restoreLegacyKey } from './hmac-cleanup'
 import { applyModeChange, describeModeChange } from './permissions'
 import type { Action } from '../../resources/install-plan/action'
@@ -234,7 +234,7 @@ export async function applyAction(env: InstallEnv, action: Action): Promise<Step
     case 'backup': return writeBackup(action.from, action.to)
     case 'write':
       refuseIfChanged(env, action)
-      writeFileAtomic(action.path, action.encoding === undefined ? action.content : encodeText(action.content, action.encoding), action.mode)
+      writeFileAtomic(writeTarget(action.path), action.encoding === undefined ? action.content : encodeText(action.content, action.encoding), action.mode)
       return void writtenBy(env).set(action.path, action.content)
     case 'install-record': return writeInstallRecord(action.dataDir, await withProgramHash(env, action.record))
     case 'remove': return rmSync(action.path, { force: true, recursive: action.recursive === true })

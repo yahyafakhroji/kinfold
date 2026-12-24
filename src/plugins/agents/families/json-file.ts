@@ -9,7 +9,7 @@
 import { existsSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { InstallEnv } from '../../../resources/install-plan/env'
-import { planOrSkip, plannedBackup, serializeJson, type Settings, uninstallText } from '../../../resources/install-plan/files'
+import { isLinked, planOrSkip, plannedBackup, requireWritableLink, serializeJson, type Settings, uninstallText } from '../../../resources/install-plan/files'
 import type { Action } from '../../../resources/install-plan/action'
 import { readPlainJsonObject } from './plain-json'
 
@@ -55,6 +55,7 @@ export function plainJsonFileActions(env: InstallEnv, path: string, edits: reado
     const folded = fold(env, file.exists ? file.value : {}, path, edits, label)
     if ('refuse' in folded) throw new Error(folded.refuse)
     if (!folded.changed) return []
+    requireWritableLink(path)
     const backup = plannedBackup(path, env.now())
     return [
       ...(existsSync(dirname(path)) ? [] : [{ kind: 'mkdir', path: dirname(path), mode: DIR_MODE } as const]),
@@ -75,7 +76,8 @@ export function plainJsonFileActions(env: InstallEnv, path: string, edits: reado
  * Uninstall: the removal edits over an existing file; the original bytes go
  * back when only ours were ever added. A file named for Kinfold alone
  * (`removeWhenOnly` lists the keys it holds besides ours) is deleted once
- * taking ours out leaves nothing but those keys.
+ * taking ours out leaves nothing but those keys; a link is the user's, so only
+ * the file it leads to is emptied.
  */
 export function plainJsonFileUninstallActions(env: InstallEnv, path: string, edits: readonly JsonEdit[], label: string, removeWhenOnly?: readonly string[]): Action[] {
   return planOrSkip(env.out, (reason) => `${label}: skipped; ${reason}`, () => {
@@ -84,8 +86,9 @@ export function plainJsonFileUninstallActions(env: InstallEnv, path: string, edi
     const folded = fold(env, file.value, path, edits, label)
     if ('refuse' in folded) throw new Error(folded.refuse)
     if (!folded.changed) return []
+    requireWritableLink(path)
     const backup = plannedBackup(path, env.now())
-    const emptied = removeWhenOnly !== undefined && Object.keys(folded.settings).every((key) => removeWhenOnly.includes(key))
+    const emptied = removeWhenOnly !== undefined && !isLinked(path) && Object.keys(folded.settings).every((key) => removeWhenOnly.includes(key))
     if (emptied) return [...(backup !== null ? [{ kind: 'backup', from: path, to: backup } as const] : []), { kind: 'remove', path, summary: 'the Kinfold file, which holds nothing else' }]
     return [
       ...(backup !== null ? [{ kind: 'backup', from: path, to: backup } as const] : []),

@@ -7,7 +7,7 @@
 import { existsSync, statSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { type InstallEnv, errorMessage } from '../../../resources/install-plan/env'
-import { plannedBackup, readTextOrNull } from '../../../resources/install-plan/files'
+import { plannedBackup, readTextOrNull, requireWritableLink } from '../../../resources/install-plan/files'
 import type { Action } from '../../../resources/install-plan/action'
 import type { AgentId } from '../profile'
 import { type WiringState, hookTarget } from './json-hooks'
@@ -29,6 +29,7 @@ function readFile(path: string): TomlFile {
 }
 
 function plan(env: InstallEnv, path: string, file: TomlFile, next: string, summary: string): Action[] {
+  requireWritableLink(path)
   const backup = file.text === null ? null : plannedBackup(path, env.now())
   const mode = file.text === null ? FILE_MODE : statSync(path).mode & 0o777
   return [

@@ -9,7 +9,7 @@ import { existsSync } from 'node:fs'
 import { type WiringState, inspectSamHooks, mergeSamHooks, removeSamHooks } from './families/claude-hooks'
 import { type InstallEnv, errorMessage, installPaths, noticeOf } from '../../resources/install-plan/env'
 import { entryCommand } from '../../resources/install-plan/entry'
-import { planOrSkip, plannedBackup, readJsonObject, serializeJson, uninstallText } from '../../resources/install-plan/files'
+import { planOrSkip, plannedBackup, readJsonObject, requireWritableLink, serializeJson, uninstallText } from '../../resources/install-plan/files'
 import type { Action } from '../../resources/install-plan/action'
 
 const DIR_MODE = 0o755
@@ -29,6 +29,7 @@ function installActions(env: InstallEnv): Action[] {
     env.out(`claude-code: hooks already wired in ${paths.claudeSettings}`)
     return []
   }
+  requireWritableLink(paths.claudeSettings)
   const backup = plannedBackup(paths.claudeSettings, env.now())
   const parts = [
     merge.added.length > 0 ? `add Kinfold hooks for ${merge.added.join(', ')}` : '',
@@ -48,6 +49,7 @@ function uninstallActions(env: InstallEnv): Action[] {
   if (!file.exists) return []
   const result = removeSamHooks(file.value)
   if (result.removed === 0) return []
+  requireWritableLink(path)
   const backup = plannedBackup(path, env.now())
   return [
     ...(backup !== null ? [{ kind: 'backup', from: path, to: backup } as const] : []),
