@@ -295,6 +295,16 @@ posixOnly('sh scripts')("leftovers of dead update runs are swept, a live run's f
   expect(w.out).toEqual(['kinfold is up to date (0.1.0)'])
 })
 
+test('the program copy a killed install left is swept, a live install keeps its own', async () => {
+  const { w, binPath } = updateWorld({ tag: 'v0.1.0' })
+  const dead = join(dirname(binPath), `.kinfold-tmp-${await deadPid()}`)
+  const live = join(dirname(binPath), `.kinfold-tmp-${process.ppid}`)
+  for (const path of [dead, live]) writeFileSync(path, 'partial program')
+  expect(await runUpdate(w.env, { dryRun: false }, { version: '0.1.0', runProgram: noRun })).toBe(0)
+  expect(existsSync(dead)).toBe(false)
+  expect(existsSync(live)).toBe(true)
+})
+
 posixOnly('sh scripts')('a dry run lists dead leftovers by name and removes nothing', async () => {
   const { w, binPath } = updateWorld()
   const paths = await plantLeftovers(binPath)
@@ -649,6 +659,32 @@ test('a daemon that does not answer the quiet question holds nothing up: no agen
   const { w, slept } = timedWorld()
   expect(await runUpdate(w.env, { dryRun: false, auto: true }, { version: '0.1.0', runProgram: ok, quietForMs: async () => null })).toBe(0)
   expect(slept).toEqual([])
+})
+
+test('a program that changed while the update waited for quiet is not installed', async () => {
+  const { w, binPath } = timedWorld()
+  const quietForMs = async (): Promise<number | null> => {
+    const [temp] = tempFiles(binPath)
+    writeFileSync(join(dirname(binPath), temp!), 'another program\n')
+    return QUIET_MS
+  }
+  expect(await runUpdate(w.env, { dryRun: false, auto: true }, { version: '0.1.0', runProgram: noRun, quietForMs })).toBe(1)
+  expect(readAutoState(w.dataDir).failure?.reason).toBe('the downloaded program changed before it was installed; nothing was changed')
+  expect(readFileSync(binPath, 'utf8')).toBe(OLD_PROGRAM)
+  expect(tempFiles(binPath)).toEqual([])
+})
+
+test('an update whose lock another run took over while it waited stops before the install', async () => {
+  const { w, binPath } = timedWorld()
+  const quietForMs = async (): Promise<number | null> => {
+    writeFileSync(join(w.dataDir, UPDATE_LOCK_FILE), `${process.ppid}\n${Date.now()}\n`)
+    return QUIET_MS
+  }
+  expect(await runUpdate(w.env, { dryRun: false, auto: true }, { version: '0.1.0', runProgram: noRun, quietForMs })).toBe(1)
+  expect(readAutoState(w.dataDir).failure?.reason).toBe('another update started while this one waited; nothing was changed')
+  expect(readFileSync(binPath, 'utf8')).toBe(OLD_PROGRAM)
+  // The other run's lock is not this run's to remove.
+  expect(existsSync(join(w.dataDir, UPDATE_LOCK_FILE))).toBe(true)
 })
 
 test('a manual update never waits for quiet: the user asked for it now', async () => {

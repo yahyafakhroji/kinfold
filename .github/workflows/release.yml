@@ -235,9 +235,17 @@ jobs:
           name: kinfold-programs
           path: dist
 
-      - name: Check the programs against SHA256SUMS
+      # The smoke jobs ran third-party installers after the build, so the list
+      # inside the artifact cannot vouch for it. The Release was published
+      # before them, and its list is the one users check against.
+      - name: Check the programs against the published SHA256SUMS
         shell: bash
-        run: cd dist && sha256sum --check SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$VERSION" --pattern SHA256SUMS --dir "$RUNNER_TEMP/release" --repo "$GITHUB_REPOSITORY"
+          cmp dist/SHA256SUMS "$RUNNER_TEMP/release/SHA256SUMS"
+          cd dist && sha256sum --check SHA256SUMS
 
       - name: Pack the npm packages
         shell: bash

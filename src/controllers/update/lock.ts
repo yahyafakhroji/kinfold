@@ -27,6 +27,8 @@ export interface UpdateLockDeps {
 }
 
 export interface UpdateLock {
+  /** Whether the file still names this run: a run that waited past LOCK_MAX_AGE_MS can have been taken over. */
+  held(): boolean
   /** Removes the lock when this run still owns it. */
   release(): void
 }
@@ -156,9 +158,11 @@ export function acquireLock(dataDir: string, file: string, deps: UpdateLockDeps 
       rmSync(join(dataDir, takeoverFile(file)), { force: true })
     }
   }
+  const held = (): boolean => written(dataDir, file)?.pid === pid
   return {
+    held,
     release(): void {
-      if (written(dataDir, file)?.pid === pid) rmSync(path, { force: true })
+      if (held()) rmSync(path, { force: true })
     },
   }
 }

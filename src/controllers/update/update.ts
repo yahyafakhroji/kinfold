@@ -29,7 +29,7 @@ import { betaChannelOn } from './enabled'
 import { writeInstallRun } from './install-run'
 import { isDevVersion } from './release'
 import { APPROVE_COMMAND, NEEDS_TERMINAL, approvalNotice, keychainApprovals, spawnApprove } from './keychain-approve'
-import { type UpdateLockDeps, acquireUpdateLock, updateLockHolder, pidAlive } from './lock'
+import { type UpdateLock, type UpdateLockDeps, acquireUpdateLock, updateLockHolder, pidAlive } from './lock'
 import { MAX_PROGRAM_BYTES, removeStaged, stagedProgram } from './stage'
 import { readUpdateState } from './state'
 
@@ -44,7 +44,8 @@ const EXIT_FAILED = 1
 /** Not executable until its hash matches. */
 const DOWNLOAD_MODE = 0o600
 const VERIFIED_MODE = 0o700
-const TEMP_NAME = /^\.kinfold-update-(\d+)(?:\.exe)?$/
+/** An update's download, and the copy the new program's install writes beside it before the replace. */
+const TEMP_NAME = /^\.kinfold-(?:update|tmp)-(\d+)(?:\.exe)?$/
 const BIN_DIR_MODE = 0o700
 const PREFIX = 'kinfold update:'
 
@@ -126,7 +127,7 @@ function tempPath(env: InstallEnv): string {
 const errorLabel = (error: unknown): string => errorCode(error) ?? errorName(error, 'error')
 
 /**
- * The temp programs of update runs that are gone, by name. A live run's file is
+ * The temp programs of update and install runs that are gone, by name. A live run's file is
  * left out, since its install may still be copying from it; this run's own
  * name is left to the exclusive create, which refuses whatever is there. Only
  * files and links count: a folder with that name is not something we wrote.
@@ -394,7 +395,8 @@ interface StepOptions {
   patchOnly: boolean
   /** The dashboard's run: install this staged release and nothing else. */
   staged?: string
-  onInterrupt?: () => void
+  /** Held for the whole run; a dry run takes none. */
+  lock?: UpdateLock
 }
 
 /** The staged program in place of a download: copied to the temp name, so the bytes checked next are the bytes run. */
@@ -474,7 +476,7 @@ async function applyUpdateSteps(env: InstallEnv, options: StepOptions, deps: Upd
     env.out(`${PREFIX} ${NEEDS_TERMINAL}; nothing was changed`)
     return failed(latest)
   }
-  const signals = guardSignals(temp, options.onInterrupt ?? (() => undefined))
+  const signals = guardSignals(temp, () => options.lock?.release())
   try {
     busy?.label(`downloading Kinfold ${latest}`)
     const expected = await fetchExpectedHash(env, latest, assetName)
@@ -494,6 +496,9 @@ async function applyUpdateSteps(env: InstallEnv, options: StepOptions, deps: Upd
       const approved = await (deps.approveKeychain ?? spawnApprove)(temp.path, env.dataDir, approvals)
       if (approved !== EXIT_OK) throw new UpdateStop(`nothing changed; Kinfold ${running} is still installed`)
     }
+    // Both waits above can be long, and what was checked before them is what must run now.
+    if (options.lock?.held() === false) throw new UpdateStop('another update started while this one waited; nothing was changed')
+    if ((await fileSha256(temp.path)) !== expected) throw new UpdateStop('the downloaded program changed before it was installed; nothing was changed')
     env.out(`kinfold update: ${latest} downloaded and checked; installing it`)
     busy?.label(`installing Kinfold ${latest}`)
     signals.handingOff()
@@ -614,7 +619,7 @@ function autoLog(env: InstallEnv): AutoLog {
   return { logged: { ...env, out }, lines, fd }
 }
 
-async function runAuto(env: InstallEnv, deps: UpdateDeps, onInterrupt: () => void): Promise<number> {
+async function runAuto(env: InstallEnv, deps: UpdateDeps, lock: UpdateLock): Promise<number> {
   const { logged, lines, fd } = autoLog(env)
   const out = logged.out
   const running = deps.version ?? VERSION
@@ -631,7 +636,7 @@ async function runAuto(env: InstallEnv, deps: UpdateDeps, onInterrupt: () => voi
       // Waiting a day changes nothing here, so the daemon is told not to try again until the install or the service does.
       return fail(expected, NOT_RUN_BY_SERVICE, true)
     }
-    const applied = await applyUpdate(logged, { dryRun: false, patchOnly: true, onInterrupt }, deps, boundedInstall(deps, fd ?? 'ignore'))
+    const applied = await applyUpdate(logged, { dryRun: false, patchOnly: true, lock }, deps, boundedInstall(deps, fd ?? 'ignore'))
     if (applied.outcome === 'updated' && applied.latest !== null) mergeAutoState(env.dataDir, { updated: { version: applied.latest, previous: running, at: env.now() }, failure: null })
     if (applied.outcome === 'failed') return fail(applied.latest ?? expected, (lines.at(-1) ?? 'the update failed').replace(`${PREFIX} `, ''))
     return applied.code
@@ -645,7 +650,7 @@ async function runAuto(env: InstallEnv, deps: UpdateDeps, onInterrupt: () => voi
  * one: the staged release only, logged to the same file, its result saved in
  * updates/run.json for the page, which waits through the daemon's restart.
  */
-async function runStaged(env: InstallEnv, deps: UpdateDeps, onInterrupt: () => void, version: string): Promise<number> {
+async function runStaged(env: InstallEnv, deps: UpdateDeps, lock: UpdateLock, version: string): Promise<number> {
   const { logged, lines, fd } = autoLog(env)
   const running = deps.version ?? VERSION
   const record = (state: 'updated' | 'failed', message: string | null): void => writeInstallRun(env.dataDir, { version, previous: running, state, message, at: env.now() })
@@ -655,7 +660,7 @@ async function runStaged(env: InstallEnv, deps: UpdateDeps, onInterrupt: () => v
       record('failed', NOT_RUN_BY_SERVICE)
       return EXIT_FAILED
     }
-    const applied = await applyUpdate(logged, { dryRun: false, patchOnly: false, staged: version, onInterrupt }, deps, boundedInstall(deps, fd ?? 'ignore'))
+    const applied = await applyUpdate(logged, { dryRun: false, patchOnly: false, staged: version, lock }, deps, boundedInstall(deps, fd ?? 'ignore'))
     if (applied.outcome === 'updated') record('updated', null)
     else record('failed', (lines.at(-1) ?? 'the update failed').replace(`${PREFIX} `, ''))
     return applied.code
@@ -688,9 +693,9 @@ export async function runUpdate(env: InstallEnv, options: { dryRun: boolean; aut
     return EXIT_FAILED
   }
   try {
-    if (options.auto === true) return await runAuto(env, deps, lock.release)
-    if (options.staged !== undefined) return await runStaged(env, deps, lock.release, options.staged)
-    return (await applyUpdate(env, { dryRun: false, patchOnly: false, onInterrupt: lock.release }, deps, runnerFor(env, deps))).code
+    if (options.auto === true) return await runAuto(env, deps, lock)
+    if (options.staged !== undefined) return await runStaged(env, deps, lock, options.staged)
+    return (await applyUpdate(env, { dryRun: false, patchOnly: false, lock }, deps, runnerFor(env, deps))).code
   } finally {
     lock.release()
   }

@@ -125,6 +125,17 @@ describe('release workflow', () => {
     expect([...npm.matchAll(/npm publish --provenance --access public/g)].length).toBeGreaterThan(0)
   })
 
+  test('release.yml publishes to npm only the programs the GitHub Release lists', () => {
+    // The smoke runs third-party installers between the two jobs, so the list inside the artifact cannot vouch for it.
+    const npm = job(release(), 'npm-publish')
+    const fetched = npm.indexOf('gh release download "v$VERSION" --pattern SHA256SUMS --dir "$RUNNER_TEMP/release" --repo "$GITHUB_REPOSITORY"')
+    const compared = npm.indexOf('cmp dist/SHA256SUMS "$RUNNER_TEMP/release/SHA256SUMS"')
+    expect(fetched).toBeGreaterThan(-1)
+    expect(compared).toBeGreaterThan(fetched)
+    expect(npm.indexOf('sha256sum --check SHA256SUMS')).toBeGreaterThan(compared)
+    expect(npm.indexOf('bun tools/pack-npm.ts')).toBeGreaterThan(compared)
+  })
+
   test('release.yml pins the exact npm that runs with the OIDC token', () => {
     const npm = job(release(), 'npm-publish')
     expect(npm).toMatch(/npm install -g npm@\d+\.\d+\.\d+\s/)
