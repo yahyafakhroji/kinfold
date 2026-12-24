@@ -970,7 +970,9 @@ export function startDaemon(options: DaemonOptions): RunningDaemon {
     start: () => watch.step('core start', startCore),
     adopt: (next) => {
       core = next
-      Object.assign(deps, core.routes)
+      // `deps.watch` stays: it reads the current core's route and adds the update the user is owed.
+      const { watch: _raw, ...routes } = core.routes
+      Object.assign(deps, routes)
     },
     onFatal,
   })
