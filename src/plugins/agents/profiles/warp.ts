@@ -15,8 +15,8 @@
 // undetected.
 // Warp has no hooks. With the Claude Code MCP entry in place Warp already
 // reads it, so a second entry would only list the server twice and none is
-// written. Codex counts too in principle, but Kinfold writes no MCP entry into
-// Codex's config.toml, so only Claude Code's can be found. Otherwise the docs
+// written. Codex's entry in config.toml is not counted: Warp starts it only
+// with that setting on, and an entry of Warp's own needs none. The docs
 // do name a user-level file, so ~/.warp/.mcp.json is merged like any JSON
 // MCP file; the manual step gives the Settings route and the same entry.
 

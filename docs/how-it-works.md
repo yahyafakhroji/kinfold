@@ -18,7 +18,9 @@
 ## Search
 
 - An MCP server gives agents `search`, `timeline` and `get_observations`.
+- Install adds the server to each agent's own config, such as `~/.codex/config.toml` for Codex and `~/.cursor/mcp.json` for Cursor.
 - Goose and Continue need the server added by hand; Warp may need a setting turned on.
+- When Kinfold cannot read an agent's config, it leaves the file alone and prints the entry to add.
 - Search is full-text plus semantic.
 - The vectors for semantic search come from a small model Kinfold carries and runs on your CPU, so it is free, works offline, and no memory text leaves the machine.
 - You can pick OpenRouter or a local LLM server instead.

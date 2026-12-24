@@ -51,7 +51,7 @@ posixOnly('POSIX paths')('install wires $CODEX_HOME/hooks.json, leaves ~/.codex 
   expect(w.out).toContain(`codex: CODEX_HOME is set; using ${hooks}`)
   w.out.length = 0
   await status(w.env)
-  expect(w.out).toContain(`  codex: detected codex-cli 0.120.0; wired: yes in ${hooks}; captures, context at start and on each prompt, search`)
+  expect(w.out).toContain(`  codex: detected codex-cli 0.120.0; wired: yes in ${hooks}; MCP yes in ${hooks.replace('hooks.json', 'config.toml')}; captures, context at start and on each prompt, search`)
   expect(w.out).toContain('    codex: open Codex and run /hooks to review and trust the Kinfold hooks; Codex skips untrusted hooks')
   expect(await uninstall(w.env, { dryRun: false, removeCredentials: false })).toBe(EXIT_OK)
   // Kinfold made the file, so it goes with the hooks.
@@ -61,7 +61,7 @@ posixOnly('POSIX paths')('install wires $CODEX_HOME/hooks.json, leaves ~/.codex 
 test('an unusable CODEX_HOME skips Codex with the reason; the rest of install goes on; status reports it', async () => {
   const w = codexWorld('/nonexistent/codex-home')
   expect(await install(w.env, YES)).toBe(EXIT_OK)
-  expect(w.out).toContain('codex: CODEX_HOME points to "/nonexistent/codex-home", but that path does not exist; Codex will not start with it either, so its hooks were not wired. Fix or unset CODEX_HOME and rerun')
+  expect(w.out).toContain('codex: CODEX_HOME points to "/nonexistent/codex-home", but that path does not exist; Codex will not start with it either, so its hooks and MCP server were not wired. Fix or unset CODEX_HOME and rerun')
   expect(existsSync(join(w.home, '.codex'))).toBe(false)
   expect(existsSync(installPaths(w.env).claudeSettings) || existsSync(installPaths(w.env).launchAgentPlist)).toBe(true)
   w.out.length = 0

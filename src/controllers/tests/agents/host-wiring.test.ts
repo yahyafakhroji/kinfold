@@ -88,8 +88,8 @@ test('detected Codex (CLI) and Cursor (app): wired with backups, foreign entries
 
   w.out.length = 0
   expect(await status(w.env)).toBe(EXIT_OK)
-  expect(w.out).toContain(`  codex: detected codex-cli 0.120.0; wired: yes in ${paths.codexHooks}; captures, context at start and on each prompt, search`)
-  expect(w.out).toContain(`  cursor: detected 2.4.21; wired: yes in ${paths.cursorHooks}; captures, context at start, search (update news shows in kinfold status, the dashboard and kinfold watch, not in the agent)`)
+  expect(w.out).toContain(`  codex: detected codex-cli 0.120.0; wired: yes in ${paths.codexHooks}; MCP yes in ${join(paths.codexDir, 'config.toml')}; captures, context at start and on each prompt, search`)
+  expect(w.out).toContain(`  cursor: detected 2.4.21; wired: yes in ${paths.cursorHooks}; MCP yes in ${join(paths.cursorDir, 'mcp.json')}; captures, context at start, search (update news shows in kinfold status, the dashboard and kinfold watch, not in the agent)`)
 
   expect(await uninstall(w.env, { dryRun: false, removeCredentials: false })).toBe(EXIT_OK)
   expect(JSON.parse(readFileSync(paths.codexHooks, 'utf8'))).toEqual(CODEX_FILE)
@@ -105,7 +105,7 @@ test('an unparseable Cursor hooks.json skips the Cursor hooks and stays untouche
   expect(await install(w.env, YES)).toBe(EXIT_OK)
   expect(w.out).toContain(`cursor: hooks skipped; ${paths.cursorHooks} is not valid JSON; leaving it untouched`)
   expect(readFileSync(paths.cursorHooks, 'utf8')).toBe('{ not json')
-  expect(readdirSync(paths.cursorDir)).toEqual(['hooks.json'])
+  expect(readdirSync(paths.cursorDir).sort()).toEqual(['hooks.json', 'mcp.json'])
 })
 
 posixOnly('POSIX paths')('host_version is recorded for all four hosts, pinned to the binary or app, and a re-run writes nothing', async () => {

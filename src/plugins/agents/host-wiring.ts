@@ -8,12 +8,15 @@
 // hooks file Kinfold made goes with them. Planning only reads;
 // nothing here runs unless the host was detected or named by --hosts, so a
 // machine without Codex or Cursor never has those files touched.
-// Codex's file sits under CODEX_HOME when that is set (codex-home.ts). An
+// Codex's MCP server goes into config.toml beside its hooks file
+// (families/toml-file.ts); Cursor's is in profiles/cursor.ts.
+// Codex's files sit under CODEX_HOME when that is set (codex-home.ts). An
 // unusable CODEX_HOME skips Codex with the reason, since Codex would not start
 // with it either; uninstall also cleans ~/.codex, where an install run without
 // CODEX_HOME would have put our entries.
 
 import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { isRecord } from '../../system/contract/event'
 import { normalizeVersion, parseHostVersions, serializeHostVersions, statMtime, type HostVersionRecord, type HostVersionRecords } from '../adapters/host-version'
 import { type EmbeddedAssets, embeddedAssets } from '../../system/runtime/embedded'
@@ -26,6 +29,7 @@ import { CODEX_HOOK_SPEC, CURSOR_HOOK_SPEC, type CommandHookHost, type CommandHo
 import { hookTarget } from './families/json-hooks'
 import type { Action } from '../../resources/install-plan/action'
 import { type PluginFileSpec, isOwnShim, pluginFileActions, pluginFileLine, pluginFileState, pluginFileUninstallActions } from './families/plugin-file'
+import { tomlMcpActions, tomlMcpState, tomlMcpUninstallActions } from './families/toml-file'
 import { PLUGIN_FILE_NAME } from '../../system/names'
 
 const DIR_MODE = 0o755
@@ -65,7 +69,7 @@ export const hostHookUninstallActions = (env: InstallEnv, host: CommandHookHost)
 function installActions(env: InstallEnv, host: CommandHookHost): Action[] {
   const problem = host === 'codex' ? codexHomeProblem(env) : null
   if (problem !== null) {
-    noticeOf(env)(`codex: ${problem}; Codex will not start with it either, so its hooks were not wired. Fix or unset CODEX_HOME and rerun`)
+    noticeOf(env)(`codex: ${problem}; Codex will not start with it either, so its hooks and MCP server were not wired. Fix or unset CODEX_HOME and rerun`)
     return []
   }
   const { dir, file: path } = hostFiles(env, host)
@@ -123,12 +127,25 @@ function inspectHooks(env: InstallEnv, host: CommandHookHost, settings: Readonly
   return inspectHostHooks(HOST_HOOK_SPECS[host], settings, target.entry, target.windows)
 }
 
+const codexConfigPath = (env: InstallEnv): string => join(installPaths(env).codexDir, 'config.toml')
+
+/** Codex's hooks and its MCP server, two files under one home; an unusable CODEX_HOME gets neither. */
+export function codexInstallActions(env: InstallEnv): Action[] {
+  const hooks = hostHookInstallActions(env, 'codex')
+  return codexHomeProblem(env) === null ? [...hooks, ...tomlMcpActions(env, codexConfigPath(env), 'codex')] : hooks
+}
+
 /** Codex's entries under CODEX_HOME and, when that is elsewhere, under ~/.codex too. */
-export function codexHookUninstallActions(env: InstallEnv): Action[] {
-  const here = hostHookUninstallActions(env, 'codex')
+export function codexUninstallActions(env: InstallEnv): Action[] {
   const fallback = { ...env, codexHomeEnv: undefined }
-  if (installPaths(fallback).codexHooks === installPaths(env).codexHooks) return here
-  return [...here, ...hostHookUninstallActions(fallback, 'codex')]
+  const homes = installPaths(fallback).codexDir === installPaths(env).codexDir ? [env] : [env, fallback]
+  return homes.flatMap((home) => [...hostHookUninstallActions(home, 'codex'), ...tomlMcpUninstallActions(home, codexConfigPath(home), 'codex')])
+}
+
+/** For status: the hooks, then the server search runs on. */
+export function codexWiringLine(env: InstallEnv): string {
+  const hooks = hostWiringLine(env, 'codex')
+  return codexHomeProblem(env) === null ? `${hooks}; MCP ${tomlMcpState(env, codexConfigPath(env), 'codex')} in ${codexConfigPath(env)}` : hooks
 }
 
 /** The wiring state alone, read-only; 'unknown' when the file cannot be read or CODEX_HOME is unusable. */

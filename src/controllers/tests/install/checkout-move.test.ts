@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { EmbeddedAssets } from '../../../system/runtime/embedded'
 import { DAEMON_INFO_FILE, DB_FILE } from '../../../resources/store/data-dir'
 import { samHookGroup } from '../../../plugins/agents/families/claude-hooks'
@@ -144,6 +144,8 @@ test('a program install rewrites only Kinfold entries, keeps foreign ones and ba
     claude: readFileSync(paths.claudeSettings, 'utf8'),
     codex: readFileSync(paths.codexHooks, 'utf8'),
     cursor: readFileSync(paths.cursorHooks, 'utf8'),
+    codexServer: readFileSync(join(paths.codexDir, 'config.toml'), 'utf8'),
+    cursorServer: readFileSync(join(paths.cursorDir, 'mcp.json'), 'utf8'),
     opencode: readFileSync(config.opencodeConfig, 'utf8'),
   }
   // The checkout install left its own backups; clear them so the move's backup is the one seen here.
@@ -189,10 +191,12 @@ test('a program install rewrites only Kinfold entries, keeps foreign ones and ba
     [paths.claudeSettings, checkoutTexts.claude],
     [paths.codexHooks, checkoutTexts.codex],
     [paths.cursorHooks, checkoutTexts.cursor],
+    [join(paths.codexDir, 'config.toml'), checkoutTexts.codexServer],
+    [join(paths.cursorDir, 'mcp.json'), checkoutTexts.cursorServer],
     [config.opencodeConfig, checkoutTexts.opencode],
   ]
   for (const [path, before] of backups) {
-    const names = backupNames(dirname(path))
+    const names = backupNames(dirname(path)).filter((name) => name.startsWith(`${basename(path)}.`))
     expect(names).toHaveLength(1)
     expect(readFileSync(join(dirname(path), names[0]!), 'utf8')).toBe(before)
   }
