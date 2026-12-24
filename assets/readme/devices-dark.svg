@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 110" width="240" height="110" role="img" aria-label="Three machines joined to one hub">
+<path d="M120 55H50M120 55l66-34M120 55l66 34" fill="none" stroke="#2f3742" stroke-width="4"/>
+<rect x="46" y="30" width="8" height="50" rx="4" fill="#f0f6fc"/>
+<rect x="182" y="2" width="8" height="38" rx="4" fill="#f0f6fc"/>
+<rect x="182" y="70" width="8" height="38" rx="4" fill="#f0f6fc"/>
+<circle cx="120" cy="55" r="15" fill="#9d8bff"/>
+</svg>
