@@ -207,6 +207,23 @@ test('devices and remove manage the paired list on the hub only', async () => {
   expect(await runCentralCommand(hubWorld.env, { command: 'remove', device: 'ghost' })).toBe(1)
 })
 
+test('remove with a name two devices share removes neither and lists their ids; the id removes one', async () => {
+  setCentralMode(hubWorld.dataDir, { role: 'hub', port: 37_812 })
+  const paired = { name: 'MacBook-Pro', publicKey: 'k', nodeId: 'n', userId: 'u' }
+  addDevice(hubWorld.dataDir, { ...paired, id: 'dev-old', pairedAt: Date.UTC(2026, 9, 1) })
+  addDevice(hubWorld.dataDir, { ...paired, id: 'dev-new', pairedAt: Date.UTC(2026, 10, 1) })
+  addDevice(hubWorld.dataDir, { ...paired, id: 'dev-desk', name: 'desk', pairedAt: Date.UTC(2026, 10, 2) })
+  expect(await runCentralCommand(hubWorld.env, { command: 'remove', device: 'MacBook-Pro' })).toBe(1)
+  expect(hubWorld.out).toEqual([
+    '2 paired devices are named MacBook-Pro, so none was removed. Run kinfold central remove with the id of the one to remove:',
+    'MacBook-Pro  dev-old  paired 2026-10-01',
+    'MacBook-Pro  dev-new  paired 2026-11-01',
+  ])
+  expect(listDevices(hubWorld.dataDir)).toHaveLength(3)
+  expect(await runCentralCommand(hubWorld.env, { command: 'remove', device: 'dev-new' })).toBe(0)
+  expect(listDevices(hubWorld.dataDir).map((each) => each.id)).toEqual(['dev-old', 'dev-desk'])
+})
+
 test('join pins the hub to its Tailscale address and refuses a name that resolves anywhere else', async () => {
   const resolve = async (name: string): Promise<string[]> => ({ 'mini.tail1234.ts.net': ['100.101.102.103'], evil: ['203.0.113.9'] } as Record<string, string[]>)[name] ?? []
   const seen: string[] = []

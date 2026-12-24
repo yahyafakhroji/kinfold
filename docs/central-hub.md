@@ -41,7 +41,7 @@ From then on the device's agents capture into the hub's memory and recall from i
   - The device's dashboard shows those controls disabled and says to use the hub.
 - **Where things run.** The device redacts and strips `<private>` before anything leaves it, and works out project keys itself. The hub runs the observer with its own settings, embeds recall queries, and never reads a device's files. Keys, recovery codes and provider keys stay on their own machine.
 - **Versions.** The hub and its devices must run the same major.minor version. When they don't, recall says which side to update, and captures wait until they match.
-- **Managing devices.** `kinfold central devices` lists them on the hub and `kinfold central remove <device>` revokes one at once.
+- **Managing devices.** `kinfold central devices` lists them on the hub and `kinfold central remove <device>` revokes one at once, by its id or its name. When two devices share a name it removes neither and lists their ids.
   - `kinfold central leave` on a device returns it to its own memory; what it captured centrally stays on the hub.
   - `kinfold central serve --off` stops being the hub.
   - `kinfold status` shows which mode a machine is in, whether the hub answers and how many captures are waiting.

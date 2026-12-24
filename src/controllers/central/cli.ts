@@ -15,7 +15,7 @@ import type { Database } from '../../resources/sqlite/types'
 import type { ProjectKey } from '../../resources/store/project-key'
 import { VERSION } from '../../system/version'
 import { type HubEndpoint, type HubNetwork, callHub, pairWithHub, readKey } from './client'
-import { listDevices, removeDevice } from './devices'
+import { type PairedDevice, listDevices, removeDevice } from './devices'
 import { DEFAULT_HUB_PORT } from './hub-server'
 import { hubPublicKey } from './hub-daemon'
 import { exportProject, listLocalProjects, openLocalStore } from './import'
@@ -361,6 +361,8 @@ async function importOne(ctx: Context, args: Extract<CentralArgs, { command: 'im
   return 0
 }
 
+const deviceLine = (device: PairedDevice): string => `${plainName(device.name)}  ${device.id}  paired ${new Date(device.pairedAt).toISOString().slice(0, 10)}`
+
 export async function runCentralCommand(env: InstallEnv, args: CentralArgs, deps: CentralCliDeps = {}): Promise<number> {
   const ctx: Context = { env, deps, version: deps.version ?? VERSION }
   switch (args.command) {
@@ -375,12 +377,17 @@ export async function runCentralCommand(env: InstallEnv, args: CentralArgs, deps
       if (hubOnly(ctx) === null) return EXIT_FAILED
       const devices = listDevices(env.dataDir)
       if (devices.length === 0) env.out('No paired devices.')
-      for (const device of devices) env.out(`${plainName(device.name)}  ${device.id}  paired ${new Date(device.pairedAt).toISOString().slice(0, 10)}`)
+      for (const device of devices) env.out(deviceLine(device))
       return 0
     }
     case 'remove': {
       if (hubOnly(ctx) === null) return EXIT_FAILED
-      const removed = removeDevice(env.dataDir, args.device)
+      const { removed, matches } = removeDevice(env.dataDir, args.device)
+      if (matches > 1) {
+        env.out(`${matches} paired devices are named ${plainName(args.device)}, so none was removed. Run kinfold central remove with the id of the one to remove:`)
+        for (const device of listDevices(env.dataDir).filter((each) => each.name === args.device)) env.out(deviceLine(device))
+        return EXIT_FAILED
+      }
       env.out(removed === null ? `No paired device named ${args.device}.` : `Removed ${plainName(removed.name)} (${removed.id}); it can no longer read or capture.`)
       return removed === null ? EXIT_FAILED : 0
     }
