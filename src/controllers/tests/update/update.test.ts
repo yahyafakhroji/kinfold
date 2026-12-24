@@ -266,7 +266,7 @@ test('a failed hand-off that left the service stopped says so', async () => {
 
 /** A pid that existed and has exited: a short child, waited for. */
 async function deadPid(): Promise<number> {
-  const child = Bun.spawn(['/bin/sh', '-c', 'exit 0'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
+  const child = Bun.spawn([process.execPath, '--version'], { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' })
   await child.exited
   return child.pid
 }
