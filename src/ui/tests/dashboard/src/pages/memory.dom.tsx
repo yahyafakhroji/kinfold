@@ -41,7 +41,9 @@ async function open(at: string, change: Record<string, Route | ((init: RequestIn
   const screen = render(<QueryClientProvider client={client}><RouterProvider router={router as never} /></QueryClientProvider>)
   const go = (id: number | undefined): Promise<void> => router.navigate({ to: '/memory', search: id === undefined ? {} : { open: id } } as never)
   const count = (path: string): number => daemon.calls.filter((call) => call.path === path).length
-  return { screen, daemon, count, go, fireEvent, waitFor }
+  // A yes or no: a failed expect on an element prints the whole page.
+  const shown = (text: string): boolean => screen.queryByText(text) !== null
+  return { screen, daemon, count, shown, go, fireEvent, waitFor }
 }
 
 test('the Forget confirmation belongs to the memory it was asked for: another one starts at the first step', async () => {
@@ -57,4 +59,37 @@ test('the Forget confirmation belongs to the memory it was asked for: another on
   expect(screen.queryByRole('button', { name: 'Forget it' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Forget this memory…' })).toBeDefined()
   expect(daemon.calls.filter((call) => call.path === '/data/purge').map((call) => call.body)).toEqual([{ observation: 1, dryRun: true }])
+})
+
+test('a forgotten memory is not shown again from the cache: its page and the project list ask the daemon again', async () => {
+  const { screen, count, shown, go, fireEvent, waitFor } = await open('/memory?open=1')
+  await screen.findByText('Body of 1')
+  fireEvent.click(screen.getByRole('button', { name: 'Forget this memory…' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Forget it' }))
+  await waitFor(() => expect(shown('Body of 1')).toBe(false))
+  await waitFor(() => expect(count('/memory/facets')).toBe(2))
+  const asked = count('/memory/observations/1')
+  await go(1)
+  expect(await screen.findByText('no such memory')).toBeDefined()
+  expect(shown('Body of 1')).toBe(false)
+  expect(count('/memory/observations/1')).toBeGreaterThan(asked)
+})
+
+test('forgetting leaves the panel alone when another memory was opened meanwhile', async () => {
+  let release = (): void => {}
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const { screen, go, fireEvent, waitFor } = await open('/memory?open=1')
+  const answer = globalThis.fetch
+  globalThis.fetch = (async (input: string, init?: RequestInit) => {
+    if (String(init?.body).includes('"dryRun":false')) await gate
+    return answer(input, init)
+  }) as unknown as typeof fetch
+  await screen.findByText('Body of 1')
+  fireEvent.click(screen.getByRole('button', { name: 'Forget this memory…' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Forget it' }))
+  await go(2)
+  await screen.findByText('Body of 2')
+  release()
+  await waitFor(() => expect(screen.queryAllByRole('button', { name: 'Memory number 1' }).length).toBe(0))
+  expect(screen.getByText('Body of 2')).toBeDefined()
 })

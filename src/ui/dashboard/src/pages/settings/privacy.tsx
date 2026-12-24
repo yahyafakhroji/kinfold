@@ -10,7 +10,7 @@ import { Skeleton } from '../../components/ui/skeleton'
 import { Switch } from '../../components/ui/switch'
 import { api, errorText, get } from '../../lib/api'
 import { ago, count } from '../../lib/format'
-import { useHubOnly } from '../../lib/queries'
+import { recordsRemoved, useHubOnly } from '../../lib/queries'
 import { HubOnlyNote, Section } from './section'
 
 interface Display {
@@ -54,7 +54,7 @@ function Findings({ disabled }: { disabled: boolean }) {
   const reload = (): void => void client.invalidateQueries({ queryKey: ['/data/findings'] })
   const scan = useMutation({ mutationFn: () => api('POST', '/data/scan', {}), onSuccess: reload })
   const [armed, setArmed] = useState<number | null>(null)
-  const resolve = useMutation({ mutationFn: ({ id, action }: { id: number; action: 'redact' | 'purge' }) => api('POST', `/data/findings/${id}/resolve`, { action }), onSuccess: reload, onSettled: () => setArmed(null) })
+  const resolve = useMutation({ mutationFn: ({ id, action }: { id: number; action: 'redact' | 'purge' }) => api('POST', `/data/findings/${id}/resolve`, { action }), onSuccess: () => recordsRemoved(client), onSettled: () => setArmed(null) })
   // The confirmation takes the first button's place, so the second click of a double click lands on it and must not count.
   const confirmPurge = (event: MouseEvent, id: number): void => {
     if (event.detail <= 1) resolve.mutate({ id, action: 'purge' })

@@ -69,3 +69,28 @@ test('a preview of 30 days that arrives after the days were changed offers no Sa
   expect(await screen.findByText('Saving removes, right away: 12 captured events.')).toBeDefined()
   expect(screen.getByRole('button', { name: 'Save' })).toBeDefined()
 })
+
+test('after a bulk removal or a saved retention, nothing kept from before is shown again', async () => {
+  const { screen, daemon, client, fireEvent, waitFor, within } = await open(null)
+  const facets = () => daemon.calls.filter((call) => call.path === '/memory/facets').length
+  const kept = (): void => {
+    client.setQueryData(['/memory/observations', 7], { title: 'an old memory' })
+    client.setQueryData(['/update'], { notice: 'shown once' })
+  }
+  const bulk = within(screen.getByText('Remove records in bulk').closest('details')!)
+  await bulk.findByText('Project A')
+  kept()
+  fireEvent.change(bulk.getByLabelText('Project'), { target: { value: 'a' } })
+  fireEvent.click(bulk.getByRole('button', { name: REMOVES }))
+  fireEvent.click(await bulk.findByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(facets()).toBe(2))
+  expect(client.getQueryData(['/memory/observations', 7])).toBeUndefined()
+  // Only what shows stored records: the update notice, which the daemon gives once, stays.
+  expect(client.getQueryData<unknown>(['/update'])).toEqual({ notice: 'shown once' })
+
+  kept()
+  fireEvent.submit(screen.getByLabelText('Memories (days)').closest('form')!)
+  fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(facets()).toBe(3))
+  expect(client.getQueryData(['/memory/observations', 7])).toBeUndefined()
+})

@@ -16,9 +16,10 @@ async function open(resolveStatus = 200) {
     '/central/status': { body: { role: 'local' } },
   })
   globalThis.fetch = daemon.fetch as typeof fetch
-  const screen = render(<QueryClientProvider client={new QueryClient()}><PrivacySection /></QueryClientProvider>)
+  const client = new QueryClient()
+  const screen = render(<QueryClientProvider client={client}><PrivacySection /></QueryClientProvider>)
   const resolves = () => daemon.calls.filter((call) => call.path === '/data/findings/5/resolve')
-  return { screen, resolves, fireEvent, waitFor }
+  return { screen, client, resolves, fireEvent, waitFor }
 }
 
 test('a double click on "Remove the record…" only asks for the confirmation; a click of its own removes it', async () => {
@@ -40,4 +41,12 @@ test('the keyboard can confirm, and a removal that failed asks again from the fi
   expect(resolves().length).toBe(1)
   expect(screen.getByRole('button', { name: 'Remove the record…' })).toBeDefined()
   expect(screen.queryByRole('button', { name: 'Remove it for good' })).toBeNull()
+})
+
+test('a removed record is dropped from what the other pages kept', async () => {
+  const { screen, client, fireEvent, waitFor } = await open()
+  client.setQueryData(['/memory/observations', 9], { title: 'holds the secret' })
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove the record…' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Remove it for good' }))
+  await waitFor(() => expect(client.getQueryData(['/memory/observations', 9])).toBeUndefined())
 })

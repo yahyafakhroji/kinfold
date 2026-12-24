@@ -19,7 +19,7 @@ import { Skeleton } from '../components/ui/skeleton'
 import { api, errorText, get } from '../lib/api'
 import { agentName, ago, dateOnly, deviceName, plural } from '../lib/format'
 import { type ListSearch, withFilter } from '../lib/list-search'
-import { useDeviceNames, useFacets, useHubOnly } from '../lib/queries'
+import { recordsRemoved, useDeviceNames, useFacets, useHubOnly } from '../lib/queries'
 import { describeCounts } from '../lib/purge'
 import type { MemoryDetail, MemoryRow } from '../lib/types'
 
@@ -174,10 +174,13 @@ function Forget({ id, onForgotten }: { id: number; onForgotten: () => void }) {
   const purge = useMutation({
     mutationFn: () => api<PurgeReport>('POST', '/data/purge', { observation: id, dryRun: false }),
     onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ['/memory/list/memories'] })
-      onForgotten()
+      // Its own page is still open here, so it counts as on screen: dropped by name, or it would be asked for once more.
+      client.removeQueries({ queryKey: ['/memory/observations', id] })
+      recordsRemoved(client)
     },
   })
+  // Passed with the click, so it runs only while this memory is still the one shown: another one opened meanwhile stays open.
+  const forget = (): void => purge.mutate(undefined, { onSuccess: onForgotten })
   if (hubOnly) return <section aria-label="Forget"><Button variant="dangerQuiet" size="sm" disabled>Forget this memory</Button><p className="mt-1 text-xs text-muted">This device uses memory kept on {hub}. Forget it there, in that computer's dashboard.</p></section>
   const failed = dryRun.error ?? purge.error
   return (
@@ -188,7 +191,7 @@ function Forget({ id, onForgotten }: { id: number; onForgotten: () => void }) {
         <div className="space-y-2">
           <p>Forgetting removes {describeCounts(preview.counts)}. Agents will not be given it again. This cannot be undone, except by restoring a backup.</p>
           <div className="flex gap-2">
-            <Button variant="danger" size="sm" disabled={purge.isPending} onClick={() => purge.mutate()}>Forget it</Button>
+            <Button variant="danger" size="sm" disabled={purge.isPending} onClick={forget}>Forget it</Button>
             <Button variant="quiet" size="sm" onClick={() => setPreview(null)}>Keep it</Button>
           </div>
         </div>

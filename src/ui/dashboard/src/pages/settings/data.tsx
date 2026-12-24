@@ -11,7 +11,7 @@ import { Skeleton } from '../../components/ui/skeleton'
 import { api, errorText, get } from '../../lib/api'
 import { bytes, count } from '../../lib/format'
 import { describeCounts } from '../../lib/purge'
-import { useFacets, useHubOnly } from '../../lib/queries'
+import { recordsRemoved, useFacets, useHubOnly } from '../../lib/queries'
 import { Field, HubOnlyNote, Section } from './section'
 
 type Table = 'events' | 'prompts' | 'observations' | 'summaries'
@@ -81,8 +81,7 @@ function RetentionBlock({ disabled }: { disabled: boolean }) {
     onSuccess: () => {
       setDraft(null)
       setPreview(null)
-      void client.invalidateQueries({ queryKey: ['/data/retention'] })
-      void client.invalidateQueries({ queryKey: ['/data/size'] })
+      recordsRemoved(client)
     },
   })
   if (values === null) return <Skeleton className="h-24 w-full" />
@@ -111,6 +110,7 @@ function RetentionBlock({ disabled }: { disabled: boolean }) {
 type PurgeKind = 'project' | 'host' | 'session' | 'range'
 
 function PurgeBlock({ disabled }: { disabled: boolean }) {
+  const client = useQueryClient()
   const projects = useFacets().data?.projects ?? []
   const [kind, setKind] = useState<PurgeKind>('project')
   const [value, setValue] = useState('')
@@ -127,7 +127,13 @@ function PurgeBlock({ disabled }: { disabled: boolean }) {
     mutationFn: (asked: { key: string; target: typeof target }) => api<{ counts: Record<string, number> }>('POST', '/data/purge', { ...(asked.target as object), dryRun: true }),
     onSuccess: (report, asked) => setPreview({ key: asked.key, text: `This removes ${describeCounts(report.counts)}.` }),
   })
-  const purge = useMutation({ mutationFn: () => api<{ counts: Record<string, number> }>('POST', '/data/purge', { ...(target as object), dryRun: false }), onSuccess: () => setPreview(null) })
+  const purge = useMutation({
+    mutationFn: () => api<{ counts: Record<string, number> }>('POST', '/data/purge', { ...(target as object), dryRun: false }),
+    onSuccess: () => {
+      setPreview(null)
+      recordsRemoved(client)
+    },
+  })
   return (
     <details className="rounded-lg border border-border p-4">
       <summary className="cursor-pointer font-medium">Remove records in bulk</summary>
