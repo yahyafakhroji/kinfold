@@ -156,7 +156,7 @@ function MemoryBody({ id, onForgotten }: { id: number; onForgotten: () => void }
           </ul>
         </section>
       ) : null}
-      <Forget id={m.id} onForgotten={onForgotten} />
+      <Forget key={m.id} id={m.id} onForgotten={onForgotten} />
     </div>
   )
 }
