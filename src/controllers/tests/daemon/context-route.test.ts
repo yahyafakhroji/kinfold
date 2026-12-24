@@ -132,7 +132,7 @@ test('the observer writing to a project rebuilds its packs', async () => {
   expect(packs.map((pack) => pack.host_profile)).toEqual(['claude-code', 'default', 'opencode'])
   for (const pack of packs) {
     expect(pack.body).toContain('Freshly observed fact')
-    expect(pack.body).toContain('Next steps from the latest session summary: Ship task 8')
+    expect(pack.body).toContain('Unverified next steps, written by the observer model after the latest session: Ship task 8')
   }
   expect(logs.some((line) => line.startsWith(`context packs rebuilt session=${session} packs=3`))).toBe(true)
 })

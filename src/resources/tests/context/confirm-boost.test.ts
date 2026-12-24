@@ -105,6 +105,6 @@ test('the pack shows a shared summary once, with its repeat count', () => {
   }
   rebuildProjectPacks(temp.store.db, PROJECT, NOW)
   const body = readPack(temp.store.db, PROJECT, 'claude-code')!.body
-  expect(body).toContain('Next steps from the latest session summary (prompt repeated ×3): Read the worker report')
+  expect(body).toContain('Unverified next steps, written by the observer model after the latest session (prompt repeated ×3): Read the worker report')
   expect(body.split('Read the worker report')).toHaveLength(2)
 })

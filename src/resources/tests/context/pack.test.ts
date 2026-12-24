@@ -104,7 +104,7 @@ test('the budget fills strongest-first and stops at the first line that does not
 test('next steps of the latest summary close the pack, inside the frame', () => {
   const pack = build([obs(1, 'opencode', 'A fact', 'tool-verified', 1)], 1200, 'Wire the dashboard\nthen ship')
   const lines = pack.text.split('\n')
-  expect(lines.at(-2)).toBe('Next steps from the latest session summary: Wire the dashboard then ship')
+  expect(lines.at(-2)).toBe('Unverified next steps, written by the observer model after the latest session: Wire the dashboard then ship')
   expect(lines.at(-1)).toBe(FRAME_CLOSE)
 })
 
