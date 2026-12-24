@@ -1,8 +1,9 @@
 // Manual one-shot observer: `KINFOLD_DATA_DIR=<dir> bun src/resources/observer/once.ts <session-id>`.
 // Runs batches for one session until nothing is retryable or a batch fails,
-// with the runner its host's settings name. The daemon is the only writer,
-// so this refuses a data dir that a daemon has claimed, and it needs
-// KINFOLD_DATA_DIR spelled out so it never touches the default store by accident.
+// with the runner its host's settings name, behind the same safety gate as the
+// daemon's batches. The daemon is the only writer, so this refuses a data dir
+// that a daemon has claimed, and it needs KINFOLD_DATA_DIR spelled out so it
+// never touches the default store by accident.
 
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -11,20 +12,26 @@ import { readEnv } from '../../system/env-names'
 import { processKeyStoreDeps } from '../secrets/key-store-record'
 import { DAEMON_INFO_FILE } from '../store/data-dir'
 import { openStore } from '../store/db'
+import { loadMarkerKey } from '../store/hmac-key'
 import { type BatchOutcome, processSessionBatch } from './process'
-import { runnerFactory } from './runners'
+import { type RunnerDeps, createCliRunner, runnerFactory } from './runners'
+import { createSafetyGate } from './safety-gate'
 
 export const MAX_ONCE_BATCHES = 20
 
-export async function observeSessionOnce(dataDir: string, sessionId: number, log: (line: string) => void): Promise<BatchOutcome[]> {
+/** `deps` is for tests, which stand in for the CLI. */
+export async function observeSessionOnce(dataDir: string, sessionId: number, log: (line: string) => void, deps: Omit<RunnerDeps, 'dataDir' | 'credentials'> = {}): Promise<BatchOutcome[]> {
   if (existsSync(join(dataDir, DAEMON_INFO_FILE))) throw new Error('a daemon owns this data dir; stop it or use a copy')
   const { credentials, dbKeys } = daemonSecrets(dataDir, processKeyStoreDeps(dataDir))
   const store = openStore(dataDir, { keys: dbKeys })
   try {
-    const runnerFor = runnerFactory({ dataDir, credentials })
+    const runnerDeps: RunnerDeps = { ...deps, dataDir, credentials }
+    const runnerFor = runnerFactory(runnerDeps)
+    const safety = createSafetyGate({ db: store.db, cliRunnerFor: (settings) => createCliRunner(settings, runnerDeps), log })
+    const marker = () => loadMarkerKey(dataDir, Date.now())
     const outcomes: BatchOutcome[] = []
     for (let batch = 0; batch < MAX_ONCE_BATCHES; batch += 1) {
-      const outcome = await processSessionBatch({ db: store.db, runnerFor, log }, sessionId)
+      const outcome = await processSessionBatch({ db: store.db, runnerFor, safety, marker, log }, sessionId)
       outcomes.push(outcome)
       if (outcome.status !== 'succeeded') break
     }

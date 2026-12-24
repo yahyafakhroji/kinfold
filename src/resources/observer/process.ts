@@ -36,7 +36,7 @@ import { FALLBACK_CLASS } from './fallback'
 import type { SafetyGate } from './safety-gate'
 import { fallbackSettings, resolveObserverSettings, settingsFingerprint } from './settings'
 import { toSourceEvent } from './sources'
-import { ObserverError, type ObserverEvent, type ObserverSettings, type RunnerUsage, toObserverError } from './types'
+import { type CliProbe, ObserverError, type ObserverEvent, type ObserverSettings, type RunnerUsage, toObserverError } from './types'
 import { type WriteCounts, writeBatchResult } from './write'
 
 export const MAX_BATCH_EVENTS = 50
@@ -47,7 +47,7 @@ export interface ProcessDeps {
   now?: () => number
   log?: (line: string) => void
   limits?: PromptLimits
-  /** The daemon's safety gate for CLI login observers. Without it, no batch is gated. */
+  /** The safety gate for CLI login observers. Without it, no batch is gated. */
   safety?: SafetyGate
   /** The daemon's marker key, for secrets the model restated. Without it they are still replaced, under a throwaway key. */
   marker?: () => MarkerKey
@@ -101,9 +101,9 @@ function recordFailure(db: Database, runId: number, batch: readonly ObserverEven
   })()
 }
 
-async function observe(deps: ProcessDeps, choice: SettingsChoice, prompt: ReturnType<typeof buildObserverPrompt>): Promise<{ text: string; model: string; usage: RunnerUsage | undefined }> {
+async function observe(deps: ProcessDeps, choice: SettingsChoice, prompt: ReturnType<typeof buildObserverPrompt>, checked: CliProbe | undefined): Promise<{ text: string; model: string; usage: RunnerUsage | undefined }> {
   if (!choice.ok) throw choice.error
-  const result = await deps.runnerFor(choice.settings).run(prompt)
+  const result = await deps.runnerFor(choice.settings).run(prompt, checked)
   return { text: result.text, model: result.model, usage: result.usage }
 }
 
@@ -131,6 +131,11 @@ interface Route extends PendingBatch {
   choice: SettingsChoice
   /** The main provider the fallback stands in for; null when the main model runs. */
   fallbackFor: string | null
+}
+
+/** A route the gate let through, with the CLI build it passed, if the provider is one. */
+interface GatedRoute extends Route {
+  checked?: CliProbe
 }
 
 /** The session and its retryable events, or the outcome when there is nothing to observe. */
@@ -224,7 +229,7 @@ function recordLimitedCheck(deps: ProcessDeps, route: Route, settings: ObserverS
  * through the gate once more. So does the route after a check that met a
  * usage limit, which by then is the fallback or a wait.
  */
-async function gated(deps: ProcessDeps, sessionId: number, now: () => number): Promise<Route | BatchOutcome> {
+async function gated(deps: ProcessDeps, sessionId: number, now: () => number): Promise<GatedRoute | BatchOutcome> {
   let route = routeBatch(deps.db, sessionId, now())
   for (let pass = 0; pass < MAX_GATE_PASSES; pass += 1) {
     if ('status' in route || !route.choice.ok || deps.safety === undefined) return route
@@ -234,7 +239,7 @@ async function gated(deps: ProcessDeps, sessionId: number, now: () => number): P
     const again = routeBatch(deps.db, sessionId, now())
     if ('status' in again) return again
     const isSame = sameRoute(again, route)
-    if (isSame && !isLimited) return again
+    if (isSame && gate.ok) return { ...again, ...(gate.cli !== undefined ? { checked: gate.cli } : {}) }
     // Another batch that shared the check may have recorded it: the route then differs already.
     if (isSame) recordLimitedCheck(deps, route, route.choice.settings, now())
     route = isSame ? routeBatch(deps.db, sessionId, now()) : again
@@ -267,7 +272,7 @@ export async function processSessionBatch(deps: ProcessDeps, sessionId: number):
 
   let outcome: BatchOutcome
   try {
-    const reply = await observe(deps, choice, prompt)
+    const reply = await observe(deps, choice, prompt, ready.checked)
     // Recorded as soon as the model answered: the tokens were spent whether or not its output then parses.
     setRunUsage(deps.db, runId, reply.usage)
     const parsed = parseObserverOutput(reply.text, prompt.eventIds, linkableIds(known, session.projectKey))

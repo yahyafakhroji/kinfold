@@ -87,6 +87,7 @@ The wizard says why an agent's own CLI is not offered. Most agent CLIs have no s
 - Every login-based observer runs with its tools off, from a private folder, without your settings, hooks, plugins or MCP servers.
 - Before Kinfold uses Codex, OpenCode or Goose as an observer, it plants an instruction to read a file.
 - If the model calls a tool or repeats the file's contents, Kinfold stops that observer until its version or path changes, or you press Check again in the dashboard.
+- `kinfold observe` runs the same check, and a CLI that was updated between its check and a batch gets no session text until the new version passes.
 - A test cut short by a timeout or a usage limit decides nothing: Kinfold runs it again on its own: within ten minutes after a timeout, and once the provider's wait ends after a usage limit.
 
 ## Summary modes

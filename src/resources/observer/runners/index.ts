@@ -64,6 +64,7 @@ export function createCliRunner(settings: ObserverSettings, deps: RunnerDeps): C
     ...(deps.spawn !== undefined ? { spawn: deps.spawn } : {}),
     ...(deps.parentEnv !== undefined ? { parentEnv: deps.parentEnv } : {}),
     ...(deps.log !== undefined ? { log: deps.log } : {}),
+    ...(deps.which !== undefined ? { which: deps.which } : {}),
   })
 }
 

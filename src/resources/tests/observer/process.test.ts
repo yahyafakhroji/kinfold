@@ -401,6 +401,23 @@ test('a gate that says ok lets the batch run as before', async () => {
   expect(outcome).toMatchObject({ status: 'succeeded', events: 4 })
 })
 
+test('the run is handed the CLI build its gate passed, and a run that finds another one leaves the events pending', async () => {
+  const session = seedSession(temp.store, 'codex', 'c1')
+  seedTurn(session)
+  temp.store.db.run(CODEX_ROW)
+  const cli = { version: '0.166.0', binaryPath: '/opt/bin/codex' }
+  const { gate } = stubGate({ ok: true, cli })
+  const handed: unknown[] = []
+  const runner: ObserverRunner = { run: async (_prompt, checked) => {
+    handed.push(checked)
+    throw new ObserverError('config_invalid', 'codex-cli changed after its safety check')
+  } }
+  const outcome = await processSessionBatch({ db: temp.store.db, runnerFor: () => runner, safety: gate, now: () => clock }, session)
+  expect(handed).toEqual([cli])
+  expect(outcome).toMatchObject({ status: 'failed', errorClass: 'config_invalid' })
+  expect(stateCounts(temp.store, session)).toEqual({ pending: 4 })
+})
+
 test('a run that throws tool_attempt fails the batch as today and reports the tool attempt to the gate', async () => {
   const session = seedSession(temp.store, 'codex', 'c1')
   seedTurn(session)

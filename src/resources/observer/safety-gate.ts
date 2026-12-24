@@ -19,9 +19,10 @@ import { resetSafetyFailedEvents } from '../store/observer-reset'
 import { backoffDelayMs } from './backoff'
 import { runPlantedCheck } from './planted-check'
 import type { CliObserverRunner } from './runners/cli-core'
-import { type CliLoginProvider, type ObserverErrorClass, type ObserverSettings, isCliLoginProvider, toObserverError } from './types'
+import { type CliLoginProvider, type CliProbe, type ObserverErrorClass, type ObserverSettings, isCliLoginProvider, toObserverError } from './types'
 
-export type GateResult = { ok: true } | { ok: false; errorClass: 'safety_check_failed' | 'tool_attempt' | ObserverErrorClass }
+/** `cli` is the build that passed; absent for a provider with nothing to check. */
+export type GateResult = { ok: true; cli?: CliProbe } | { ok: false; errorClass: 'safety_check_failed' | 'tool_attempt' | ObserverErrorClass }
 
 /** A provider whose last CLI probe failed, or whose safety test was cut short, as the dashboard sees it: no path, no detail. */
 export interface ProbeFailure {
@@ -46,7 +47,7 @@ export interface SafetyGateDeps {
   log?: (line: string) => void
 }
 
-const OK: GateResult = { ok: true }
+const passed = (key: SafetyKey): GateResult => ({ ok: true, cli: { version: key.cliVersion, binaryPath: key.binaryPath } })
 
 /** Failures that cut a safety test short and say nothing about the CLI. */
 const UNFINISHED: ReadonlySet<string> = new Set(['timeout', 'rate_limited'])
@@ -116,7 +117,7 @@ export function createSafetyGate(deps: SafetyGateDeps): SafetyGate {
       recordSafety(deps.db, key, 'passed', null, now())
       const reset = resetSafetyFailedEvents(deps.db, key.provider)
       line(key, `status=passed reset=${reset}`)
-      return OK
+      return passed(key)
     } catch (error: unknown) {
       // A store error: nothing is known about the CLI, so nothing is recorded.
       const errorClass = toObserverError(error).errorClass
@@ -126,7 +127,7 @@ export function createSafetyGate(deps: SafetyGateDeps): SafetyGate {
   }
 
   const check = async (settings: ObserverSettings): Promise<GateResult> => {
-    if (!isCliLoginProvider(settings.provider)) return OK
+    if (!isCliLoginProvider(settings.provider)) return { ok: true }
     const probed = await probe(settings, settings.provider)
     if (!probed.ok) return { ok: false, errorClass: probed.errorClass }
     const row = getSafety(deps.db, probed.key)
@@ -134,7 +135,7 @@ export function createSafetyGate(deps: SafetyGateDeps): SafetyGate {
     if (row?.status === 'passed') {
       // Status and the dashboard read the newest row as the one in use.
       if (latestSafety(deps.db, probed.key.provider)?.status === 'failed') markSafetyInUse(deps.db, probed.key, now())
-      return OK
+      return passed(probed.key)
     }
     if (row?.status === 'failed') return { ok: false, errorClass: (row.errorClass ?? 'safety_check_failed') as ObserverErrorClass }
     const id = keyString(probed.key)
