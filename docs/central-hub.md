@@ -35,7 +35,7 @@ From then on the device's agents capture into the hub's memory and recall from i
   - A project the hub already has keeps the hub's version.
   - Joining leaves the device's own memory as it was, and `kinfold central import --project <key>` copies a kept project in later, adding only what the hub doesn't have yet.
 - **Project identity.** A project with a git remote is the same project on every device. A folder without one, such as `~/scratch`, belongs to the device it is on, so two devices' scratch folders never mix.
-- **When the hub is away.** Captures wait on the device, which sends them when the hub is back. Recall says `kinfold · central memory unreachable; this prompt is saved and will be sent when it's back` instead of making the prompt wait.
+- **When the hub is away.** Captures wait on the device, which sends them when the hub is back. It tries again after 2 seconds, then less and less often, up to once a minute, and within 2 seconds of a prompt or `kinfold status` finding the hub answering. Recall says `kinfold · central memory unreachable; this prompt is saved and will be sent when it's back` instead of making the prompt wait.
 - **What a device can do.** Read and capture: recall, search, MCP reads, and the dashboard's Sessions, Memory, Activity and Impact pages, all showing the hub's memory.
   - Anything that changes or removes stored memory runs on the hub only: purge, retention, findings, backup, restore, encrypt, decrypt, rekey, key recover and observer settings.
   - The device's dashboard shows those controls disabled and says to use the hub.

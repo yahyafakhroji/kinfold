@@ -131,8 +131,12 @@ test('pair, capture, recall, offline queueing, revoke and leave, end to end', as
   // It comes back on the same port, and the queue drains to it.
   hub = startHub(port)
   await hubPort(hub)
-  await device.scheduler.request()
-  await until(() => hubPrompts().some((row) => row.text === 'written while the hub was away'), 'the queued prompt on the hub')
+  // The next session finds the hub back, which ends the device's wait; its own capture then sends the queue.
+  await hook('session-start')
+  await until(() => {
+    device!.scheduler.request()
+    return hubPrompts().some((row) => row.text === 'written while the hub was away')
+  }, 'the queued prompt on the hub')
   await until(() => queued() === 0, 'an empty queue')
 
   // Revoked on the hub: the next prompt says so, and its capture waits on the device.

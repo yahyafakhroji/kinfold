@@ -12,7 +12,7 @@ import { loadOrCreateKey, pairWithHub } from '../../central/client'
 import { type HubRoute, type HubServerDeps, type RunningHub, startHubServer } from '../../central/hub-server'
 import { createInvite } from '../../central/invites'
 import { newKeyPair } from '../../central/keys'
-import { type Relay, type RelayDeps, UNREACHABLE_PROMPT_LINE, VIEW_TIMEOUT_MS, createRelay, failureReason } from '../../central/relay'
+import { RETRY_MIN_MS, type Relay, type RelayDeps, UNREACHABLE_PROMPT_LINE, VIEW_TIMEOUT_MS, createRelay, failureReason } from '../../central/relay'
 import type { TailscaleIdentity } from '../../central/tailscale'
 import { listEntries } from '../../../resources/spool/spool'
 
@@ -103,6 +103,8 @@ test('while the hub is down, captures stay queued, and they are sent once it is 
   expect(relay.state()).toMatchObject({ reachable: false, failure: 'unreachable', queued: 2 })
   startHub(port)
   answers['/central/capture'] = () => ({ status: 200, body: { stored: 2, duplicates: 0 } })
+  // The next prompt finds the hub back, so the queue does not wait out the delay.
+  await relay.context(prompt('hi'))
   expect(await relay.forward()).toEqual({ sent: 2, failure: null })
   expect(spooled()).toEqual([])
 })
@@ -302,4 +304,81 @@ test('with Tailscale down nothing is sent to the hub\'s address: no capture, pro
   expect(asked).toEqual([])
   expect(spooled()).toHaveLength(1)
   expect(offline.state()).toMatchObject({ reachable: false, failure: 'unreachable', queued: 1 })
+})
+
+/** A relay on a clock the test moves, counting how often the spool is listed; the hub's own calls count its requests. */
+function paced(overrides: Partial<RelayDeps> = {}) {
+  let at = 1_000_000
+  let listings = 0
+  const target = createRelay({ ...relayDeps(), now: () => at, listSpool: (dir) => ((listings += 1), listEntries(dir)), ...overrides })
+  return { target, listings: () => listings, wait: (ms: number) => { at += ms } }
+}
+const captures = (): number => calls.filter((call) => call.path === '/central/capture').length
+
+test('after a failed forward the spool is not read again until a delay has passed, which doubles up to a minute', async () => {
+  const { target, listings, wait } = paced()
+  answers['/central/capture'] = () => ({ status: 503, body: { error: 'not now' } })
+  spool()
+  expect(await target.forward()).toEqual({ sent: 0, failure: 'refused' })
+  for (let index = 0; index < 10; index += 1) expect(await target.forward()).toEqual({ sent: 0, failure: 'refused' })
+  expect({ listings: listings(), captures: captures() }).toEqual({ listings: 1, captures: 1 })
+  const waits: number[] = []
+  for (let failure = 1; failure <= 8; failure += 1) {
+    let waited = 0
+    while (captures() === failure) {
+      wait(1_000)
+      waited += 1
+      await target.forward()
+    }
+    waits.push(waited)
+  }
+  expect(waits).toEqual([2, 4, 8, 16, 32, 60, 60, 60])
+  expect(spooled()).toHaveLength(1)
+})
+
+test('a forward that gets through starts the delay over', async () => {
+  const { target, wait } = paced()
+  const refuse = () => ({ status: 503, body: {} })
+  answers['/central/capture'] = refuse
+  spool()
+  await target.forward()
+  wait(RETRY_MIN_MS)
+  await target.forward()
+  answers['/central/capture'] = (body) => ({ status: 200, body: { stored: body.events.length, duplicates: 0 } })
+  wait(2 * RETRY_MIN_MS)
+  expect(await target.forward()).toEqual({ sent: 1, failure: null })
+  answers['/central/capture'] = refuse
+  spool()
+  const before = captures()
+  await target.forward()
+  expect(captures()).toBe(before + 1)
+  wait(RETRY_MIN_MS)
+  await target.forward()
+  expect(captures()).toBe(before + 2)
+})
+
+test('any answered call ends the delay, so what was captured goes out as soon as the hub is seen to be back', async () => {
+  const { target, listings } = paced()
+  await hub!.stop()
+  spool()
+  expect(await target.forward()).toMatchObject({ failure: 'unreachable' })
+  // Still away: a failed prompt does not start the reading again.
+  await target.context(prompt('hi'))
+  await target.forward()
+  expect(listings()).toBe(1)
+  startHub(port)
+  answers['/central/capture'] = (body) => ({ status: 200, body: { stored: body.events.length, duplicates: 0 } })
+  spool()
+  expect((await target.hello()).ok).toBe(true)
+  expect(await target.forward()).toEqual({ sent: 2, failure: null })
+})
+
+test('a clock set back does not keep captures waiting', async () => {
+  const { target, wait } = paced()
+  answers['/central/capture'] = () => ({ status: 503, body: {} })
+  spool()
+  await target.forward()
+  wait(-3_600_000)
+  await target.forward()
+  expect(captures()).toBe(2)
 })
