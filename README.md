@@ -1,22 +1,38 @@
-# Kinfold
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/logo-dark.svg"><img alt="Kinfold" src="assets/readme/logo-light.svg" width="206"></picture>
+</p>
 
-## Tell one agent. The next one already knows.
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/banner-dark.svg"><img alt="Tell one agent. The next one already knows." src="assets/readme/banner-light.svg" width="840"></picture>
+</p>
 
-One shared memory for 22 coding agents, encrypted on your own machines.
-
-![A fact typed into Claude Code, then Codex opening in the same project and showing that fact as recalled memory](assets/handoff.gif)
+<p align="center">One shared memory for 22 coding agents, encrypted on your own machines.</p>
 
 ```sh
 npx kinfold install
 ```
 
-| Encrypted at rest | Searched on your machine | Synced between your devices |
+<p align="center">
+  <a href="#install">Install</a> &nbsp;&nbsp; <a href="#supported-agents">Agents</a> &nbsp;&nbsp; <a href="#security">Security</a> &nbsp;&nbsp; <a href="docs/performance.md">Performance</a> &nbsp;&nbsp; <a href="#documentation">Docs</a>
+</p>
+
+| <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/encrypted-dark.svg"><img alt="A memory held between closed rows of lines" src="assets/readme/encrypted-light.svg" width="240"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/recall-dark.svg"><img alt="Recall at p95: Linux 33 ms, Windows 41 ms, macOS 63 ms" src="assets/readme/recall-light.svg" width="240"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/devices-dark.svg"><img alt="Three machines joined to one hub" src="assets/readme/devices-light.svg" width="240"></picture> |
 | :---: | :---: | :---: |
-| A SQLite file, with its key in your system key store | A bundled local model, free and working offline | One of your machines is the hub, over Tailscale, with no cloud memory service |
+| **Encrypted at rest**<br>A SQLite file, with its key in your system key store | **Recall in 63 ms or less**<br>p95 across 30,000 encrypted memories, [measured in CI](docs/performance.md) | **Shared by your devices**<br>One of your machines is the hub, over Tailscale, with no cloud memory service |
 
-Keyword recall on a prompt takes 63 ms or less at p95 across 30,000 encrypted memories. Tested in CI on standard GitHub runners: Linux and Windows with 4 vCPUs and 16 GB, macOS on an Apple M1 with 3 cores and 7 GB ([full results](docs/performance.md)).
+## Watch it happen
 
-Summaries are written by the model you choose: a login you already have, an API key, or a [local model](docs/observers.md) that keeps session text on your machine.
+![A fact typed into Claude Code, then Codex opening in the same project and showing that fact as recalled memory](assets/handoff.gif)
+
+## How it works
+
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/steps-dark.svg"><img alt="You work, then secrets removed, then notes written, then stored encrypted, then next agent recalls" src="assets/readme/steps-light.svg" width="720"></picture>
+</p>
+
+- **Summaries** are written by the model you choose: a login you already have, an API key, or a [local model](docs/observers.md) that keeps session text on your machine.
+- **Semantic search** uses a bundled local model, free and working offline.
+- **One program**, with no runtime to install, open source under Apache-2.0.
 
 ## Install
 
@@ -29,6 +45,9 @@ On macOS or Linux, without Node:
 ```sh
 curl -fsSL https://github.com/yahyafakhroji/kinfold/releases/latest/download/install.sh | sh
 ```
+
+<details>
+<summary>Windows, WSL and supported platforms</summary>
 
 On Windows, in PowerShell:
 
@@ -43,19 +62,9 @@ irm https://github.com/yahyafakhroji/kinfold/releases/latest/download/install.ps
 | Windows | x64 |
 | WSL | [preview](docs/wsl.md) |
 
+</details>
+
 Kinfold needs at least one supported coding agent. `kinfold status` lists them and shows which ones it found on your machine. It never asks for admin or root rights.
-
-## How it works
-
-```mermaid
-flowchart LR
-    A[Your agent works] --> B[Secrets redacted]
-    B --> C[Short memories written]
-    C --> D[(Encrypted on disk)]
-    D --> E[Next agent recalls]
-```
-
-It's a single program with no runtime to install, and it's open source under Apache-2.0.
 
 ## Everything it does
 
@@ -80,7 +89,16 @@ It's a single program with no runtime to install, and it's open source under Apa
 
 ## Supported agents
 
-What each agent gets depends on its hooks. Some receive memory in their context automatically, and others, such as OpenCode, find it by searching. `kinfold status` shows which.
+<!-- agents-summary:start -->
+| Memory arrives by itself | Memory when it searches | No recall yet |
+| --- | --- | --- |
+| Claude Code, Codex, Cursor, Gemini CLI, Qwen Code, Factory Droid, Devin, Kilo Code, Cline, GitHub Copilot, Antigravity, Junie, Amp, Kimi Code | OpenCode, Kiro, Auggie, Crush, Zed, Warp | Goose, Continue |
+<!-- agents-summary:end -->
+
+What each agent gets depends on its hooks, and Windows can differ. `kinfold status` shows what is wired on your machine.
+
+<details>
+<summary>What each agent captures, recalls and searches</summary>
 
 What Kinfold wires for each agent on macOS and Linux. **Observer** is `yes` when the agent's own login can run the observer model. **Checked** is `live` when the profile was tested against a real run of the agent, and `docs` when it was built from the agent's docs. **Windows** compares Windows with the other two.
 
@@ -129,6 +147,8 @@ What Kinfold wires for each agent on macOS and Linux. **Observer** is `yes` when
 17. The agent has no hooks; add the MCP entry by hand, no Windows settings path is documented.
 18. The agent has no hooks; search needs the MCP block added to ~/.continue/config.yaml by hand.
 <!-- agents:end -->
+
+</details>
 
 ## Uninstall
 

@@ -26,6 +26,13 @@ bun run typecheck
 - A source run reports version `0.0.0-dev` and skips the release checksum check.
 - It wires your real agents and service the same way a release does, so try changes with `--dry-run` first, or give the run a throwaway home: `HOME=$(mktemp -d) bun src/controllers/cli/kinfold.ts install --dry-run`.
 
+Parts of the README are generated, and a test fails when they are out of date:
+
+```sh
+bun tools/gen-agent-table.ts   # the agent summary and table, from the install profiles
+bun tools/readme-art.ts        # the pictures in assets/readme
+```
+
 To build a single program for this machine, pick its target (`darwin-arm64`, `darwin-x64`, `linux-x64`, `linux-arm64` or `windows-x64`) and a version:
 
 ```sh

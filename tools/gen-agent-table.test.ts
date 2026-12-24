@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { builtProfiles } from '../src/plugins/agents/install-profiles'
 import type { AgentProfile, Capabilities } from '../src/plugins/agents/profile'
 import type { OsName } from '../src/system/platform/platform'
-import { AgentTableError, README_PATH, SHORT_LIMIT_MAX, renderAgentTable, replaceSection } from './gen-agent-table'
+import { AgentTableError, README_PATH, SHORT_LIMIT_MAX, SUMMARY_MARKERS, renderAgentSummary, renderAgentTable, replaceSection } from './gen-agent-table'
 
 const FULL: Capabilities = { capture: 'full', context: { sessionStart: true, prompt: true }, search: true, observer: false }
 const SEARCH_ONLY: Capabilities = { capture: 'none', context: { sessionStart: false, prompt: false }, search: true, observer: false }
@@ -112,4 +112,23 @@ test('every profile with a limit has a short one for the same OS, within the len
 test('README.md carries the table the profiles render; run `bun tools/gen-agent-table.ts` after changing a profile', () => {
   const readme = readFileSync(README_PATH, 'utf8').replaceAll('\r\n', '\n')
   expect(replaceSection(readme, renderAgentTable(builtProfiles()))).toBe(readme)
+})
+
+test('the summary groups agents by how memory reaches them on macOS and Linux', () => {
+  const summary = renderAgentSummary([
+    fake('Alpha', FULL),
+    fake('Beta', { ...SEARCH_ONLY, context: { sessionStart: false, prompt: true }, search: false }),
+    fake('Gamma', SEARCH_ONLY),
+    fake('Delta', NOTHING),
+  ])
+  expect(summary.split('\n').at(-1)).toBe('| Alpha, Beta | Gamma | Delta |')
+})
+
+test('a group with no agents is left out of the summary', () => {
+  expect(renderAgentSummary([fake('Alpha', FULL)]).split('\n').at(-1)).toBe('| Alpha |')
+})
+
+test('README.md carries the summary the profiles render; run `bun tools/gen-agent-table.ts` after changing a profile', () => {
+  const readme = readFileSync(README_PATH, 'utf8').replaceAll('\r\n', '\n')
+  expect(replaceSection(readme, renderAgentSummary(builtProfiles()), SUMMARY_MARKERS)).toBe(readme)
 })
