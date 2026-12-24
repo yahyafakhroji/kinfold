@@ -7,6 +7,8 @@
 // apart from the user's own words so terms can rank those first. Pure string
 // work, safe for the hook's hot path: it never logs or keeps the text.
 
+import { stripPrivateSpans } from '../redaction/private-spans'
+
 /** Blocks the agent adds around or beside the user's words: dropped with what they hold. */
 const DROPPED_BLOCKS = ['system-reminder', 'command-name', 'command-message', 'local-command-stdout', 'local-command-stderr', 'user-prompt-submit-hook']
 /** Tags whose content is the user's own words: the tags go, the words stay. */
@@ -56,10 +58,12 @@ export function searchablePrompt(text: string): string {
 /**
  * The form the hook sends: own words first, then each paste in a bare tag
  * (no id), so the daemon can still tell them apart and a cut at the request's
- * size limit drops paste before it drops the user's words. A prompt with no
- * wrapper is returned as typed.
+ * size limit drops paste before it drops the user's words. Private spans are
+ * stripped first, as storage strips them, so they never leave the hook. A
+ * prompt with no wrapper is otherwise returned as typed.
  */
-export function promptForRecall(text: string): string {
+export function promptForRecall(typed: string): string {
+  const text = stripPrivateSpans(typed).value
   const { own, pasted } = splitPrompt(text)
   if (pasted.length === 0 && own === tidy(text)) return text
   return [own, ...pasted.map((part) => `<pasted_content>\n${part}\n</pasted_content>`)].filter((part) => part !== '').join('\n')

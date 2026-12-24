@@ -2,7 +2,7 @@
 // in the daemon's memory only. Nothing here is written to the store, and a
 // restart starts it empty. The buffer is bounded by count and by bytes, so a
 // busy day of prompts cannot grow the daemon. Events carry ids, titles,
-// numbers and the redacted prompt's terms; never a transcript's text.
+// numbers, and the prompt's terms and first words; never a transcript's text.
 
 import { randomBytes } from 'node:crypto'
 
@@ -46,9 +46,9 @@ export interface SearchTrace {
   semantic: string
   /** The embedding model the meaning half used; null when it did not answer. */
   space: string | null
-  /** The redacted prompt's terms after stopwords. */
+  /** The prompt's terms after stopwords. Private spans are gone from it; the redaction rules have not run on it. */
   terms: string[]
-  /** The start of the redacted prompt the meaning half embedded; empty when none was embedded. */
+  /** The start of the prompt the meaning half embedded; empty when none was embedded, as when a redaction rule matched it. */
   query: string
   candidates: TraceCandidate[]
 }

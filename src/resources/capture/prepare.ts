@@ -3,6 +3,7 @@
 // already leaked once.
 
 import type { NormalizedEvent, RedactionNote, ToolCall, WithheldReason } from '../../system/contract/event'
+import { stripPrivateSpans } from '../redaction/private-spans'
 import { type RedactOptions, type Redacted, redactJson, redactText } from '../redaction/redact'
 import { commandNamesSensitivePath, isSensitiveCommand, isSensitivePath } from '../redaction/rules'
 
@@ -19,7 +20,6 @@ export interface PrepareOptions extends RedactOptions {
 
 export const DEFAULT_MAX_FIELD_CHARS = 16_000
 
-const PRIVATE_SPAN = /<private>[\s\S]*?<\/private>/gi
 const PATH_KEYS = ['file_path', 'filePath', 'path', 'notebook_path', 'filename'] as const
 const COMMAND_KEYS = ['command', 'cmd'] as const
 
@@ -77,14 +77,10 @@ function capJsonStrings(value: unknown, field: string, maxChars: number): Redact
 
 /** Private spans first, then secrets, then the size cap: capping first could split a secret past its pattern. */
 export function cleanText(text: string, field: string, options: PrepareOptions): Redacted<string> {
-  let privateSpans = 0
-  const withoutPrivate = text.replace(PRIVATE_SPAN, () => {
-    privateSpans += 1
-    return '<private/>'
-  })
-  const redacted = redactText(withoutPrivate, field, options)
+  const stripped = stripPrivateSpans(text)
+  const redacted = redactText(stripped.value, field, options)
   const capped = capText(redacted.value, field, options.maxFieldChars ?? DEFAULT_MAX_FIELD_CHARS)
-  const privateNote: RedactionNote[] = privateSpans > 0 ? [{ field, rule: 'private_tag', count: privateSpans }] : []
+  const privateNote: RedactionNote[] = stripped.spans > 0 ? [{ field, rule: 'private_tag', count: stripped.spans }] : []
   return { value: capped.value, notes: [...privateNote, ...redacted.notes, ...capped.notes] }
 }
 

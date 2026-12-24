@@ -3,6 +3,7 @@
 // replaced found.
 
 import { describe, expect, test } from 'bun:test'
+import { cleanText } from '../../capture/prepare'
 import { lineVerdicts, redactText } from '../../redaction/redact'
 import { PREFIXED_RULES, SECRET_KEY_NAME, looksLikeSecretValue } from '../../redaction/rules'
 
@@ -104,10 +105,12 @@ describe('long single-line input is redacted in linear time', () => {
     ['a 200 KB base64url blob', base64(150_000).replace(/\+/g, '-').replace(/\//g, '_')],
     ['a 200 KB run of key names', 'token.'.repeat(33_000)],
     ['a 200 KB underscore run', 'a_'.repeat(100_000)],
+    ['400 KB of private tags never closed', '<private>'.repeat(44_000)],
   ]
   test.each(cases)('%s', (_name, input) => {
     const startedAt = performance.now()
-    const out = redactText(input, 'f', { hmacKey: 'k' })
+    // cleanText, as capture calls it: private spans first, then the rules.
+    const out = cleanText(input, 'f', { hmacKey: 'k' })
     expect(performance.now() - startedAt).toBeLessThan(BUDGET_MS)
     expect(out.value.length).toBeGreaterThan(0)
   })

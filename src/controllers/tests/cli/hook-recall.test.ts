@@ -54,12 +54,12 @@ interface RunOptions {
   status?: number
 }
 
-async function run(host: AgentId, name: string, answer: Record<string, unknown>, options: RunOptions = {}): Promise<Out | null> {
+async function run(host: AgentId, name: string, answer: Record<string, unknown>, options: RunOptions = {}, extra: Record<string, unknown> = {}): Promise<Out | null> {
   const fetchFake = async (_url: string, init: RequestInit): Promise<Response> => {
     asked.push(JSON.parse(String(init.body)) as ContextRequest)
     return new Response(JSON.stringify({ text: '', observationIds: [], tokens: 0, ...answer }), { status: options.status ?? 200 })
   }
-  const line = await runHook(payload(host, name), dataDir, () => undefined, options.env ?? {}, { fetch: fetchFake, fallback: false }, host)
+  const line = await runHook(payload(host, name, extra), dataDir, () => undefined, options.env ?? {}, { fetch: fetchFake, fallback: false }, host)
   if (line === null) return null
   expect(line.includes('\n')).toBe(false)
   return JSON.parse(line) as Out
@@ -424,4 +424,10 @@ test('Copilot shows an update notice on a progress line, with the recall line on
   const [line, context] = (await copilot('session-start', { ...PACK_ANSWER, updateNotice: NOTICE }))!.split('\n')
   expect(JSON.parse(line ?? '').message).toStartWith(`${NOTICE_TEXT} · kinfold · repo`)
   expect(context).toBe(packOut)
+})
+
+test('what a prompt marks private is not in the request the hook sends for recall', async () => {
+  fakeDaemon()
+  await run('claude-code', 'user-prompt-submit', PROMPT_ANSWER, {}, { prompt: 'deploy with <private>my card 4111 1111 1111 1111</private> please' })
+  expect(asked.map((request) => request.prompt)).toEqual(['deploy with <private/> please'])
 })

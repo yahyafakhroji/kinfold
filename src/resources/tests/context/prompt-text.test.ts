@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { promptForRecall, searchablePrompt, splitPrompt } from '../../context/prompt-text'
+import { cleanText } from '../../capture/prepare'
 
 const PASTED = 'Claude pasted this <pasted_content id="bb24">\nthe sqlite3mc build log\n</pasted_content id="bb24"> fix it'
 
@@ -36,4 +37,14 @@ test('the hook\'s form puts the user\'s words before the paste, so a cut keeps t
 test('a prompt with no wrappers passes through as typed', () => {
   expect(promptForRecall('how do we pin bun in CI?')).toBe('how do we pin bun in CI?')
   expect(splitPrompt('how do we pin bun in CI?')).toEqual({ own: 'how do we pin bun in CI?', pasted: [] })
+})
+
+test('private spans never reach recall, inside a paste or across its tag, and come out as storage writes them', () => {
+  const plain = 'deploy with <private>my card 4111 1111 1111 1111</private> please'
+  expect(promptForRecall(plain)).toBe('deploy with <private/> please')
+  expect(promptForRecall(plain)).toBe(cleanText(plain, 'promptText', { hmacKey: 'k' }).value)
+  const pasted = 'why <pasted_content id="a1">log <private>zanzibar</private> end</pasted_content id="a1"> <private>quokka <pasted_content id="b2">wombat</private> tail'
+  const recall = promptForRecall(pasted)
+  for (const word of ['zanzibar', 'quokka', 'wombat']) expect(recall).not.toContain(word)
+  expect(recall).toContain('tail')
 })
