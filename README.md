@@ -4,10 +4,7 @@
 
 One shared memory for 22 coding agents, encrypted on your own machines.
 
-```text
-In Claude Code:  "We pin Bun 1.4.4. Newer versions break the build."
-Later, in Codex:  kinfold · recalled 1 · #12 Bun 1.4.4 is pinned
-```
+![A fact typed into Claude Code, then Codex opening in the same project and showing that fact as recalled memory](assets/handoff.gif)
 
 ```sh
 npx kinfold install

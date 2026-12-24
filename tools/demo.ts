@@ -17,6 +17,12 @@
 // move between them, a fake Tailscale stands in for the tailnet and the hub
 // listens on loopback.
 //
+// For the handoff, `handoff-setup` installs with Claude Code and Codex, and
+// `claude` and `codex` switch to a stand-in prompt for that agent. No agent and
+// no model runs: a typed line is sent to Kinfold's real hook for that agent,
+// and the summary the observer would write from Claude Code's turn is written
+// by this program.
+//
 // Two commands are the recording's own: `setup` installs off camera and puts
 // three invented memories in the store, and `new-mac` swaps in a second, freshly installed world that has
 // only the backup file from the first.
@@ -100,6 +106,7 @@ process.env.KINFOLD_NO_UPDATE_CHECK = '1'
 process.env.NODE_ENV = 'test'
 
 const { createWorld, fakeService, startWorldDaemon } = await import('../src/controllers/tests/install/test-support')
+const { runHook } = await import('../src/controllers/cli/hook')
 const { parseCentralArgs, runCentralCommand } = await import('../src/controllers/central/cli')
 const { install } = await import('../src/controllers/install/install')
 const { status } = await import('../src/controllers/install/status')
@@ -160,12 +167,13 @@ const assets = {
 }
 
 /** One fake Mac with Kinfold's program already in place, as it is when an installed kinfold runs install. */
-function createMachine() {
+function createMachine(options: { codex?: boolean } = {}) {
   const port = freePort()
   let home = ''
   const world = createWorld({
     claudeVersion: '2.1.325 (Claude Code)',
     opencodeVersion: 'opencode v2.2.5',
+    ...(options.codex === true ? { codexVersion: 'codex-cli 0.120.0' } : {}),
     keychainRefs: ['openrouter'],
     daemonPort: port,
     daemonVectors: true,
@@ -317,9 +325,69 @@ async function central(args: string[]): Promise<void> {
   await runFramed(machine.env, 'central', (framed) => runCentralCommand(framed, value, { tailscale, allowLoopback: true }))
 }
 
+type Agent = 'claude' | 'codex'
+const HOSTS = { claude: 'claude-code', codex: 'codex' } as const
+let agent: Agent | null = null
+
+/** The project both stand-in agents work in; its folder name is what the recall line calls it. */
+const project = () => join(machine.world.cwd, 'shop')
+
+async function handoffSetup(): Promise<void> {
+  await machine.world.cleanup()
+  machine = createMachine({ codex: true })
+  await quietInstall(machine)
+  mkdirSync(project(), { recursive: true })
+}
+
+/** What the observer would keep from the turn, written here because no model runs. */
+function remember(title: string): void {
+  const { env } = machine
+  const store = openStore(env.dataDir, { keys: dbKeyStoreOf(keyStoreOf(env)) })
+  try {
+    const projectKey = project()
+    const session = seedMcpSession(store, projectKey, 'claude-code', 'demo-claude')
+    seedMcpObservation(store, { projectKey, sessionId: session, title, at: Date.now() - 1_000 })
+  } finally {
+    store.db.close()
+  }
+}
+
+/** One event as the agent's hook receives it on stdin, with the fields the recorded payloads in test/fixtures carry. */
+async function hook(who: Agent, event: string, extra: Record<string, string>): Promise<string | null> {
+  const payload = { hook_event_name: event, session_id: `demo-${who}-session`, cwd: project(), transcript_path: join(machine.world.home, `${who}.jsonl`), model: 'demo', permission_mode: 'default', turn_id: 'demo-turn', ...extra }
+  return runHook(JSON.stringify(payload), machine.env.dataDir, (line) => void process.stderr.write(`${line}\n`), {}, {}, HOSTS[who])
+}
+
+/** The line the hook would show the person; what it gives the model is not drawn. */
+function show(output: string | null): void {
+  const shown: unknown = output === null ? null : (JSON.parse(output) as { systemMessage?: unknown }).systemMessage
+  if (typeof shown === 'string') process.stdout.write(`${shown}\n`)
+}
+
+/** The stand-in agent opening, as the real one does: its session-start hook runs, and Codex shows what it recalled. */
+async function open(who: Agent): Promise<void> {
+  const output = await hook(who, 'SessionStart', { source: 'startup' })
+  agent = who
+  prompt = `${who}> `
+  process.stdout.write('\u001b[1A\u001b[2K')
+  if (who === 'codex') show(output)
+}
+
+/** One prompt to the stand-in agent, through Kinfold's real hook. */
+async function ask(who: Agent, text: string): Promise<void> {
+  await hook(who, 'UserPromptSubmit', { prompt: text })
+  if (who === 'claude') remember(text)
+}
+
 async function run(command: string): Promise<void> {
   const [name, verb, argument] = command.split(' ')
-  if (command === 'clear') {
+  if (command === 'claude' || command === 'codex') {
+    await open(command)
+  } else if (agent !== null && command !== '' && command !== 'clear' && !command.startsWith('#')) {
+    await ask(agent, command)
+  } else if (command === 'handoff-setup') {
+    await handoffSetup()
+  } else if (command === 'clear') {
     process.stdout.write('\u001b[2J\u001b[3J\u001b[H')
   } else if (command === 'setup') {
     await setup()
