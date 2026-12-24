@@ -1,7 +1,7 @@
 // What the edge pipeline treats as secret. Bump RULES_VERSION whenever a rule
 // changes, so the leak scanner knows to re-check rows stored under older rules.
 
-export const RULES_VERSION = 4
+export const RULES_VERSION = 5
 
 export type EntropyMode = 'keyed' | 'strict'
 
@@ -192,26 +192,47 @@ const MAX_PASSPHRASE_WORDS = 8
  * already holds a marker, which the closing quote would cut in half.
  */
 function quotedValue(quote: string, escaped: boolean): string {
+  const open = escaped ? String.raw`(?<=\\${quote})` : String.raw`(?<=(?<!\\)${quote})`
+  const isValue = String.raw`(?![\s"'\x60,;{}<>$+()\[\]&|?:.=])(?![^${quote}\r\n]*<redacted )`
+  return String.raw`${open}${isValue}${quotedWords(quote, escaped, MAX_PASSPHRASE_WORDS)}`
+}
+
+/** Up to `max` words and the spaces after them, when the closing quote comes next. */
+function quotedWords(quote: string, escaped: boolean, max: number): string {
   const plain = String.raw`[^${quote}\\\s]`
   const escape = escaped ? String.raw`\\(?!${quote})` : String.raw`\\[^\r\n]`
   const word = `(?:${plain}|${escape})${plain}*(?:${escape}${plain}*)*`
-  const open = escaped ? String.raw`(?<=\\${quote})` : String.raw`(?<=(?<!\\)${quote})`
   const close = escaped ? String.raw`(?=\\${quote})` : `(?=${quote})`
-  const isValue = String.raw`(?![\s"'\x60,;{}<>$+()\[\]&|?:.=])(?![^${quote}\r\n]*<redacted )`
-  return String.raw`${open}${isValue}${word}(?:[ \t]+${word}){0,${MAX_PASSPHRASE_WORDS - 1}}[ \t]*${close}`
+  return String.raw`${word}(?:[ \t]+${word}){0,${max - 1}}[ \t]*${close}`
 }
 
-const QUOTED_VALUES = [quotedValue('"', false), quotedValue("'", false), quotedValue('"', true), quotedValue("'", true)].join('|')
+const QUOTES: readonly (readonly [quote: string, escaped: boolean])[] = [['"', false], ["'", false], ['"', true], ["'", true]]
+const QUOTED_VALUES = QUOTES.map(([quote, escaped]) => quotedValue(quote, escaped)).join('|')
+
+/** The key name, from the word on, and what stands between it and its value. */
+const KEYED = String.raw`(?:(?:${KEY_WORD})s?[A-Za-z0-9_.-]{0,${KEY_NAME_TAIL_CHARS}}|(?<=[A-Za-z0-9_])_pwd)\b\s*(?:\\?["']\s*)?[:=]\s*`
+
+/**
+ * What versions before 4 left of a quoted passphrase: they redacted its first
+ * word, so the rest stands between that marker and the closing quote. No more
+ * words than such a passphrase had left, so a sentence stays readable. The
+ * blank is ruled out before the look back, which would otherwise read a long
+ * run of spaces again from every one of them.
+ */
+const QUOTED_REST = QUOTES.map(([quote, escaped]) =>
+  String.raw`(?![ \t])(?<=${escaped ? '\\\\' : '(?<!\\\\)'}${quote}<redacted type="keyed_value" ref="[^"<>]{1,40}"/>[ \t]*)(?![^${quote}\r\n]*<redacted )${quotedWords(quote, escaped, MAX_PASSPHRASE_WORDS - 1)}`).join('|')
 
 export const PREFIXED_RULES: readonly FormatRule[] = [
   // A raw @ belongs to the password up to the last one before the host, which ends at a `/`, `?`, `#` or quote.
   // Starts at `://` and looks back for the scheme, for the reason above: eating a dotted run first and then looking for `://` was quadratic.
   { name: 'url_credentials', pattern: /((?<=\b[a-z][a-z0-9+.-]*):\/\/[^\s:/@]+:)([^\s@/]+(?:@[^\s@/?#\\\"'\x60<>]+)*)(?=@)/gi },
   { name: 'bearer_token', pattern: /(\b(?:Bearer|Basic)\s+)([A-Za-z0-9._~+/=-]{16,})/g },
+  // Before keyed_value, so the only markers it meets are ones that were stored.
+  { name: 'keyed_value_rest', pattern: new RegExp(String.raw`(${KEYED}\\?["']<redacted type="keyed_value" ref="[^"<>]{1,40}"/>[ \t]*)(${QUOTED_REST})`, 'gi') },
   {
     name: 'keyed_value',
     // Group 1 starts at the word; the part of the name before it is left in place either way, since group 1 is kept.
-    pattern: new RegExp(String.raw`((?:(?:${KEY_WORD})s?[A-Za-z0-9_.-]{0,${KEY_NAME_TAIL_CHARS}}|(?<=[A-Za-z0-9_])_pwd)\b\s*(?:\\?["']\s*)?[:=]\s*(?:\\?["'])?)(${QUOTED_VALUES}|[^\s"'\x60,;{}<>]+)`, 'gi'),
+    pattern: new RegExp(String.raw`(${KEYED}(?:\\?["'])?)(${QUOTED_VALUES}|[^\s"'\x60,;{}<>]+)`, 'gi'),
   },
 ]
 

@@ -8,5 +8,5 @@ test('purge counts read in plain words', () => {
 })
 
 test('every table the daemon counts has a name', () => {
-  expect([...PURGE_TABLES, 'findings', 'injectionsTrimmed', 'links'].filter((table) => COUNT_NAMES[table] === undefined)).toEqual([])
+  expect([...PURGE_TABLES, 'findings', 'injectionsTrimmed', 'links', 'setAside'].filter((table) => COUNT_NAMES[table] === undefined)).toEqual([])
 })

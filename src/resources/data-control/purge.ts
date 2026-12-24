@@ -5,11 +5,12 @@
 // the packs of every project that lost a row. After commit, incremental
 // vacuum returns the freed pages and a TRUNCATE checkpoint empties the WAL,
 // which still held copies of the old pages. A purged event that the spool set
-// aside in quarantine loses that file too. A dry run counts and changes
-// nothing. Logs carry the target kind, numeric ids, counts and durations.
+// aside in quarantine loses that file too, and so does an event set aside
+// there and never stored, when its session, its agent or its time is what the
+// target names. A dry run counts and changes nothing. Logs carry the target kind, numeric ids, counts and durations.
 
 import { rebuildProjectPacks } from '../context/packs'
-import { quarantinedEvents, removeSpoolEntry } from '../spool/spool'
+import { entrySession, entryTime, quarantinedEvents, removeSpoolEntry } from '../spool/spool'
 import type { Database } from '../sqlite/types'
 import {
   type PurgeCounts,
@@ -32,7 +33,8 @@ export interface ScrubResult {
 export interface PurgeReport {
   dryRun: boolean
   target: PurgeTarget['kind']
-  counts: PurgeCounts
+  /** Rows per table, and `setAside`: files in the spool's quarantine. */
+  counts: PurgeCounts & { setAside: number }
   packsRebuilt: number
   scrub: ScrubResult | null
   ms: number
@@ -79,22 +81,42 @@ export function quarantinedWhere(db: Database, where: string, params: Record<str
   ).all({ ...params, held: JSON.stringify([...held.keys()]) }).map((row) => held.get(row.id)!)
 }
 
+/** Quarantine files the target names by what they hold: no row says so, since an event set aside may never have been stored. */
+function quarantinedBy(db: Database, target: PurgeTarget, scope: PurgeScope, spoolDir: string): string[] {
+  if (target.kind !== 'session' && target.kind !== 'project' && target.kind !== 'host' && target.kind !== 'range') return []
+  const held = [...quarantinedEvents(spoolDir).values()]
+  if (held.length === 0) return []
+  const session = db.query<{ found: number }, Record<string, string | number>>(
+    `SELECT 1 AS found FROM sessions WHERE host = $entryHost AND host_session_id = $entrySession AND (${scope.where.sessions})`,
+  )
+  return held.filter((path) => {
+    // Its own time decides: a session inside the range can have had a later event set aside.
+    if (target.kind === 'range') return entryTime(path) >= (target.after ?? Number.MIN_SAFE_INTEGER) && entryTime(path) < target.before
+    const named = entrySession(path)
+    if (named === null) return false
+    if (target.kind === 'host' && named.host === target.host) return true
+    return session.get({ ...scope.params, entryHost: named.host, entrySession: named.hostSessionId }) !== null
+  })
+}
+
 export function purge(db: Database, target: PurgeTarget, options: PurgeOptions): PurgeReport {
   const startedAt = Date.now()
   const scope = scopeFor(target)
   if (!options.dryRun) ensureSecureDelete(db)
   const outcome = db.transaction(() => {
     const ids = purgedObservationIds(db, scope)
-    if (options.dryRun) return { counts: countScope(db, scope, ids), packsRebuilt: 0 }
+    const setAside = options.spoolDir === undefined
+      ? new Set<string>()
+      : new Set([...quarantinedWhere(db, scope.where.events, scope.params, options.spoolDir), ...quarantinedBy(db, target, scope, options.spoolDir)])
+    if (options.dryRun) return { counts: { ...countScope(db, scope, ids), setAside: setAside.size }, packsRebuilt: 0 }
     const projects = affectedProjects(db, scope)
-    const setAside = options.spoolDir === undefined ? [] : quarantinedWhere(db, scope.where.events, scope.params, options.spoolDir)
     const counts = deleteScope(db, scope, ids)
     if (ids.length > 0 && options.deferCleanup !== true) optimizeFts(db)
     const now = options.now()
     const packsRebuilt = removed(counts) === 0 ? 0 : projects.reduce((sum, key) => sum + rebuildProjectPacks(db, key, now), 0)
     // Last, and before the commit: a file that cannot be deleted fails the purge, and the rows that name it stay to try again.
     for (const path of setAside) removeSpoolEntry(path)
-    return { counts, packsRebuilt }
+    return { counts: { ...counts, setAside: setAside.size }, packsRebuilt }
   })()
   const scrubbed = options.dryRun || options.deferCleanup === true || removed(outcome.counts) === 0 ? null : scrub(db)
   return { dryRun: options.dryRun, target: target.kind, ...outcome, scrub: scrubbed, ms: Date.now() - startedAt }

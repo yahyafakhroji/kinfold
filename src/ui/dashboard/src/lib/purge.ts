@@ -18,6 +18,7 @@ export const COUNT_NAMES: Readonly<Record<string, [string, string]>> = {
   projects: ['project', 'projects'],
   findings: ['leak finding', 'leak findings'],
   links: ['link between memories', 'links between memories'],
+  setAside: ['file set aside from capture', 'files set aside from capture'],
 }
 
 export function describeCounts(counts: Readonly<Record<string, number>>): string {
