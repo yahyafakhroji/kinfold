@@ -5,7 +5,8 @@ import { readHostVersions, recordedHostVersion } from '../../../plugins/adapters
 import type { EmbeddedAssets } from '../../../system/runtime/embedded'
 import { installPaths } from '../../../resources/install-plan/env'
 import { cmdCommand, powershellCommand } from '../../../resources/install-plan/hook-shell'
-import { CODEX_HOOK_SPEC, CURSOR_HOOK_SPEC, mergeHostHooks, samItem } from '../../../plugins/agents/families/host-hooks'
+import { CODEX_HOOK_SPEC, CURSOR_HOOK_SPEC, mergeHostHooks } from '../../../plugins/agents/families/host-hooks'
+import { jsonHookItem } from '../../../plugins/agents/families/json-hooks'
 import { CODEX_TRUST_NOTE, hostHookInstallActions, hostHookUninstallActions, hostWiringLine, hostWiringState, opencodeInstallActions } from '../../../plugins/agents/host-wiring'
 import { EXIT_OK, install } from '../../install/install'
 import { inspectShim, pluginFileContent, shimContent } from '../../install/opencode-shim'
@@ -70,11 +71,11 @@ test('detected Codex (CLI) and Cursor (app): wired with backups, foreign entries
   expect(await install(w.env, YES)).toBe(EXIT_OK)
 
   const codex = JSON.parse(readFileSync(paths.codexHooks, 'utf8')) as { hooks: Record<string, unknown[]> }
-  for (const event of CODEX_HOOK_SPEC.events) expect(codex.hooks[event]).toEqual([samItem(CODEX_HOOK_SPEC, event, { entry: entryCommand(w.env.mode, 'hook', w.dataDir, 'codex') })])
+  for (const event of CODEX_HOOK_SPEC.events) expect(codex.hooks[event]).toEqual([jsonHookItem(CODEX_HOOK_SPEC, event, { entry: entryCommand(w.env.mode, 'hook', w.dataDir, 'codex') })])
   const cursor = JSON.parse(readFileSync(paths.cursorHooks, 'utf8')) as { version: number; hooks: Record<string, unknown[]> }
   expect(cursor.version).toBe(1)
-  expect(cursor.hooks.beforeSubmitPrompt).toEqual([FOREIGN_CURSOR, samItem(CURSOR_HOOK_SPEC, 'beforeSubmitPrompt', { entry: entryCommand(w.env.mode, 'hook', w.dataDir, 'cursor') })])
-  expect(cursor.hooks.sessionStart).toEqual([samItem(CURSOR_HOOK_SPEC, 'sessionStart', { entry: entryCommand(w.env.mode, 'hook', w.dataDir, 'cursor') })])
+  expect(cursor.hooks.beforeSubmitPrompt).toEqual([FOREIGN_CURSOR, jsonHookItem(CURSOR_HOOK_SPEC, 'beforeSubmitPrompt', { entry: entryCommand(w.env.mode, 'hook', w.dataDir, 'cursor') })])
+  expect(cursor.hooks.sessionStart).toEqual([jsonHookItem(CURSOR_HOOK_SPEC, 'sessionStart', { entry: entryCommand(w.env.mode, 'hook', w.dataDir, 'cursor') })])
   expect(readdirSync(paths.codexDir).filter((name) => name.includes('.kinfold-backup-'))).toHaveLength(1)
   expect(readdirSync(paths.cursorDir).filter((name) => name.includes('.kinfold-backup-'))).toHaveLength(1)
   expect(w.out).toContain(CODEX_TRUST_NOTE)

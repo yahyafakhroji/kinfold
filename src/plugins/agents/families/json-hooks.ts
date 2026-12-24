@@ -1,11 +1,10 @@
 // Kinfold's hook entries in an agent's JSON config, for every agent whose
 // hooks live under one key as { Event: [ ... ] }. Pure merge, removal and
-// inspection over the parsed file, plus the plan actions that read it, refuse
-// a file that is not plain JSON, back it up before the first change and write
-// it atomically. Ours are found by what the command runs (entry.ts), never by
-// position: a re-run is a no-op, a moved checkout or a switch between the
-// checkout and program forms replaces the old entry, and every other key,
-// event and entry stays as it was. Three shapes, from each agent's docs:
+// inspection over the parsed file; json-agent.ts plans the reads and writes.
+// Ours are found by what the command runs (entry.ts), never by position: a
+// re-run is a no-op, a moved checkout or a switch between the checkout and
+// program forms replaces the old entry, and every other key, event and entry
+// stays as it was. Three shapes, from each agent's docs:
 //   claude:  { Event: [ { matcher?, hooks: [ { type, command, args, timeout (s), async? } ] } ] }
 //   command: Codex { Event: [ { hooks: [ { type, command: "<shell>", timeout (s), async? } ] } ] },
 //            Cursor { Event: [ { command: "<shell>", timeout (s) } ] } (grouped: false)
@@ -23,16 +22,15 @@
 // Factory Droid's ~/.factory/hooks.json is that { Event: [...] } map with no
 // key around it (docs.factory.com/reference/hooks-reference, 2026-11-13); a
 // null hooksKey reads and writes the whole file as the map.
-// The edits are exported too, so an agent whose hooks and MCP server share one
+// The edits are exported, so an agent whose hooks and MCP server share one
 // file plans both through one json-file.ts call: one read, one write.
 
 import { isRecord } from '../../../system/contract/event'
 import { type InstallEnv, platformOf } from '../../../resources/install-plan/env'
 import { type EntryCommand, entryCommand, entryPath, entryRole, parseEntry, sameEntry } from '../../../resources/install-plan/entry'
-import type { Action } from '../../../resources/install-plan/action'
 import type { AgentId } from '../profile'
 import { type HookShell, hookCommandText, posixCommand } from '../../../resources/install-plan/hook-shell'
-import { type JsonEdit, plainJsonFileActions, plainJsonFileUninstallActions } from './json-file'
+import type { JsonEdit } from './json-file'
 import type { Settings } from '../../../resources/install-plan/files'
 import { readPlainJsonObject } from './plain-json'
 
@@ -276,14 +274,6 @@ export function jsonHooksRemoveEdit(spec: JsonHooksSpec): JsonEdit {
     const result = removeJsonHooks(spec, settings)
     return result.removed === 0 ? { settings, changed: false } : { settings: result.settings, changed: true, summary: `remove ${result.removed} Kinfold hook entries` }
   }
-}
-
-export function jsonHooksActions(env: InstallEnv, path: string, spec: JsonHooksSpec, host: AgentId): Action[] {
-  return plainJsonFileActions(env, path, [jsonHooksEdit(spec, hookTarget(env, host), host)], host)
-}
-
-export function jsonHooksUninstallActions(env: InstallEnv, path: string, spec: JsonHooksSpec): Action[] {
-  return plainJsonFileUninstallActions(env, path, [jsonHooksRemoveEdit(spec)], spec.host ?? path)
 }
 
 /** The wiring state alone, read-only; 'unknown' when the file can't be read. */

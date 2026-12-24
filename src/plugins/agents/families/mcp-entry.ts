@@ -1,20 +1,18 @@
 // Kinfold's MCP read server in an agent's JSON config, under the key that
-// agent reads servers from. Plan actions in the form mcp-wiring.ts uses for
-// opencode.json: read the file (one that is not plain JSON is refused,
-// untouched), merge our entry under our server name, back the original up
-// before the first change, write it atomically. An entry is ours when it runs
-// our MCP server (mcp-config.ts); one under our name that runs anything else
-// is someone else's and is never replaced or removed.
-// The edits are exported too, so an agent whose hooks and MCP server share one
+// agent reads servers from: the edits that merge our entry under our server
+// name or take it out, and its state. json-agent.ts plans the reads and
+// writes. An entry is ours when it runs our MCP server (mcp-config.ts); one
+// under our name that runs anything else is someone else's and is never
+// replaced or removed.
+// The edits are exported, so an agent whose hooks and MCP server share one
 // file plans both through one json-file.ts call: one read, one write.
 
 import { isRecord } from '../../../system/contract/event'
 import type { InstallEnv } from '../../../resources/install-plan/env'
 import { MCP_SERVER_NAME, type McpEntryState, type McpTarget, mcpServerScript } from '../../../resources/install-plan/mcp-config'
 import { mcpTarget } from '../../../resources/install-plan/mcp-wiring'
-import type { Action } from '../../../resources/install-plan/action'
 import type { AgentId } from '../profile'
-import { type JsonEdit, plainJsonFileActions, plainJsonFileUninstallActions } from './json-file'
+import type { JsonEdit } from './json-file'
 import type { Settings } from '../../../resources/install-plan/files'
 import { readPlainJsonObject } from './plain-json'
 
@@ -69,15 +67,6 @@ export function mcpEntryRemoveEdit(spec: McpEntrySpec): JsonEdit {
     if (!Object.hasOwn(section, MCP_SERVER_NAME) || mcpServerScript(section[MCP_SERVER_NAME]) === null) return { settings: config, changed: false }
     return { settings: withoutOurs(spec, config), changed: true, summary: 'remove the Kinfold MCP server' }
   }
-}
-
-export function mcpEntryActions(env: InstallEnv, spec: McpEntrySpec, host: AgentId): Action[] {
-  return plainJsonFileActions(env, spec.path(env), [mcpEntryEdit(spec, mcpTarget(env), host)], host)
-}
-
-export function mcpEntryUninstallActions(env: InstallEnv, spec: McpEntrySpec): Action[] {
-  const path = spec.path(env)
-  return plainJsonFileUninstallActions(env, path, [mcpEntryRemoveEdit(spec)], path)
 }
 
 /** The entry's state alone, read-only; 'unknown' when the file can't be read. `host` picks the entry an install would write. */

@@ -6,7 +6,8 @@ import { entryCommand } from '../../../../resources/install-plan/entry'
 import { CODEX_HOOK_SPEC, CURSOR_HOOK_SPEC, mergeHostHooks, removeHostHooks } from '../../../../plugins/agents/families/host-hooks'
 import { type FakeWorld, createWorld } from '../../install/test-support'
 import { cmdCommand, powershellCommand } from '../../../../resources/install-plan/hook-shell'
-import { type JsonHooksSpec, hookTarget, inspectJsonHooks, jsonHookItem, jsonHooksActions, jsonHooksUninstallActions, mergeJsonHooks, removeJsonHooks, shellCommand } from '../../../../plugins/agents/families/json-hooks'
+import { type JsonAgentFile, jsonAgentFileInstallActions, jsonAgentFileUninstallActions } from '../../../../plugins/agents/families/json-agent'
+import { type JsonHooksSpec, hookTarget, inspectJsonHooks, jsonHookItem, mergeJsonHooks, removeJsonHooks, shellCommand } from '../../../../plugins/agents/families/json-hooks'
 import { assertWriterContract, fileWriter } from '../../../../plugins/tests/agents/families/writer-contract.test-support'
 
 let worlds: FakeWorld[] = []
@@ -101,6 +102,8 @@ function geminiWorld(): { w: FakeWorld; path: string } {
   return { w, path: join(w.home, '.gemini', 'settings.json') }
 }
 
+const settingsFile = (hooks: JsonHooksSpec): JsonAgentFile => ({ path: (env) => join(env.homeDir, '.gemini', 'settings.json'), hooks })
+
 test.each([
   ['comments', '{\n  // my theme\n  "theme": "dark"\n}\n'],
   ['trailing commas', '{\n  "theme": "dark",\n}\n'],
@@ -108,8 +111,8 @@ test.each([
   const { w, path } = geminiWorld()
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, text)
-  expect(jsonHooksActions(w.env, path, GEMINI, 'gemini-cli')).toEqual([])
-  expect(jsonHooksUninstallActions(w.env, path, GEMINI)).toEqual([])
+  expect(jsonAgentFileInstallActions(w.env, 'gemini-cli', settingsFile(GEMINI))).toEqual([])
+  expect(jsonAgentFileUninstallActions(w.env, 'gemini-cli', settingsFile(GEMINI))).toEqual([])
   expect(readFileSync(path, 'utf8')).toBe(text)
   expect(readdirSync(dirname(path))).toEqual(['settings.json'])
   const reasons = w.out.filter((line) => line.startsWith('gemini-cli:'))
@@ -121,7 +124,7 @@ test('install twice then uninstall gives back the original bytes, with one backu
   const userFile = `${JSON.stringify({ theme: 'dark', hooks: { AfterTool: [{ matcher: 'write_file', hooks: [{ type: 'command', command: 'lint.sh' }] }] } }, null, 2)}\n`
   for (const before of [null, userFile, '{"theme":"dark"}', '{ "theme" : "dark" }\n']) {
     const { w, path } = geminiWorld()
-    const { write, remove } = fileWriter(path, () => jsonHooksActions(w.env, path, GEMINI, 'gemini-cli'), () => jsonHooksUninstallActions(w.env, path, GEMINI))
+    const { write, remove } = fileWriter(path, () => jsonAgentFileInstallActions(w.env, 'gemini-cli', settingsFile(GEMINI)), () => jsonAgentFileUninstallActions(w.env, 'gemini-cli', settingsFile(GEMINI)))
     assertWriterContract(write, remove, [before])
     expect(readdirSync(dirname(path)).filter((name) => name.includes('.kinfold-backup-'))).toHaveLength(1)
     expect(w.out).toContain(`gemini-cli: hooks already wired in ${path}`)
@@ -130,7 +133,7 @@ test('install twice then uninstall gives back the original bytes, with one backu
 
 test('the claude-code host keeps the command without --host, as today', () => {
   const { w, path } = geminiWorld()
-  const [write] = jsonHooksActions(w.env, path, CLAUDE_JSON_HOOKS, 'claude-code').filter((action) => action.kind === 'write')
+  const [write] = jsonAgentFileInstallActions(w.env, 'claude-code', settingsFile(CLAUDE_JSON_HOOKS)).filter((action) => action.kind === 'write')
   const text = write?.kind === 'write' ? write.content : ''
   expect(JSON.parse(text).hooks.Stop[0].hooks[0].args).toEqual(entryCommand(w.env.mode, 'hook', w.env.dataDir).args)
 })
