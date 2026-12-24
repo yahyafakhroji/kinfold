@@ -14,7 +14,7 @@ import { type DbKeyStore, dbKeyStoreFor } from '../../resources/sqlite/keys'
 import type { Database } from '../../resources/sqlite/types'
 import type { ProjectKey } from '../../resources/store/project-key'
 import { VERSION } from '../../system/version'
-import { type HubEndpoint, type HubFetch, callHub, pairWithHub, readKey } from './client'
+import { type HubEndpoint, type HubNetwork, callHub, pairWithHub, readKey } from './client'
 import { listDevices, removeDevice } from './devices'
 import { DEFAULT_HUB_PORT } from './hub-server'
 import { hubPublicKey } from './hub-daemon'
@@ -105,9 +105,8 @@ export function parseCentralArgs(argv: readonly string[]): Parsed<CentralArgs> |
   }
 }
 
-export interface CentralCliDeps {
+export interface CentralCliDeps extends HubNetwork {
   tailscale?: Tailscale
-  fetch?: HubFetch
   /** Resolves a hub name to its addresses; default the system resolver. */
   resolve?: (name: string) => Promise<string[]>
   /** Tests only: a loopback hub stands in for the tailnet. */
@@ -121,6 +120,8 @@ interface Context {
   deps: CentralCliDeps
   version: string
 }
+
+const networkOf = ({ fetch, interfaces }: HubNetwork): HubNetwork => ({ ...(fetch !== undefined ? { fetch } : {}), ...(interfaces !== undefined ? { interfaces } : {}) })
 
 async function restartService(ctx: Context, why: string): Promise<void> {
   const service = managedServiceOf(ctx.env)
@@ -227,7 +228,7 @@ async function sendProject(ctx: Context, endpoint: HubEndpoint, project: Project
     // One chunk in memory at a time: the read-only store stays open while its chunks are sent, so a project's
     // whole history is never held as JSON before the first request.
     for (const chunk of exportProject(db, project, endpoint.deviceId)) {
-      const call = await callHub(endpoint, '/central/import', chunk, { timeoutMs: 60_000, ...(ctx.deps.fetch !== undefined ? { fetch: ctx.deps.fetch } : {}) })
+      const call = await callHub(endpoint, '/central/import', chunk, { timeoutMs: 60_000, ...networkOf(ctx.deps) })
       if (!call.ok) return { ok: false, reason: failureReason(call.reason, 'the hub', call.gap ?? null) }
       if (call.status !== 200) return { ok: false, reason: `the hub answered ${call.status}` }
       for (const [key, value] of Object.entries(call.body as Record<string, number>)) added[key] = (added[key] ?? 0) + value
@@ -247,7 +248,7 @@ const KNOWN_BATCH = 100
 async function knownOnHub(ctx: Context, endpoint: HubEndpoint, keys: readonly string[]): Promise<{ ok: true; known: Set<string> } | { ok: false; reason: string }> {
   const known = new Set<string>()
   for (let at = 0; at < keys.length; at += KNOWN_BATCH) {
-    const call = await callHub(endpoint, '/central/import/known', { keys: keys.slice(at, at + KNOWN_BATCH) }, ctx.deps.fetch !== undefined ? { fetch: ctx.deps.fetch } : {})
+    const call = await callHub(endpoint, '/central/import/known', { keys: keys.slice(at, at + KNOWN_BATCH) }, networkOf(ctx.deps))
     if (!call.ok) return { ok: false, reason: failureReason(call.reason, 'the hub', call.gap ?? null) }
     const listed = call.status === 200 ? (call.body as { known?: unknown }).known : undefined
     if (!Array.isArray(listed)) return { ok: false, reason: `the hub answered ${call.status}` }
@@ -296,7 +297,7 @@ async function join(ctx: Context, args: Extract<CentralArgs, { command: 'join' }
     ctx.env.out('No code given. Run kinfold central join <hub> and type the code the hub shows, or pipe it in.')
     return EXIT_FAILED
   }
-  const paired = await pairWithHub({ dataDir: ctx.env.dataDir, hub: address, port: args.port, code, version: ctx.version, ...(ctx.deps.fetch !== undefined ? { fetch: ctx.deps.fetch } : {}) })
+  const paired = await pairWithHub({ dataDir: ctx.env.dataDir, hub: address, port: args.port, code, version: ctx.version, ...networkOf(ctx.deps) })
   if (!paired.ok) {
     ctx.env.out(paired.error)
     return EXIT_FAILED

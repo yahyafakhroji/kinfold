@@ -18,7 +18,7 @@ import type { McpRead } from '../../resources/store/mcp-read-store'
 import type { ProjectKey, ProjectKeyResolver } from '../../resources/store/project-key'
 import { type SpoolEntry, countSpool, createSpoolCursor, quarantineSpoolEntry, removeSpoolEntry } from '../../resources/spool/spool'
 import type { SemanticAnswer, SemanticRequest } from '../../resources/vectors/search'
-import { type HubCall, type HubEndpoint, type HubFailure, callHub } from './client'
+import { type HubCall, type HubEndpoint, type HubFailure, type HubNetwork, callHub } from './client'
 import { centralProjectKey } from './project-key'
 import { type VersionGap, gapLine } from './version-rule'
 import { isRecord } from '../../system/contract/event'
@@ -50,6 +50,8 @@ export interface RelayDeps {
   batchBytes?: number
   /** Test seam: how the spool folder is listed. */
   listSpool?: (dir: string) => string[]
+  /** Test seam: the fetch and interfaces every hub call uses. */
+  network?: HubNetwork
   /** Default VIEW_TIMEOUT_MS. */
   viewTimeoutMs?: number
 }
@@ -122,7 +124,7 @@ export function createRelay(deps: RelayDeps): Relay {
   const ask = async (path: string, payload: unknown, timeoutMs: number, quietTimeout = false): Promise<HubCall> => {
     const endpoint = deps.endpoint()
     if (endpoint === null) return { ok: false, reason: 'unpaired' }
-    const call = await callHub(endpoint, path, payload, { timeoutMs })
+    const call = await callHub(endpoint, path, payload, { ...deps.network, timeoutMs })
     if (!(quietTimeout && !call.ok && call.reason === 'timeout')) note(call)
     return call
   }

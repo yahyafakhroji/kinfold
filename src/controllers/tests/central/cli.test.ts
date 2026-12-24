@@ -10,7 +10,7 @@ import { upsertProject, upsertSession } from '../../../resources/store/writes'
 import { parseCentralArgs, runCentralCommand } from '../../central/cli'
 import { addDevice, listDevices } from '../../central/devices'
 import { centralModeOf } from '../../../resources/central/mode'
-import type { Tailscale, TailscaleIdentity } from '../../central/tailscale'
+import type { InterfaceList, Tailscale, TailscaleIdentity } from '../../central/tailscale'
 
 const RECORD: InstallRecord = { channel: 'curl', updateCheck: true, autoUpdate: true, autoUpdateIntro: false, agentHomes: {}, firstInstalledAt: 1_792_900_000_000 }
 const ME: TailscaleIdentity = { userId: '42', loginName: 'me', nodeId: 'nLAPTOP', nodeName: 'laptop', tags: [] }
@@ -217,7 +217,11 @@ test('join pins the hub to its Tailscale address and refuses a name that resolve
   expect(await runCentralCommand(deviceWorld.env, { command: 'join', hub: 'evil', port: 37_812, code: 'KF-4821-9TQX' }, { resolve, fetch: fetchSpy })).toBe(1)
   expect(deviceWorld.out.at(-1)).toBe('evil does not resolve to a Tailscale address; use the hub\'s Tailscale name or its 100.x address, with Tailscale up on this device.')
   expect(seen).toEqual([])
-  await runCentralCommand(deviceWorld.env, { command: 'join', hub: 'mini.tail1234.ts.net', port: 37_812, code: 'KF-4821-9TQX' }, { resolve, fetch: fetchSpy })
+  await runCentralCommand(deviceWorld.env, { command: 'join', hub: 'mini.tail1234.ts.net', port: 37_812, code: 'KF-4821-9TQX' }, { resolve, fetch: fetchSpy, interfaces: () => ({}) })
+  expect(deviceWorld.out.at(-1)).toStartWith('Tailscale is not up on this device, so nothing was sent to the hub at 100.101.102.103:37812')
+  expect(seen).toEqual([])
+  const up: InterfaceList = () => ({ tailscale0: [{ address: '100.101.102.104', family: 'IPv4', netmask: '255.255.255.255', mac: '00:00:00:00:00:00', internal: false, cidr: '100.101.102.104/32' }] })
+  await runCentralCommand(deviceWorld.env, { command: 'join', hub: 'mini.tail1234.ts.net', port: 37_812, code: 'KF-4821-9TQX' }, { resolve, fetch: fetchSpy, interfaces: up })
   expect(seen[0]).toBe('http://100.101.102.103:37812/central/pair/start')
 })
 

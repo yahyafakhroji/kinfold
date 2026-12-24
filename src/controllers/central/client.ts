@@ -3,7 +3,9 @@
 // this request, its status and its body, made with the key learned at
 // pairing; an answer that does not is treated as if the hub were not there.
 // Pairing trusts the hub key only when the hub proves it knows the code.
-// Calls never follow redirects and always run under a deadline, so a slow or
+// Nothing is sent, not even a connection opened, while Tailscale is down on
+// this machine: the hub's address would then belong to whatever network the
+// machine is on. Calls never follow redirects and always run under a deadline, so a slow or
 // missing hub costs a bounded wait, never a hung agent.
 
 import { randomBytes } from 'node:crypto'
@@ -13,6 +15,7 @@ import { isIP } from 'node:net'
 import { HEADER, signedHeaders } from './auth'
 import { deviceProof, normalizeCode, proofKey, verifierFor, verifyHubProof } from './code'
 import { bodyHash, newKeyPair, verifyReply } from './keys'
+import { type InterfaceList, staysOnTailnet } from './tailscale'
 import { writeFileAtomic } from '../../system/fs/atomic'
 import { DATA_FILE_MODE } from '../../resources/store/data-dir'
 import { plainName } from '../../resources/central/mode'
@@ -75,12 +78,18 @@ function parse(text: string): unknown {
   }
 }
 
-export interface CallOptions {
-  timeoutMs?: number
+/** Test seams: how the hub is called, and which interfaces this machine has. */
+export interface HubNetwork {
   fetch?: HubFetch
+  interfaces?: InterfaceList
+}
+
+export interface CallOptions extends HubNetwork {
+  timeoutMs?: number
 }
 
 export async function callHub(endpoint: HubEndpoint, path: string, payload: unknown, options: CallOptions = {}): Promise<HubCall> {
+  if (!staysOnTailnet(endpoint.hub, options.interfaces)) return { ok: false, reason: 'unreachable' }
   const body = JSON.stringify(payload)
   const headers = signedHeaders({ privateKey: endpoint.privateKey, deviceId: endpoint.deviceId, method: 'POST', path, body, version: endpoint.version })
   const fetchFn = options.fetch ?? ((url, init) => fetch(url, init))
@@ -117,14 +126,13 @@ export async function callHub(endpoint: HubEndpoint, path: string, payload: unkn
   return { ok: true, status: response.status, body: value }
 }
 
-export interface PairInput {
+export interface PairInput extends HubNetwork {
   dataDir: string
   hub: string
   port: number
   code: string
   deviceName?: string
   version: string
-  fetch?: HubFetch
   timeoutMs?: number
 }
 
@@ -142,6 +150,7 @@ const PUBLIC_KEY = /^[A-Za-z0-9+/]{59}=$/
 async function postPlain(input: PairInput, path: string, body: unknown, timeoutError: string): Promise<Result<{ status: number; value: unknown }>> {
   const fetchFn = input.fetch ?? ((url, init) => fetch(url, init))
   const where = `${hostPart(input.hub)}:${input.port}`
+  if (!staysOnTailnet(input.hub, input.interfaces)) return { ok: false, error: `Tailscale is not up on this device, so nothing was sent to the hub at ${where}; start Tailscale, then run the same command again` }
   try {
     const response = await fetchFn(`${baseUrl(input.hub, input.port)}${path}`, {
       method: 'POST', body: JSON.stringify(body), redirect: 'error', headers: { 'content-type': 'application/json' },

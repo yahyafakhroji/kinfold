@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { type NetworkInterfaceInfo, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { FAKE_SECRETS } from '../../../../test/fixtures/secrets'
 import { captureEvent } from '../../../resources/capture/capture'
@@ -12,11 +12,12 @@ import { loadOrCreateKey, pairWithHub } from '../../central/client'
 import { type HubRoute, type HubServerDeps, type RunningHub, startHubServer } from '../../central/hub-server'
 import { createInvite } from '../../central/invites'
 import { newKeyPair } from '../../central/keys'
-import { type Relay, type RelayDeps, VIEW_TIMEOUT_MS, createRelay, failureReason } from '../../central/relay'
+import { type Relay, type RelayDeps, UNREACHABLE_PROMPT_LINE, VIEW_TIMEOUT_MS, createRelay, failureReason } from '../../central/relay'
 import type { TailscaleIdentity } from '../../central/tailscale'
 import { listEntries } from '../../../resources/spool/spool'
 
 const hubKey = newKeyPair()
+const LAN: NetworkInterfaceInfo = { address: '192.168.1.20', family: 'IPv4', netmask: '255.255.255.0', mac: '00:00:00:00:00:00', internal: false, cidr: '192.168.1.20/24' }
 const me: TailscaleIdentity = { userId: '42', loginName: 'me', nodeId: 'nME', nodeName: 'me', tags: [] }
 
 let hubDir: string
@@ -279,4 +280,26 @@ test('an event spooled while a forward is under way goes out with that forward',
   }
   expect(await relay.forward()).toEqual({ sent: 2, failure: null })
   expect(spooled()).toEqual([])
+})
+
+test('with Tailscale down nothing is sent to the hub\'s address: no capture, prompt or query, and the spool is kept', async () => {
+  const asked: string[] = []
+  const deps = relayDeps()
+  const offline = createRelay({
+    ...deps,
+    endpoint: () => ({ ...deps.endpoint()!, hub: '100.101.102.103' }),
+    network: { interfaces: () => ({ en0: [LAN] }), fetch: async (url) => {
+      asked.push(url)
+      throw new TypeError('refused')
+    } },
+  })
+  spool({ kind: 'user_prompt', promptText: 'kept here' })
+  expect(await offline.forward()).toEqual({ sent: 0, failure: 'unreachable' })
+  expect((await offline.context(prompt('hi'))).display?.unavailable).toBe(UNREACHABLE_PROMPT_LINE)
+  await offline.read('search', { query: 'x' }, '/work/app')
+  await offline.view('/memory/overview')
+  await offline.hello()
+  expect(asked).toEqual([])
+  expect(spooled()).toHaveLength(1)
+  expect(offline.state()).toMatchObject({ reachable: false, failure: 'unreachable', queued: 1 })
 })

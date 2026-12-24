@@ -7,6 +7,7 @@
 
 import { existsSync } from 'node:fs'
 import { isIP } from 'node:net'
+import { networkInterfaces } from 'node:os'
 import { currentPlatform } from '../../system/platform/platform'
 import { isRecord } from '../../system/contract/event'
 
@@ -95,6 +96,31 @@ export function isTailscaleAddress(address: string): boolean {
 
 export function isLoopbackAddress(address: string): boolean {
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
+}
+
+export type InterfaceList = typeof networkInterfaces
+
+/**
+ * Whether Tailscale is up here, read from this machine's own interfaces:
+ * 100.64.0.0/10 is shared with carrier and cloud networks, so while
+ * Tailscale is down a packet for a hub's address leaves by the default route,
+ * in clear text. Tailscale gives the machine one IPv4 address with a /32
+ * mask, where such a network hands out a subnet, and an IPv6 address in a
+ * range nobody else uses; either one counts. Tailscale in userspace mode has
+ * no interface, and there too a plain connection would leave outside it. A
+ * list that cannot be read counts as down.
+ */
+export function onTailnet(interfaces: InterfaceList = networkInterfaces): boolean {
+  try {
+    return Object.values(interfaces()).some((entries) => entries?.some(({ address, netmask }) => isTailscaleV6(address) || (isTailscaleV4(address) && netmask === '255.255.255.255')) === true)
+  } catch {
+    return false
+  }
+}
+
+/** Whether this hub address may be called now: only with Tailscale up, except loopback, which never leaves the machine. */
+export function staysOnTailnet(hub: string, interfaces?: InterfaceList): boolean {
+  return isLoopbackAddress(hub) || onTailnet(interfaces)
 }
 
 /** The hub's user owns the node, and neither the hub nor the node is a tagged (service) node. */

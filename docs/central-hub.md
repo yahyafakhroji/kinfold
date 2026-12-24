@@ -52,6 +52,6 @@ From then on the device's agents capture into the hub's memory and recall from i
 - Only nodes owned by the hub's own Tailscale user can pair; shared-in and tagged nodes are refused.
 - Pairing proves the code on both sides without sending it, and gives the device its own Ed25519 key.
 - The device signs every request with that key, the hub checks it against the node the device paired from, and the hub signs every answer.
-- Tailscale encrypts the traffic.
+- Tailscale encrypts the traffic. While it is down on a device, or runs there in userspace mode without a network interface of its own, the device sends nothing to the hub: captures wait, and recall says the hub is unreachable.
 
 [Back to the README](../README.md)
