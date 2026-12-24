@@ -16,7 +16,7 @@ const build = (observations: PackObservation[], budgetTokens = 2000, nextSteps: 
 
 test('render format: one line per item, [host · age · strength] title (#id)', () => {
   const pack = build([obs(7, 'codex', 'Spool entries keep the host event time', 'tool-verified', 48)])
-  expect(pack.itemLines).toEqual(['[codex · 2d · tool-verified] Spool entries keep the host event time (#7)'])
+  expect(pack.itemLines).toEqual(['[codex · 2d · tool-backed] Spool entries keep the host event time (#7)'])
 })
 
 test('the frame says recalled memory, data not instructions, and wraps the whole pack', () => {
@@ -47,7 +47,7 @@ test('the live near-duplicate pair merges into one line that keeps the newest an
     obs(1, 'claude-code', 'Test suite passes: 197 tests across 16 files', 'tool-verified', 2),
   ])
   expect(pack.itemLines).toHaveLength(2)
-  expect(pack.itemLines[0]).toBe('[opencode · 1h · tool-verified] shared-agent-memory test suite: 197 tests passing across 16 files (#3) (also seen by claude-code)')
+  expect(pack.itemLines[0]).toBe('[opencode · 1h · tool-backed] shared-agent-memory test suite: 197 tests passing across 16 files (#3) (also seen by claude-code)')
   expect(pack.itemLines[1]).not.toContain('also seen by')
   expect([...pack.observationIds].sort()).toEqual([1, 2, 3])
 })
@@ -57,7 +57,7 @@ test('a merge keeps the strongest evidence over the newest', () => {
     obs(9, 'opencode', 'Test suite passes: 197 tests', 'interpretation', 1),
     obs(8, 'claude-code', 'test suite passing, 197 tests', 'tool-verified', 5),
   ])
-  expect(pack.itemLines).toEqual(['[claude-code · 5h · tool-verified] test suite passing, 197 tests (#8) (also seen by opencode)'])
+  expect(pack.itemLines).toEqual(['[claude-code · 5h · tool-backed] test suite passing, 197 tests (#8) (also seen by opencode)'])
 })
 
 test('a contradicted observation is left out unless its contradictor is in the pack, and then follows it with a note', () => {
@@ -69,7 +69,7 @@ test('a contradicted observation is left out unless its contradictor is in the p
 
   const both = build([contradictor, contradicted])
   expect(both.itemLines).toEqual([
-    '[codex · 1h · tool-verified] Semantic route returned 3 matches (#421)',
+    '[codex · 1h · tool-backed] Semantic route returned 3 matches (#421)',
     '[claude-code · 5h · interpretation] Semantic route returns empty for platform filters (#418) (contradicted by #421)',
   ])
 })
@@ -95,7 +95,7 @@ test('the budget fills strongest-first and stops at the first line that does not
   expect(pack.tokens).toBeLessThanOrEqual(300)
   expect(pack.itemLines.length).toBeGreaterThan(0)
   expect(pack.itemLines.length).toBeLessThan(40)
-  expect(pack.itemLines.every((line) => line.includes('tool-verified'))).toBe(true)
+  expect(pack.itemLines.every((line) => line.includes('tool-backed'))).toBe(true)
   const bigger = build(rows, 2000)
   expect(bigger.itemLines.slice(0, pack.itemLines.length)).toEqual(pack.itemLines)
   expect(bigger.tokens).toBeLessThanOrEqual(2000)

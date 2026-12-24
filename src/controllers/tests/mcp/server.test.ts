@@ -79,7 +79,7 @@ test('end to end over real stdio: initialize, list, search, fetch; read-only and
   expect((run.replies[1]!.result as { tools: unknown[] }).tools).toHaveLength(3)
   const search = run.replies[2]!.result as { content: { text: string }[]; structuredContent: { results: { id: number }[] } }
   expect(search.structuredContent.results.map((row) => row.id)).toEqual([id])
-  expect(search.content[0]!.text).toContain(`#${id} · claude-code · discovery · tool-verified`)
+  expect(search.content[0]!.text).toContain(`#${id} · claude-code · discovery · tool-backed`)
   const fetched = run.replies[3]!.result as { structuredContent: { missing: number[] } }
   expect(fetched.structuredContent.missing).toEqual([777])
   expect((run.replies[4]!.error as { code: number }).code).toBe(-32601)

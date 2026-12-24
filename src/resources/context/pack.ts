@@ -11,6 +11,7 @@ import { stillCurrent } from './status-notes'
 import { nameTokens } from './similarity'
 import { CHARS_PER_TOKEN, type ContextResult, EMPTY_CONTEXT, type PackObservation, contradictionLabel, estimateTokens } from './types'
 import { shortAge } from './recall-line'
+import { evidenceLabel } from '../../system/evidence'
 
 export const FRAME_OPEN = '<kinfold>'
 export const FRAME_CLOSE = '</kinfold>'
@@ -47,7 +48,7 @@ export function oneLine(text: string, maxChars: number): string {
 
 export function renderItem(item: PackItem, now: number): string {
   const { lead } = item
-  const head = `[${lead.host} · ${formatAge(Math.max(0, now - lead.occurredAt))} · ${lead.evidence}] ${oneLine(lead.title, MAX_TITLE_CHARS)} (#${lead.id})`
+  const head = `[${lead.host} · ${formatAge(Math.max(0, now - lead.occurredAt))} · ${evidenceLabel(lead.evidence)}] ${oneLine(lead.title, MAX_TITLE_CHARS)} (#${lead.id})`
   const notes = [
     item.alsoSeenBy.length > 0 ? `also seen by ${item.alsoSeenBy.join(', ')}` : '',
     lead.contradictedBy !== null ? `${contradictionLabel(lead.contradictionKind)} #${lead.contradictedBy}` : '',

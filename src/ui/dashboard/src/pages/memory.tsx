@@ -30,7 +30,7 @@ const KINDS: Readonly<Record<string, string>> = {
 export const kindName = (type: string): string => KINDS[type] ?? type.charAt(0).toUpperCase() + type.slice(1)
 
 const EVIDENCE: Readonly<Record<string, string>> = {
-  'tool-verified': 'Checked against what a tool showed',
+  'tool-verified': 'A tool\'s output backs it',
   interpretation: 'The agent\'s reading of what happened',
   'user-stated': 'You said so',
 }

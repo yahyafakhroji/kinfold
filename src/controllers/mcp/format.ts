@@ -7,6 +7,7 @@
 
 import { FRAME_CLOSE, FRAME_OPEN, formatAge, oneLine } from '../../resources/context/pack'
 import { contradictionLabel } from '../../resources/context/types'
+import { evidenceLabel } from '../../system/evidence'
 import type { FullObservation, IndexRow, SummaryItem } from '../../resources/store/reader'
 
 export const MAX_RESULT_CHARS = 24_000
@@ -43,7 +44,7 @@ export function age(occurredAt: number, now: number): string {
  * observations confirm it. The contradiction note always wins.
  */
 export function indexLine(row: IndexRow, now: number): string {
-  const head = [`#${row.id}`, row.host, row.type, row.evidence, age(row.occurredAt, now), oneLine(row.title, MAX_TITLE_CHARS)].join(' · ')
+  const head = [`#${row.id}`, row.host, row.type, evidenceLabel(row.evidence), age(row.occurredAt, now), oneLine(row.title, MAX_TITLE_CHARS)].join(' · ')
   if (row.contradictedBy !== null) return `${head} (${contradictionLabel(row.contradictionKind)} #${row.contradictedBy})`
   return row.confirmedBy > 0 ? `${head} (confirmed by ${row.confirmedBy})` : head
 }

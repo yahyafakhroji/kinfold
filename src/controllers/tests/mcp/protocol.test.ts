@@ -129,3 +129,17 @@ test('an MCP tool call goes through the injected caller', async () => {
   }
   expect(mcpToolCallerFor({ dataDir: fixture.dataDir, cwd: '/work/repo', platform: { os: 'macos', wsl: false, node: 'darwin' } })).toBeNull()
 })
+
+test('a tool-backed filter leaves this computer under its stored name, which a hub on an older version knows', async () => {
+  const sent: unknown[] = []
+  const answer = { result: { content: [{ type: 'text' as const, text: 'x' }], structuredContent: { status: 'ok' } }, count: 0 }
+  const send = (name: string, args: unknown) => handleLine(
+    JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    { tools: { reader: () => null, projectKey: PROJECT_A, now: () => NOW }, log: () => {}, clock: () => 0, call: async (_name, input) => (sent.push(input), answer) },
+  )
+  await send('search', { query: 'q', evidence: 'tool-backed' })
+  await send('search', { query: 'q', evidence: 7 })
+  await send('search', { query: 'tool-backed' })
+  await send('timeline', 'tool-backed')
+  expect(sent).toEqual([{ query: 'q', evidence: 'tool-verified' }, { query: 'q', evidence: 7 }, { query: 'tool-backed' }, 'tool-backed'])
+})

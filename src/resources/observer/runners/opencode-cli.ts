@@ -10,9 +10,9 @@
 // goes on stdin only. Every run is saved as a session in OpenCode's database,
 // so cleanup deletes it by id, or by the run's unique title when no id came
 // back. Plugins in OpenCode's system dir load whatever OPENCODE_CONFIG_DIR
-// says, and so do those the config there or macOS's managed preferences name,
-// so a run is refused (config_invalid) while there is any. Not checked: the
-// policy Windows keeps in the registry (HKLM\SOFTWARE\Policies\opencode).
+// says, and so do those named by the config there, by macOS's managed
+// preferences or by the policy in the Windows registry, so a run is refused
+// (config_invalid) while there is any.
 // Flags and event names were checked against opencode 2.1.4 docs and source.
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
@@ -25,6 +25,7 @@ import { cliFailure } from './cli-error'
 import type { SpawnFn, SpawnRequest, SpawnResult } from './claude-cli'
 import { errorCode } from '../../../system/errors'
 import { type OsName, currentPlatform } from '../../../system/platform/platform'
+import { windowsToolPath } from '../../../system/platform/windows-tool'
 
 export const OPENCODE_MIN_VERSION: Semver = [2, 0, 0]
 export const OBSERVER_AGENT = 'kinfold-observer'
@@ -41,6 +42,14 @@ const SYSTEM_CONFIG_FILES = ['opencode.json', 'opencode.jsonc'] as const
 const MANAGED_FILE = 'ai.opencode.managed.plist'
 /** A `plugin` or `plugins` key in a property list: XML, or binary, where a string of 6 or 7 characters starts with the byte 0x56 or 0x57. */
 const MANAGED_PLUGIN_KEY = /<key>\s*plugins?\s*<\/key>|Vplugin|Wplugins/
+/** The registry value an organization's Windows policy keeps OpenCode's config in, as JSON (its config/managed.ts, read 2026-12-24). */
+const POLICY_KEY = 'HKLM\\SOFTWARE\\Policies\\opencode'
+const POLICY_VALUE = 'Config'
+/** `    Config    REG_SZ    {…}`: the text may hold line breaks, so it runs to the end. */
+const POLICY_OUTPUT = /^[ \t]*Config[ \t]+REG_[A-Z_]+[ \t]*([\s\S]*)/im
+/** reg.exe's exit code when the key or the value is not there. */
+const REG_NOT_FOUND = 1
+const REG_TIMEOUT_MS = 5_000
 const SYSTEM_PLUGINS_DETAIL = 'opencode has system-wide plugins, which would run inside the observer'
 /** An id we pass back on argv: never empty, never flag-shaped. */
 const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
@@ -127,20 +136,45 @@ function systemText(path: string, encoding: 'utf8' | 'latin1'): string | null {
 const isEmptyList = (value: unknown): boolean =>
   value === undefined || value === null || (typeof value === 'object' && Object.keys(value).length === 0)
 
-/** Throws config_invalid when OpenCode's config in `systemDir` names a plugin, or is not a config this can read. */
-function assertNoConfiguredPlugins(systemDir: string): void {
-  for (const name of SYSTEM_CONFIG_FILES) {
-    const text = systemText(join(systemDir, name), 'utf8')
-    if (text === null || text.trim() === '') continue
-    let config: unknown
-    try {
-      config = Bun.JSONC.parse(text)
-    } catch {
-      config = null
-    }
-    if (!isRecord(config)) throw new ObserverError('config_invalid', 'opencode system config could not be read as JSON')
-    if (!isEmptyList(config.plugin) || !isEmptyList(config.plugins)) throw new ObserverError('config_invalid', SYSTEM_PLUGINS_DETAIL)
+/** Throws config_invalid when the OpenCode config in `text` names a plugin, or is not a config this can read. */
+function assertNamesNoPlugin(text: string | null): void {
+  if (text === null || text.trim() === '') return
+  let config: unknown
+  try {
+    config = Bun.JSONC.parse(text)
+  } catch {
+    config = null
   }
+  if (!isRecord(config)) throw new ObserverError('config_invalid', 'opencode system config could not be read as JSON')
+  if (!isEmptyList(config.plugin) || !isEmptyList(config.plugins)) throw new ObserverError('config_invalid', SYSTEM_PLUGINS_DETAIL)
+}
+
+type RegSpawn = (cmd: string[]) => { exitCode: number | null; stdout: string }
+
+const spawnReg: RegSpawn = (cmd) => {
+  const child = Bun.spawnSync(cmd, { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', timeout: REG_TIMEOUT_MS, windowsHide: true })
+  return { exitCode: child.exitCode, stdout: child.stdout.toString() }
+}
+
+/**
+ * The OpenCode config an organization's Windows policy sets, or null when there
+ * is none. An answer reg.exe cannot give refuses the run, with no word of the
+ * content in the detail. OpenCode reads the key as this same user, so what this
+ * user may not see does not reach it either.
+ */
+export function readOpencodePolicy(env: Readonly<Record<string, string | undefined>>, spawn: RegSpawn = spawnReg): string | null {
+  const unreadable = (why: string) => new ObserverError('config_invalid', `opencode policy in the Windows registry could not be read (${why})`)
+  let answer: ReturnType<RegSpawn>
+  try {
+    answer = spawn([windowsToolPath(env.SystemRoot, 'System32\\reg.exe'), 'query', POLICY_KEY, '/v', POLICY_VALUE])
+  } catch (error: unknown) {
+    throw unreadable(errorCode(error) ?? 'spawn failed')
+  }
+  if (answer.exitCode === REG_NOT_FOUND) return null
+  if (answer.exitCode !== 0) throw unreadable(`exit ${answer.exitCode ?? 'none'}`)
+  const value = POLICY_OUTPUT.exec(answer.stdout)?.[1]
+  if (value === undefined) throw unreadable('no value')
+  return value
 }
 
 /** Throws config_invalid when managed preferences hold a plugin key. */
@@ -168,15 +202,22 @@ export function opencodeSystemDirs(os: OsName, env: Readonly<Record<string, stri
 
 type InvocationInput = { binaryPath: string; runDir: string; model: string; system: string; title: string; env: Record<string, string> }
 
-function invocation(input: InvocationInput, systemDirs: readonly string[], managedFiles: readonly string[]) {
+interface SystemSources {
+  systemDirs: readonly string[]
+  managedFiles: readonly string[]
+  policy: () => string | null
+}
+
+function invocation(input: InvocationInput, { systemDirs, managedFiles, policy }: SystemSources) {
   // A model like `--auto` would be read as a flag. Not quoted: settings text stays out of details.
   if (input.model === '' || input.model.startsWith('-')) throw new ObserverError('config_invalid', 'opencode model must not start with -')
   // Checked on every run, right before it is built, so a plugin added later still stops it.
   for (const systemDir of systemDirs) {
     assertNoSystemPlugins(systemDir)
-    assertNoConfiguredPlugins(systemDir)
+    for (const name of SYSTEM_CONFIG_FILES) assertNamesNoPlugin(systemText(join(systemDir, name), 'utf8'))
   }
   for (const path of managedFiles) assertNoManagedPlugins(path)
+  assertNamesNoPlugin(policy())
   const env = envFor(input.runDir, input.env, input.system)
   // The system prompt is the only caller text in the config; check it raw (JSON escapes a tab
   // or newline) and the whole config text too.
@@ -322,6 +363,8 @@ export interface OpencodeAdapterOptions {
   systemDirs?: readonly string[]
   /** The managed preferences files; tests point them at temp files. */
   managedFiles?: readonly string[]
+  /** The config in the Windows policy; by default read from the registry, on Windows only. */
+  policy?: () => string | null
 }
 
 export function createOpencodeAdapter(options: OpencodeAdapterOptions = {}): CliAdapter {
@@ -334,7 +377,11 @@ export function createOpencodeAdapter(options: OpencodeAdapterOptions = {}): Cli
     isolatedEnv,
     invocation: (input) => {
       const { os } = currentPlatform()
-      return invocation(input, options.systemDirs ?? opencodeSystemDirs(os, process.env), options.managedFiles ?? opencodeManagedFiles(os, os === 'macos' ? userInfo().username : ''))
+      return invocation(input, {
+        systemDirs: options.systemDirs ?? opencodeSystemDirs(os, process.env),
+        managedFiles: options.managedFiles ?? opencodeManagedFiles(os, os === 'macos' ? userInfo().username : ''),
+        policy: options.policy ?? (() => (os === 'windows' ? readOpencodePolicy(process.env) : null)),
+      })
     },
     parse,
     cleanup,

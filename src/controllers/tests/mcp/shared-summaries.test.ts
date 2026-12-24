@@ -38,7 +38,7 @@ test('search ranks a confirmed match above an equal one and labels it; a contrad
   insertLinks(fixture.store.db, confirmer, [{ kind: 'confirms', observationId: older }], NOW)
   const boosted = await call('search', { query: 'widget' })
   expect(ids(boosted)).toEqual([older, newer])
-  expect(text(boosted)).toContain(`#${older} · claude-code · discovery · tool-verified · 2h · Widget cache alpha (confirmed by 1)`)
+  expect(text(boosted)).toContain(`#${older} · claude-code · discovery · tool-backed · 2h · Widget cache alpha (confirmed by 1)`)
   expect((boosted.structuredContent.results as { confirmedBy: number }[]).map((row) => row.confirmedBy)).toEqual([1, 0])
 
   fixture.store.db.query('UPDATE observations SET contradicted_by = $by WHERE id = $id').run({ id: confirmer, by: newer })

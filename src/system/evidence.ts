@@ -5,6 +5,24 @@
 
 export type EvidenceStrength = 'tool-verified' | 'interpretation' | 'user-stated'
 
+const STORED_TOOL: EvidenceStrength = 'tool-verified'
+/**
+ * What agents read for `tool-verified`: a cited tool result had output, and
+ * nobody checked the claim against it. The store, the observer's prompt and
+ * the hub's messages keep the older name, so every version understands them.
+ */
+const SHOWN_TOOL = 'tool-backed'
+
+/** The name to print for a stored strength. */
+export function evidenceLabel(stored: string): string {
+  return stored === STORED_TOOL ? SHOWN_TOOL : stored
+}
+
+/** The stored name for a printed one; stored names pass through. */
+export function storedEvidence(shown: string): string {
+  return shown === SHOWN_TOOL ? STORED_TOOL : shown
+}
+
 export interface SourceEvent {
   eventId: string
   kind: 'user_prompt' | 'tool_result' | 'turn_end'

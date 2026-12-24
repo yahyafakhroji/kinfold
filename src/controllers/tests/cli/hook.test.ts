@@ -154,7 +154,7 @@ test('SessionStart prints exactly one SessionStart JSON object carrying the pack
   expect(Object.keys(output)).toEqual(['hookSpecificOutput'])
   expect(output.hookSpecificOutput.hookEventName).toBe('SessionStart')
   expect(output.hookSpecificOutput.additionalContext).toStartWith('<kinfold>')
-  expect(output.hookSpecificOutput.additionalContext).toContain('[opencode · 1m · tool-verified] Hook injects the shared pack (#1)')
+  expect(output.hookSpecificOutput.additionalContext).toContain('[opencode · 1m · tool-backed] Hook injects the shared pack (#1)')
 
   const reader = openStore(dataDir)
   try {

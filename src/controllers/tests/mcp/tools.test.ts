@@ -32,7 +32,7 @@ test('search is scoped to the server project and returns index lines only', asyn
   const result = await call('search', { query: 'parser' })
   expect(result.isError).toBeUndefined()
   expect(resultIds(result).sort()).toEqual([fixture.ids.parser!, fixture.ids.oldParser!].sort())
-  expect(text(result)).toContain(`#${fixture.ids.parser} · claude-code · bugfix · tool-verified · 2h · Parser drops quoted strings`)
+  expect(text(result)).toContain(`#${fixture.ids.parser} · claude-code · bugfix · tool-backed · 2h · Parser drops quoted strings`)
   expect(text(result)).toContain(`(contradicted by #${fixture.ids.parser})`)
   expect(text(result)).not.toContain('Narrative for')
   expect(JSON.stringify(result.structuredContent)).not.toContain('Narrative for')
@@ -55,8 +55,22 @@ test('type, host and evidence filters narrow the index', async () => {
   expect(resultIds(await call('search', { query: 'redaction', host: 'opencode' }))).toEqual([fixture.ids.redaction!])
   expect(resultIds(await call('search', { query: 'parser', evidence: 'interpretation' }))).toEqual([fixture.ids.oldParser!])
   expect(resultIds(await call('search', { query: 'parser', evidence: 'contradicted' }))).toEqual([fixture.ids.oldParser!])
-  expect((await call('search', { query: 'parser', evidence: 'bogus' })).isError).toBe(true)
+  const bogus = await call('search', { query: 'parser', evidence: 'bogus' })
+  expect(bogus.isError).toBe(true)
+  expect(text(bogus)).toContain('evidence must be one of tool-backed, interpretation, user-stated, contradicted')
   expect((await call('search', { query: 'parser', type: 'DROP TABLE' })).isError).toBe(true)
+})
+
+test('the filter and every answer say tool-backed; the stored name is still taken as a filter', async () => {
+  for (const evidence of ['tool-backed', 'tool-verified']) {
+    const found = await call('search', { query: 'parser', evidence })
+    expect(resultIds(found)).toEqual([fixture.ids.parser!])
+    expect(JSON.stringify(found)).toContain('"evidence":"tool-backed"')
+    expect(JSON.stringify(found)).not.toContain('tool-verified')
+  }
+  const full = await call('get_observations', { ids: [fixture.ids.parser!] })
+  expect(JSON.stringify(full)).toContain('"evidence":"tool-backed"')
+  expect(JSON.stringify(full)).not.toContain('tool-verified')
 })
 
 test.each(['"', '*', 'NEAR(', 'OR', 'NEAR(parser strings)', 'parser OR', 'title:parser', '"parser', 'parser*', '^parser', 'AND NOT'])(
