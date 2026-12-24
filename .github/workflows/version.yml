@@ -9,9 +9,10 @@ name: version
 # Both use GITHUB_TOKEN. A tag pushed with it starts no workflow, which is why
 # release.yml is dispatched, the one event GITHUB_TOKEN may start. Opening the
 # PR needs the repository setting "Allow GitHub Actions to create and approve
-# pull requests". The v* tag ruleset lets only admins and GitHub Actions create
-# tags, so this token's push passes it, and the dispatched run is on the tag
-# ref, which the 'release' environment's v* tag policy accepts.
+# pull requests". The v* tag ruleset stops tags from being moved or deleted. It
+# does not limit who creates them: a personal account cannot exempt GitHub
+# Actions from such a rule, and this token's push would fail. The dispatched run
+# is on the tag ref, which the 'release' environment's v* tag policy accepts.
 on:
   push:
     branches:
