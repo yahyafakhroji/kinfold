@@ -7,7 +7,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { type ColumnDef, type RowData, flexRender, tableFeatures, useTable } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react'
-import { type ReactNode, useEffect, useId, useState } from 'react'
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { errorText, get, queryString } from '../lib/api'
 import { cn } from '../lib/cn'
 import { count } from '../lib/format'
@@ -118,11 +118,14 @@ export function ListView<T extends RowData>(props: ListViewProps<T>) {
     const nextDir = key === sort ? (dir === 'asc' ? 'desc' : 'asc') : key === props.defaultSort ? props.defaultDir : 'asc'
     onSearch(withFilter(search, { sort: key === props.defaultSort && nextDir === props.defaultDir ? undefined : key, dir: key === props.defaultSort && nextDir === props.defaultDir ? undefined : nextDir }))
   }
+  // Kept after the row closes: that is when the keyboard goes back to it.
+  const lastOpened = useRef<HTMLButtonElement | null>(null)
   const openRow = (id: number): void => onSearch({ ...search, open: id })
   const panel = search.open !== undefined && props.panel !== undefined ? props.panel(search.open) : null
 
   return (
-    <div className="space-y-3">
+    // Beside the open panel where there is room; on a narrow screen the panel covers the list, so its controls leave the tab order.
+    <div data-list className={cn('space-y-3', panel !== null && 'max-sm:invisible sm:beside-panel')}>
       <div className="flex flex-wrap items-center gap-2">
         {props.searchLabel !== undefined ? <SearchBox label={props.searchLabel} value={search.q ?? ''} onChange={(q) => onSearch(withFilter(search, { q }))} /> : null}
         {props.filters}
@@ -172,7 +175,7 @@ export function ListView<T extends RowData>(props: ListViewProps<T>) {
                       return (
                         <td key={cell.id} className={cn('px-4 py-2.5 align-top', column?.wide === true && 'hidden md:table-cell', column?.className)}>
                           {index === 0 ? (
-                            <button type="button" aria-pressed={active} onClick={(event) => { event.stopPropagation(); openRow(id) }} className="cursor-pointer text-left hover:underline">{content}</button>
+                            <button ref={active ? (node) => { lastOpened.current = node ?? lastOpened.current } : undefined} type="button" aria-pressed={active} onClick={(event) => { event.stopPropagation(); openRow(id) }} className="cursor-pointer text-left hover:underline">{content}</button>
                           ) : content}
                         </td>
                       )
@@ -188,7 +191,7 @@ export function ListView<T extends RowData>(props: ListViewProps<T>) {
         {query.data !== undefined ? <Pager page={query.data.page} pageSize={query.data.pageSize} total={query.data.total} noun={noun} onPage={(page) => onSearch(atPage(search, page))} /> : null}
       </div>
       {panel !== null ? (
-        <SidePanel open title={panel.title} subtitle={panel.subtitle} actions={panel.actions} onClose={() => onSearch({ ...search, open: undefined })}>
+        <SidePanel open title={panel.title} subtitle={panel.subtitle} actions={panel.actions} returnFocus={() => lastOpened.current} onClose={() => onSearch({ ...search, open: undefined })}>
           {panel.body}
         </SidePanel>
       ) : null}

@@ -76,6 +76,8 @@
 @keyframes panel-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes shimmer { 0% { opacity: 0.55; } 50% { opacity: 1; } 100% { opacity: 0.55; } }
+/* Keeps a list clear of the side panel (48% of the window, 46rem at most), counting the page's own margin beside the 72rem column. */
+@utility beside-panel { padding-right: max(0px, calc(min(48vw, 46rem) - max(0px, (100vw - 72rem) / 2) - 0.5rem)); }
 @utility animate-panel-in { animation: panel-in 180ms cubic-bezier(0.16, 1, 0.3, 1); }
 @utility animate-fade-in { animation: fade-in 160ms ease-out; }
 @utility animate-shimmer { animation: shimmer 1.4s ease-in-out infinite; }

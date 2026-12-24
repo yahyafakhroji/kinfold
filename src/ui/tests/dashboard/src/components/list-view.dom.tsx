@@ -91,3 +91,37 @@ test('a link past the last page goes to the last page, in place of the entry Bac
   await none.screen.findByText('No memories yet.')
   expect(none.changes).toEqual([])
 })
+
+test('closing the panel gives the keyboard back to the row that was open, and the list leaves room beside it', async () => {
+  const { fireEvent, render: draw, waitFor } = await import('@testing-library/react/pure')
+  const { useState } = await import('react')
+  const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
+  const { ListView } = await import('../../../../dashboard/src/components/list-view')
+  globalThis.fetch = fakeDaemon({ '/memory/list/memories': { body: { rows: [{ id: 1, title: 'one' }, { id: 2, title: 'two' }], total: 2, page: 1, pageSize: 50, sort: 'age', dir: 'desc' } } }).fetch as typeof fetch
+  function Page() {
+    const [search, setSearch] = useState<Record<string, unknown>>({})
+    return (
+      <main id="main" tabIndex={-1}>
+        <ListView<Row> noun="memories" endpoint="/memory/list/memories" search={search} onSearch={(next) => setSearch(next as Record<string, unknown>)} columns={[{ id: 'title', header: 'Memory', cell: (row) => row.title }]} rowId={(row) => row.id} defaultSort="age" defaultDir="desc" empty="" panel={(id) => ({ title: `Memory ${id}`, body: <p>detail of {id}</p> })} />
+      </main>
+    )
+  }
+  const screen = draw(<QueryClientProvider client={new QueryClient()}><Page /></QueryClientProvider>)
+  const row = (name: string): HTMLElement => screen.getByRole('button', { name })
+  const focused = (): string => document.activeElement?.textContent ?? ''
+  const list = (): string => screen.getByRole('table').closest('[data-list]')?.className ?? ''
+  await screen.findByText('one')
+  expect(list()).not.toContain('max-sm:invisible')
+  row('one').focus()
+  fireEvent.click(row('one'))
+  await screen.findByText('detail of 1')
+  // On a narrow screen the panel covers the list, so the keyboard must not walk through it.
+  expect(list()).toContain('max-sm:invisible')
+  // The list stays usable: another row opened from it is the one to come back to.
+  fireEvent.click(row('two'))
+  await screen.findByText('detail of 2')
+  screen.getByRole('button', { name: 'Close' }).focus()
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+  await waitFor(() => expect(focused()).toBe('two'))
+  expect(list()).not.toContain('max-sm:invisible')
+})
