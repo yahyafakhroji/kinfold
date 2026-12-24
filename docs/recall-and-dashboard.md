@@ -9,7 +9,7 @@
 
 ## When the answer is slow
 
-- The hook waits 200 ms for the daemon.
+- The hook waits 200 ms for the daemon, counted from when it asks, so time the daemon was too busy to read the request counts too.
 - The daemon answers by about 150 ms with what it has, and anything still being looked up then (a slow store read, an embedding) comes with your next prompt, marked as from the previous prompt.
 - If an answer arrives after the hook stopped waiting anyway, its new memory is offered again with the next prompt, once.
 - Memory that two late answers carried counts as sent, so a run of slow answers cannot repeat it forever.

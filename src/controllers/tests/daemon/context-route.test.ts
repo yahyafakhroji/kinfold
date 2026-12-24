@@ -148,7 +148,7 @@ test('a prompt with text gets related memory and a log line with counts and outc
   expect(logs.join('\n')).not.toContain('PROMPT-WORDS')
 })
 
-function slowHandler(late: number) {
+function slowHandler(late: number): ReturnType<typeof contextHandler> {
   const ticks = [0, late]
   return contextHandler({
     db: temp.store.db, projectKeyFor: () => ({ key: projectKey, kind: 'path', displayName: 'route-repo' }), log: (line) => logs.push(line),
@@ -171,6 +171,32 @@ test('a prompt answer that came after the hook stopped waiting is recorded as la
   // Not counted as sent: the same memory is offered again.
   expect(sessionDeliveries(temp.store.db, 'claude-code', 'cc-1').sentIds).toEqual([])
   expect(rows('SELECT count(*) AS n FROM related_served')).toEqual([{ n: 0 }])
+})
+
+test('time a request waited before the daemon could start on it counts towards late, and the next prompt carries the memory again', async () => {
+  const id = seedOtherSessionMemory()
+  // The daemon's thread was held 160 ms, then the answer took 30 ms: the hook, which waits 200 ms, had most likely left.
+  const ask = (sentAt: number) => slowHandler(30)({ host: 'claude-code', cwd: projectKey, hostSessionId: 'cc-1', channel: 'prompt', prompt: 'csv parser quotes', sentAt })
+  expect((await ask(T0 - 190)).observationIds).toEqual([id])
+  expect(rows("SELECT late, duration_ms AS ms FROM injections WHERE channel = 'prompt'")).toEqual([{ late: 1, ms: 30 }])
+  expect(sessionDeliveries(temp.store.db, 'claude-code', 'cc-1').sentIds).toEqual([])
+  expect(rows('SELECT count(*) AS n FROM related_served')).toEqual([{ n: 0 }])
+
+  // Asked again with no wait before it, the same memory is offered and now counts as sent.
+  expect((await ask(T0 - 40)).observationIds).toEqual([id])
+  expect(sessionDeliveries(temp.store.db, 'claude-code', 'cc-1').sentIds).toEqual([id])
+})
+
+test('a send time after the daemon\'s own clock never makes an answer look faster than it was', async () => {
+  seedOtherSessionMemory()
+  await slowHandler(PROMPT_SERVE_BUDGET_MS + 1)({ host: 'claude-code', cwd: projectKey, hostSessionId: 'cc-1', channel: 'prompt', prompt: 'csv parser quotes', sentAt: T0 + 60_000 })
+  expect(rows("SELECT late FROM injections WHERE channel = 'prompt'")).toEqual([{ late: 1 }])
+})
+
+test('a hub ignores the send time: it comes from the device\'s clock, and the hub was told how long the device waits', async () => {
+  seedOtherSessionMemory()
+  await slowHandler(30)({ host: 'claude-code', cwd: projectKey, hostSessionId: 'cc-1', channel: 'prompt', prompt: 'csv parser quotes', sentAt: T0 - 60_000 }, { projectKey, budgetMs: 100 })
+  expect(rows("SELECT late FROM injections WHERE channel = 'prompt'")).toEqual([{ late: 0 }])
 })
 
 test('OpenCode waits longer than the hooks: an answer inside its wait is an ordinary row', async () => {
@@ -209,6 +235,13 @@ describe('update notices', () => {
     expect(readUpdateState(NOTICE_HOME()).notified).toEqual({})
     expect((await ask(h, 'session_start')).updateNotice?.version).toBe('0.2.0')
     expect(readUpdateState(NOTICE_HOME()).notified).toEqual({ 'claude-code': '0.2.0' })
+  })
+
+  test('a notice whose request waited past the hook\'s wait is not marked shown either', async () => {
+    seedState()
+    const answer = await handler()({ host: 'claude-code', cwd: projectKey, hostSessionId: 'cc-1', channel: 'session_start', sentAt: T0 - PROMPT_SERVE_BUDGET_MS - 1 })
+    expect(answer.updateNotice?.version).toBe('0.2.0')
+    expect(readUpdateState(NOTICE_HOME()).notified).toEqual({})
   })
 
   test('a 500 ms answer is shown to OpenCode, which waits that long, but not to Claude Code', async () => {

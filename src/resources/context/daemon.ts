@@ -39,7 +39,7 @@ export async function askDaemon(dataDir: string, request: ContextRequest, timeou
     const response = await fetchFn(`http://127.0.0.1:${endpoint.port}/context`, {
       method: 'POST',
       headers: { authorization: `Bearer ${endpoint.token}`, 'content-type': 'application/json' },
-      body: JSON.stringify(request),
+      body: JSON.stringify({ ...request, sentAt: Date.now() } satisfies ContextRequest),
       signal: AbortSignal.timeout(timeoutMs),
       // The daemon never redirects; following one would hand the token and the prompt to another address.
       redirect: 'error',
