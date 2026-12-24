@@ -87,6 +87,8 @@ Kinfold needs at least one supported coding agent. `kinfold status` lists them a
 
 [Security and backups](docs/security-and-backups.md) has the details, including recovery codes and what macOS asks you to confirm.
 
+Found a security problem? [Report it privately](SECURITY.md).
+
 ## Supported agents
 
 <!-- agents-summary:start -->

@@ -1,0 +1,56 @@
+name: Bug report
+description: Something in Kinfold doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Remove memories, project names, API keys and recovery codes before you paste anything.
+        For a security problem, [open a private report](https://github.com/yahyafakhroji/kinfold/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      placeholder: |
+        1. Run ...
+        2. Ask the agent ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Kinfold version
+      description: The output of `kinfold --version`.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS (Apple silicon)
+        - macOS (Intel)
+        - Linux (x64)
+        - Linux (arm64)
+        - Windows
+        - Windows with WSL
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Coding agent and its version
+      placeholder: Claude Code 2.1.341
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of `kinfold status`
+      description: Read it through first and remove anything private.
+      render: text
