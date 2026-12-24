@@ -31,6 +31,15 @@ function samples(count: number, seed: number): string[] {
 
 const keyedValue = PREFIXED_RULES.find((rule) => rule.name === 'keyed_value')!.pattern
 const urlCredentials = PREFIXED_RULES.find((rule) => rule.name === 'url_credentials')!.pattern
+/** Every offset the pattern's secrets cover. */
+const covered = (text: string, pattern: RegExp): Set<number> => {
+  const offsets = new Set<number>()
+  text.replace(pattern, (match: string, prefix: string, secret: string, at: number) => {
+    if (looksLikeSecretValue(secret)) for (let i = at + prefix.length; i < at + match.length; i++) offsets.add(i)
+    return match
+  })
+  return offsets
+}
 const mark = (text: string, pattern: RegExp): string =>
   text.replace(pattern, (match: string, prefix: string, secret: string) => (looksLikeSecretValue(secret) ? `${prefix}<R ${secret}>` : match))
 
@@ -46,15 +55,35 @@ describe('the linear key-name patterns find what the old ones found', () => {
     expect(differing).toEqual([])
   })
 
-  test('keyed_value redacts the same values in the same places on every sample', () => {
-    const differing = corpus.filter((text) => mark(text, keyedValue) !== mark(text, OLD_KEYED_VALUE))
+  test('keyed_value redacts the same values in the same places on every sample without quotes', () => {
+    const differing = corpus.filter((text) => !/["']/.test(text)).filter((text) => mark(text, keyedValue) !== mark(text, OLD_KEYED_VALUE))
     expect(differing).toEqual([])
     expect(mark('export DB_PASSWORD="hunter2abc"', keyedValue)).toBe('export DB_PASSWORD="<R hunter2abc>"')
   })
 
-  test('url_credentials redacts the same passwords in the same places on every sample', () => {
+  // A quoted value now runs to its closing quote and a URL password to the last @, so both may take more, never less.
+  test('nothing the old patterns redacted is left', () => {
+    const quoted = ['password="$X token=hunter2abc"', 'password="12345 token=hunter2abc"', 'token: "true password=hunter2abc" x', "secret='abc db_pwd=hunter2abc'"]
+    const missed = (pattern: RegExp, old: RegExp): string[] => [...corpus, ...quoted].filter((text) => {
+      const now = covered(text, pattern)
+      return [...covered(text, old)].some((offset) => !now.has(offset))
+    })
+    expect(missed(keyedValue, OLD_KEYED_VALUE)).toEqual([])
+    expect(missed(urlCredentials, OLD_URL_CREDENTIALS)).toEqual([])
+  })
+
+  test('ordinary code keeps the treatment it had', () => {
+    const code = [
+      'password: string', 'interface Auth { password: string; token?: string }', 'const token = "a" + b', "tokenKind: 'string' | 'number'", 'if (token == "hello world") return',
+      '"token:" + token + " ok"', 'fetch(url, { token, secret: env.SECRET })', 'max_tokens: "4096"', '<input type="password" placeholder="Enter it here">',
+      'password: "Please choose one that is long and that you do not use on any other site"',
+    ]
+    expect(code.filter((text) => mark(text, keyedValue) !== mark(text, OLD_KEYED_VALUE))).toEqual([])
+  })
+
+  test('url_credentials redacts the same passwords in the same places on every sample with one @ per host', () => {
     const urls = ['postgres://user:hunter2abc@host.example/db', 'see https://user:hunter2abc@host.example and ftp://a:b@c', 'a://b:c+d://e:hunter2abc@g', '9x://user:hunter2abc@host', 'x.y-z+w://user:hunter2abc@host']
-    const differing = [...corpus, ...urls].filter((text) => mark(text, urlCredentials) !== mark(text, OLD_URL_CREDENTIALS))
+    const differing = [...corpus, ...urls].filter((text) => !/@[^/]*@/.test(text)).filter((text) => mark(text, urlCredentials) !== mark(text, OLD_URL_CREDENTIALS))
     expect(differing).toEqual([])
     expect(mark(urls[0]!, urlCredentials)).toBe('postgres://user:<R hunter2abc>@host.example/db')
   })
@@ -106,6 +135,15 @@ describe('long single-line input is redacted in linear time', () => {
     ['a 200 KB base64url blob', base64(150_000).replace(/\+/g, '-').replace(/\//g, '_')],
     ['a 200 KB run of key names', 'token.'.repeat(33_000)],
     ['a 200 KB underscore run', 'a_'.repeat(100_000)],
+    ['400 KB of opening quotes after a key name', 'password="'.repeat(40_000)],
+    ['400 KB of escaped opening quotes after a key name', String.raw`password=\"`.repeat(36_000)],
+    ['300 KB of unclosed quotes of each kind', String.raw`password="a password='b password=\"c `.repeat(8_000)],
+    ['one quote, then 400 KB of key names and escapes', `password="${String.raw`a\ token:`.repeat(44_000)}`],
+    ['a 400 KB quoted value', `password="${'aB3/'.repeat(100_000)}"`],
+    ['a 400 KB quoted value with no closing quote', `password="${'aB3/'.repeat(100_000)}`],
+    ['a 400 KB quoted value of escapes', `password="${String.raw`\n`.repeat(200_000)}"`],
+    ['400 KB of @ after a URL user', `a://b:${'c@'.repeat(200_000)}`],
+    ['400 KB of URL users', 'a://b:c@d'.repeat(44_000)],
     ['400 KB of private tags never closed', '<private>'.repeat(44_000)],
     ['400 KB of private key headers with no end line', `${KEY_BEGIN}\n`.repeat(14_000)],
     ['400 KB of key headers run together, sharing their dashes', KEY_BEGIN.slice(5).repeat(17_000)],
