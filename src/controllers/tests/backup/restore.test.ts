@@ -416,6 +416,28 @@ describe('a restore that is refused changes nothing', () => {
     expect(existsSync(maintenancePath(join(target.dataDir, DB_FILE)))).toBe(true)
   })
 
+  test('over a plaintext store, a restore that gives up leaves the key of a kept store that was moved away', async () => {
+    const source = await makeSource()
+    const target = makeTarget({ encrypted: false, memory: true })
+    // An earlier restore kept an encrypted store, which someone has since archived: this entry is its only key.
+    const archived = newDbKey()
+    target.keyStore.set(DB_KEY_REPLACED_REF, archived)
+    const holder = openPlain(join(target.dataDir, DB_FILE), { create: false })
+    holder.query('SELECT count(*) FROM observations').get()
+    try {
+      expect(await refusal(() => restore(target, source, { lockAttempts: 1 }))).toBe('busy')
+    } finally {
+      holder.close()
+    }
+    expect(target.keyStore.values.get(DB_KEY_REPLACED_REF)).toBe(archived)
+    // The same when the run is killed and resume is what puts things back.
+    await expect(restore(target, source, { faultAt: 'after-keys' })).rejects.toBeInstanceOf(RestoreCrash)
+    expect(resumeRestore({ dataDir: target.dataDir, keyStore: target.keyStore, log: () => {} })).toBe('undone')
+    expect(target.keyStore.values.get(DB_KEY_REPLACED_REF)).toBe(archived)
+    expectNoLeftovers(target)
+    expect(titles(target)).toEqual(['was here before'])
+  })
+
   test('another process holding memory.db: restore waits, then refuses', async () => {
     const source = await makeSource()
     const target = makeTarget({ memory: true })
