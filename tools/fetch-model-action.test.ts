@@ -14,7 +14,7 @@ afterEach(() => {
 })
 
 /** Runs fetch.sh with a fake bun that fails the first `failures` calls. */
-function run(failures: number): { exitCode: number; calls: number } {
+function run(failures: number): { exitCode: number | null; calls: number } {
   const folder = mkdtempSync(join(tmpdir(), 'kinfold-fetch-model-'))
   folders.push(folder)
   const calls = join(folder, 'calls')

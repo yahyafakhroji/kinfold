@@ -160,7 +160,7 @@ describe('affected-tests', () => {
       return body.join('\n')
     }
 
-    const run = (env: Record<string, string>, selection: string, exit = 0): { code: number; args: string[] } => {
+    const run = (env: Record<string, string>, selection: string, exit = 0): { code: number | null; args: string[] } => {
       const dir = mkdtempSync(join(tmpdir(), 'ci-step-'))
       repos.push(dir)
       const log = join(dir, 'args')

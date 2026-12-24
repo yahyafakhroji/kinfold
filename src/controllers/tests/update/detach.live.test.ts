@@ -103,7 +103,7 @@ async function waitUntil(done: () => boolean, timeoutMs: number): Promise<boolea
   return true
 }
 
-function run(argv: string[]): number {
+function run(argv: string[]): number | null {
   return Bun.spawnSync(argv, { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', env: { ...process.env } as Record<string, string> }).exitCode
 }
 
