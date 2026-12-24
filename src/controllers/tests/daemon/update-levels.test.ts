@@ -14,6 +14,7 @@ import { writeInstallRun } from '../../update/install-run'
 import { acquireUpdateLock } from '../../update/lock'
 import { stagedProgram } from '../../update/stage'
 import { writeUpdateState } from '../../update/state'
+import { TEST_RELEASE_KEYS, testSignature } from '../update/signed-release'
 
 const T0 = 1_792_900_000_000
 const ASSET = 'kinfold-darwin-arm64'
@@ -35,6 +36,7 @@ beforeEach(() => {
   spawned = []
   routes = {
     [`${RELEASE_BASE}/v0.6.0/SHA256SUMS`]: () => new Response(SUMS),
+    [`${RELEASE_BASE}/v0.6.0/SHA256SUMS.sig`]: () => new Response(testSignature('0.6.0', SUMS)),
     [`${RELEASE_BASE}/v0.6.0/${ASSET}`]: () => new Response(PROGRAM),
   }
   record()
@@ -52,7 +54,7 @@ function start(): DashboardRig {
       now: () => T0,
       envVars: () => ({}),
     },
-    autoUpdate: { program: '/data/bin/kinfold', os: 'macos', tickMs: 5, platform: 'darwin', arch: 'arm64', spawn: (argv) => (spawned.push(argv), 4242) },
+    autoUpdate: { program: '/data/bin/kinfold', os: 'macos', tickMs: 5, platform: 'darwin', arch: 'arm64', releaseKeys: TEST_RELEASE_KEYS, spawn: (argv) => (spawned.push(argv), 4242) },
   })
   return rig
 }

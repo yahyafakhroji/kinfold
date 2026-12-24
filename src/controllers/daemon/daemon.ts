@@ -154,7 +154,7 @@ export interface DaemonOptions {
    * then applied by starting that program's `update --auto` detached. Absent
    * (a checkout, a copy run from elsewhere, the tests) nothing is ever started.
    */
-  autoUpdate?: { program: string; os: OsName; tickMs?: number; platform?: NodeJS.Platform; arch?: string } & Pick<AutoUpdateDeps, 'spawn' | 'exists' | 'needsTerminal'>
+  autoUpdate?: { program: string; os: OsName; tickMs?: number; platform?: NodeJS.Platform; arch?: string; releaseKeys?: readonly string[] } & Pick<AutoUpdateDeps, 'spawn' | 'exists' | 'needsTerminal'>
   /** Where a restored store's key is written; null: none. Default: the store key-store.json names, read when a restore needs it. */
   keyStore?: KeyStore | null
   /** Test seams for the backup and restore routes. */
@@ -1138,6 +1138,7 @@ export function startDaemon(options: DaemonOptions): RunningDaemon {
     envVars,
     now: updateNow,
     log,
+    ...(options.autoUpdate.releaseKeys !== undefined ? { releaseKeys: options.autoUpdate.releaseKeys } : {}),
   }, options.autoUpdate.tickMs)
   log(`listening on 127.0.0.1:${server.port} schema=${core.routes.schemaVersion} observer=${core.observer !== null ? 'on' : 'off'}`)
 

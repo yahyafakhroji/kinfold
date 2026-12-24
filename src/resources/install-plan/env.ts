@@ -78,6 +78,8 @@ export interface InstallEnv {
   now: () => number
   sleep: (ms: number) => Promise<void>
   fetch: HttpFetch
+  /** Test seam: the keys a release may be signed with; default RELEASE_PUBLIC_KEYS. */
+  releaseKeys?: readonly string[]
   io: PromptIO
   /** Raw-key terminal for the setup wizard; null unless stdin and stdout are both TTYs. */
   terminal: TerminalIO | null

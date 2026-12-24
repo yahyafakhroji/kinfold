@@ -4,7 +4,7 @@
   - `notify` is the default: it checks once a day and tells you, and nothing installs by itself.
   - `patch` also installs patch releases by itself.
   - `off` stops checking.
-  - A download is checked against the release's `SHA256SUMS`, which catches a damaged download but not a release that was replaced at its source; releases are not signed yet, which is why installing by itself is a choice and not the default.
+  - A download is checked against the release's `SHA256SUMS`, and that list has to be signed for that version with Kinfold's release key. A damaged download, a release replaced on GitHub and an old release offered as a new one all stop the update with nothing changed.
   - An install that already runs at `patch` keeps that level.
 - **Patch releases** (0.2.0 to 0.2.1) install themselves at the `patch` level: the daemon checks once a day, waits until nothing has reached it for ten minutes (a hook event, a context request, an MCP read, the dashboard or a restore), then runs the same steps as `kinfold update`.
   - The updater checks for quiet again after the download and waits up to 30 minutes for it.

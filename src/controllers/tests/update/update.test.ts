@@ -17,6 +17,7 @@ import { UPDATE_LOCK_FILE, acquireUpdateLock, updateLockHolder } from '../../upd
 import { writeUpdateState } from '../../update/state'
 import { QUIET_MS } from '../../update/auto'
 import { AUTO_INSTALL_TIMEOUT_MS, AUTO_LOG_KEEP_BYTES, AUTO_LOG_MAX_BYTES, NOT_RUN_BY_SERVICE, QUIET_WAIT_CAP_MS, programUrl, runUpdate , captureProgram } from '../../update/update'
+import { TEST_RELEASE_KEYS, testSignature } from './signed-release'
 import { posixOnly } from '../../../../test/platform-guards'
 
 const ARCH = 'arm64'
@@ -24,6 +25,7 @@ const ASSET = releaseAssetName('darwin', ARCH)!
 const NEW_PROGRAM = 'kinfold program v0.2.0\n'
 const OLD_PROGRAM = 'kinfold program v0.1.0\n'
 const SUMS_URL = 'https://github.com/yahyafakhroji/kinfold/releases/download/v0.2.0/SHA256SUMS'
+const SIGNATURE_URL = `${SUMS_URL}.sig`
 const PROGRAM_URL = programUrl('0.2.0', ASSET)
 
 let world: FakeWorld | null = null
@@ -39,6 +41,7 @@ function sha(bytes: string | Uint8Array): string {
 interface Release {
   tag?: string
   sums?: string
+  signature?: () => Response
   program?: () => Response
 }
 
@@ -59,14 +62,17 @@ function updateWorld(release: Release = {}, mode: 'program' | 'checkout' = 'prog
   const service = fakeService()
   const fetched: string[] = []
   const tag = release.tag ?? 'v0.2.0'
+  const sums = release.sums ?? `${sha(NEW_PROGRAM)}  ${ASSET}\n`
   const answers: Record<string, () => Response> = {
     [LATEST_RELEASE_URL]: () => new Response(JSON.stringify({ tag_name: tag, draft: false, prerelease: false })),
-    [SUMS_URL.replace('v0.2.0', tag)]: () => new Response(release.sums ?? `${sha(NEW_PROGRAM)}  ${ASSET}\n`),
+    [SUMS_URL.replace('v0.2.0', tag)]: () => new Response(sums),
+    [SIGNATURE_URL.replace('v0.2.0', tag)]: release.signature ?? (() => new Response(testSignature(tag.slice(1), sums))),
     [programUrl(tag.slice(1), ASSET)]: release.program ?? (() => new Response(NEW_PROGRAM)),
   }
   w.env = {
     ...w.env,
     arch: ARCH,
+    releaseKeys: TEST_RELEASE_KEYS,
     mode: mode === 'program' ? { kind: 'program', binPath } : w.env.mode,
     service,
     envVars: { PATH: '/usr/bin', HOME: w.home },
@@ -113,6 +119,19 @@ test('a hash mismatch changes nothing', async () => {
   expect(readFileSync(binPath, 'utf8')).toBe(OLD_PROGRAM)
   expect(tempFiles(binPath)).toEqual([])
   expect(ran).toBe(false)
+  expect(service.calls).toEqual([])
+})
+
+test.each([
+  ['no signature', () => new Response('missing', { status: 404 }), 'the SHA256SUMS signature download answered 404'],
+  ["another version's signature", () => new Response(testSignature('0.1.9', `${sha(NEW_PROGRAM)}  ${ASSET}\n`)), 'the SHA256SUMS signature does not match this release'],
+  ['a signature of another list', () => new Response(testSignature('0.2.0', `${sha('other')}  ${ASSET}\n`)), 'the SHA256SUMS signature does not match this release'],
+])('a release with %s downloads no program and changes nothing', async (_name, signature, reason) => {
+  const { w, binPath, service, fetched } = updateWorld({ signature })
+  expect(await runUpdate(w.env, { dryRun: false }, { version: '0.1.0', runProgram: noRun })).toBe(1)
+  expect(w.out.at(-1)).toBe(`kinfold update: ${reason}; nothing was changed`)
+  expect(fetched).not.toContain(PROGRAM_URL)
+  expect(readFileSync(binPath, 'utf8')).toBe(OLD_PROGRAM)
   expect(service.calls).toEqual([])
 })
 
@@ -636,8 +655,8 @@ test('an automatic run asks again whether agents are quiet once the download is 
   }
   let installed = false
   expect(await runUpdate(w.env, { dryRun: false, auto: true }, { version: '0.1.0', runProgram: async () => ((installed = true), 0), quietForMs })).toBe(0)
-  // Asked only once the release, the checksums and the program had all been fetched.
-  expect(askedAfter).toEqual([3, 3])
+  // Asked only once the release, the checksums, their signature and the program had all been fetched.
+  expect(askedAfter).toEqual([4, 4])
   expect(slept).toEqual([60_000])
   expect(installed).toBe(true)
   expect(readFileSync(AUTO_LOG(w), 'utf8')).toContain('an agent was active 9 minutes ago; waiting 1 minute before installing')
@@ -764,7 +783,7 @@ test('kinfold update installs the staged program, checked again against SHA256SU
   const code = await runUpdate(w.env, { dryRun: false }, { version: '0.1.0', runProgram: async (path) => ((ran = readFileSync(path, 'utf8')), 0) })
   expect(code).toBe(0)
   expect(ran).toBe(NEW_PROGRAM)
-  expect(fetched).toEqual([LATEST_RELEASE_URL, SUMS_URL])
+  expect(fetched).toEqual([LATEST_RELEASE_URL, SUMS_URL, SIGNATURE_URL])
   expect(w.out).toContain('kinfold updated to 0.2.0')
 })
 
