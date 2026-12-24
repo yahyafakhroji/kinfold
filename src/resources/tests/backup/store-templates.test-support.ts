@@ -3,9 +3,10 @@
 // close it, and copy the closed file into each case's own folder. An
 // encrypted copy is rekeyed, so no two stores share a key unless a case asks.
 
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { removeAfterTests } from '../../../system/tests/fs/temp-folders.test-support'
 import { newDbKey } from '../../sqlite/keys'
 import { openEncrypted } from '../../sqlite/open'
 import { DB_FILE, enforceFileMode, ensureDataDir } from '../../store/data-dir'
@@ -24,13 +25,13 @@ let templateRoot: string | null = null
 const fixedKeys = (key: string | null) => (key === null ? { name: 'none', read: () => null, exists: () => false } : { name: 'test', read: () => key, exists: () => true })
 
 function template(kind: StoreKind): Template {
+  // Gone when the tests go on after a cleanup, as with --rerun-each: built again.
+  if (templateRoot === null || !existsSync(templateRoot)) {
+    templates.clear()
+    templateRoot = removeAfterTests(mkdtempSync(join(tmpdir(), 'kf-store-template-')))
+  }
   const built = templates.get(kind)
   if (built !== undefined) return built
-  if (templateRoot === null) {
-    const dir = mkdtempSync(join(tmpdir(), 'kf-store-template-'))
-    templateRoot = dir
-    process.on('exit', () => rmSync(dir, { recursive: true, force: true }))
-  }
   const dir = join(templateRoot, kind)
   const key = kind === 'encrypted' ? newDbKey() : null
   openStore(dir, { keys: fixedKeys(key) }).db.close()

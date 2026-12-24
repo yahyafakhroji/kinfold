@@ -13,6 +13,7 @@
 import { resolveDataDir } from '../../resources/store/data-dir'
 import { applyDataDirFlag } from '../../resources/store/data-dir-flag'
 import { DAEMON_GIT_TIMEOUT_MS, type GitRunner, GitTimeoutError, gitRunnerWithTimeout, resolveProjectKey } from '../../resources/store/project-key'
+import { requireDirect } from '../../system/http/direct'
 import { currentPlatform } from '../../system/platform/platform'
 import { mcpToolCallerFor } from '../wsl/mcp-backend'
 import { MAX_LINE_CHARS, handleLine, oversizeReply } from './protocol'
@@ -172,6 +173,7 @@ export async function runMcpServer(argv: readonly string[]): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  requireDirect()
   try {
     await serveMcp(process.argv.slice(2))
   } catch (error: unknown) {

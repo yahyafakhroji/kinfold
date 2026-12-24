@@ -18,6 +18,7 @@ import type { Parsed } from '../../resources/context/types'
 import { envName, readEnv } from '../../system/env-names'
 import type { InstallEnv } from '../../resources/install-plan/env'
 import type { InstallMode } from '../../resources/install-plan/entry'
+import { requireDirect } from '../../system/http/direct'
 import { currentPlatform } from '../../system/platform/platform'
 import { DAEMON_INFO_FILE, DB_FILE, resolveDataDir, resolveInstallDataDir } from '../../resources/store/data-dir'
 import { VERSION } from '../../system/version'
@@ -481,6 +482,7 @@ async function keychainDialogsFor(argv: readonly string[]): Promise<void> {
 
 async function main(): Promise<void> {
   try {
+    requireDirect()
     const argv = process.argv.slice(2)
     await keychainDialogsFor(argv)
     process.exit(await runKinfold(argv))

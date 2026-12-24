@@ -9,6 +9,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { daemonSecrets } from './daemon-secrets'
 import { readEnv } from '../../system/env-names'
+import { requireDirect } from '../../system/http/direct'
 import { processKeyStoreDeps } from '../secrets/key-store-record'
 import { DAEMON_INFO_FILE } from '../store/data-dir'
 import { openStore } from '../store/db'
@@ -61,4 +62,7 @@ export async function runObserveOnce(argv: readonly string[]): Promise<void> {
   }
 }
 
-if (import.meta.main) await runObserveOnce(process.argv.slice(2))
+if (import.meta.main) {
+  requireDirect()
+  await runObserveOnce(process.argv.slice(2))
+}

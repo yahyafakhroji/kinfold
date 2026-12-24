@@ -69,3 +69,13 @@ test('on a Bun that ignores the option, a plugin sends its prompt and token to n
   const child = Bun.spawn([process.execPath, '-e', script], { env: { ...process.env, HTTP_PROXY: 'http://127.0.0.1:9', NO_PROXY: '' }, stdout: 'pipe', stderr: 'inherit' })
   expect(JSON.parse(await new Response(child.stdout).text())).toEqual({ asked: 0, answer: PROXY_IN_THE_WAY, nudge: PROXY_IN_THE_WAY })
 }, 30_000)
+
+test.each(['src/controllers/cli/kinfold.ts', 'src/controllers/mcp/server.ts', 'src/controllers/daemon/main.ts', 'src/resources/observer/once.ts'])('from source on such a Bun, %s stops before it sends anything', async (entry) => {
+  const preload = join(dataDir, 'old-bun.ts')
+  writeFileSync(preload, "Object.defineProperty(process.versions, 'bun', { value: '1.3.14' })")
+  const child = Bun.spawn([process.execPath, '--preload', preload, join(import.meta.dir, '../../../..', entry), '--data-dir', dataDir], {
+    env: { ...process.env, HTTP_PROXY: 'http://127.0.0.1:9', HOME: dataDir, USERPROFILE: dataDir, KINFOLD_PORT: '0' }, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: 20_000,
+  })
+  expect(await new Response(child.stderr).text()).toContain('use Bun 1.4.4 or newer')
+  expect(await child.exited).toBe(1)
+}, 30_000)

@@ -6,11 +6,15 @@ import { ObserverError } from '../../../observer/types'
 import { type SpawnRequest, claudeCliArgs, createClaudeCliRunner } from '../../../observer/runners/claude-cli'
 import { resolveCmdShim, withCmdShims } from '../../../observer/runners/windows-shim'
 
+let root: string
 let npmDir: string
 beforeEach(() => {
-  npmDir = mkdtempSync(join(tmpdir(), 'sam-cmd-shim-'))
+  root = mkdtempSync(join(tmpdir(), 'sam-cmd-shim-'))
+  // A level down, so a shim that leaves its folder still lands in the test's own.
+  npmDir = join(root, 'npm')
+  mkdirSync(npmDir)
 })
-afterEach(() => rmSync(npmDir, { recursive: true, force: true }))
+afterEach(() => rmSync(root, { recursive: true, force: true }))
 
 // npm cmd-shim's output for a JS bin, as `npm i -g @anthropic-ai/claude-code` writes it.
 const JS_SHIM = [
