@@ -21,7 +21,11 @@ import {
 } from './rules'
 
 export interface RedactOptions {
-  /** Read from the OS keychain in production; never stored with the data. */
+  /**
+   * A random 256-bit key: a sub-key of the key store's master, which capture
+   * reads from hmac.d/ in the data directory, or hmac.key there when there is no
+   * master (store/hmac-key.ts). Whoever holds it can test guesses against a ref.
+   */
   hmacKey: string | Uint8Array
   /** The key's epoch, written into every ref; 0 (the default) writes untagged refs. */
   epoch?: number

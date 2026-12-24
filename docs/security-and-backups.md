@@ -2,7 +2,7 @@
 
 ## Security
 
-- **Encrypted at rest.** The store is encrypted with [SQLite3 Multiple Ciphers](https://github.com/utelle/SQLite3MultipleCiphers). The key lives in the macOS Keychain, Windows Credential Manager or libsecret on Linux. On Linux without a working libsecret, Kinfold keeps it in a 0600 file under the XDG config folder, outside the memory folder, so copying or syncing that folder never carries the key.
+- **Encrypted at rest.** The store is encrypted with [SQLite3 Multiple Ciphers](https://github.com/utelle/SQLite3MultipleCiphers). The key lives in the macOS Keychain, Windows Credential Manager or libsecret on Linux. On Linux without a working libsecret, Kinfold keeps it in a 0600 file under the XDG config folder, outside the memory folder, so copying or syncing that folder never carries the database key.
 - **A recovery code.** Encrypting a store prints a recovery code. It restores the key on another machine, or if the key store loses it. `kinfold key show-recovery` prints it again, `rekey` changes the key and issues a new code, and `decrypt` goes back to plaintext.
 - **Keychain items only Kinfold reads (macOS).** The installed program writes its Keychain items so that only that program reads them without a dialog; any other program, the `security` tool included, gets the macOS password dialog.
   - Each new release is a new program to macOS, so `kinfold update` asks for your login password once per item (choose Always Allow) before it replaces anything, and patch releases wait for you to run it in a terminal.
@@ -10,6 +10,10 @@
   - After the update that first locks the items, restart any agent session that was already open: until then its memory search finds nothing.
   - `kinfold key show-recovery`, `key recover`, `encrypt`, `decrypt` and `rekey` ask macOS to confirm it is you (Touch ID or your password) first.
 - **Redaction before storage.** API keys, tokens, private keys and similar secrets become typed markers before an event is written. Each marker carries a short reference derived from an HMAC of the value, so two mentions of one secret match without the secret being stored. The same rules run over what the observer model writes before it becomes a memory. Redacting an observation later also drops the vector embedded from its old text.
+  - The keys behind those references are files in the memory folder (`hmac.d/`, or `hmac.key` on an install with no master key in the key store), because the capture hook has no time for a key store lookup.
+  - Someone with a copy of that folder can test guesses against any reference they can read, so a weak password could be found. Random API keys and tokens are too long to guess.
+  - An encrypted store hides its references. Capture files still waiting in `spool/`, and those set aside in its quarantine, are not encrypted.
+  - To save or move your memory, use `kinfold backup`, which leaves these keys out, instead of copying or syncing `~/.kinfold`.
   - A quoted value after a name such as `password` or `token` is redacted up to its closing quote, unless it runs past eight words and reads as a sentence.
   - Text you put between `<private>` and `</private>` in a prompt is left out of the store and of recall. An opening tag with no closing one has no effect.
   - When an update widens the rules, the daemon rechecks stored rows and lists what it finds in `kinfold findings`. Nothing is rewritten until you redact or purge it there.
