@@ -1,9 +1,11 @@
 // Plan actions for the OpenCode plugin file, the Codex and Cursor hook files
 // and for the host_version record, in the same form install.ts builds for
 // Claude Code: read the file
-// (an unparseable one stops the install untouched), merge ours in with
-// host-hooks.ts, back the original up before the first change, write it
-// atomically. Uninstall takes only our entries out. Planning only reads;
+// (an unparseable one is left untouched and that host's hooks are skipped,
+// with the reason), merge ours in with host-hooks.ts, back the original up
+// before the first change, write it atomically. Uninstall takes only our
+// entries out: the original bytes go back when nothing else changed, and a
+// hooks file Kinfold made goes with them. Planning only reads;
 // nothing here runs unless the host was detected or named by --hosts, so a
 // machine without Codex or Cursor never has those files touched.
 // Codex's file sits under CODEX_HOME when that is set (codex-home.ts). An
@@ -12,12 +14,13 @@
 // CODEX_HOME would have put our entries.
 
 import { existsSync } from 'node:fs'
+import { isRecord } from '../../system/contract/event'
 import { normalizeVersion, parseHostVersions, serializeHostVersions, statMtime, type HostVersionRecord, type HostVersionRecords } from '../adapters/host-version'
 import { type EmbeddedAssets, embeddedAssets } from '../../system/runtime/embedded'
 import { DATA_FILE_MODE } from '../../resources/store/data-dir'
 import type { HostDetection } from './detectors'
-import { type InstallEnv, codexHomeProblem, errorMessage, installPaths , noticeOf } from '../../resources/install-plan/env'
-import { describeTextChange, plannedBackup, readJsonObject, readTextOrNull, serializeJson } from '../../resources/install-plan/files'
+import { type InstallEnv, codexHomeProblem, errorMessage, installPaths, noticeOf } from '../../resources/install-plan/env'
+import { type Settings, planOrSkip, plannedBackup, readJsonObject, readTextOrNull, serializeJson, uninstallText } from '../../resources/install-plan/files'
 import type { WiringState } from './families/claude-hooks'
 import { CODEX_HOOK_SPEC, CURSOR_HOOK_SPEC, type CommandHookHost, type CommandHookSpec, inspectHostHooks, mergeHostHooks, removeHostHooks } from './families/host-hooks'
 import { hookTarget } from './families/json-hooks'
@@ -51,7 +54,15 @@ export const opencodeWiringState = (env: InstallEnv): WiringState | 'foreign' =>
 /** For status: the plugin file's state with its path. */
 export const opencodeWiringLine = (env: InstallEnv): string => pluginFileLine(env, OPENCODE_PLUGIN_SPEC)
 
-export function hostHookInstallActions(env: InstallEnv, host: CommandHookHost): Action[] {
+const skipLine = (host: CommandHookHost) => (reason: string): string => `${host}: hooks skipped; ${reason}`
+
+export const hostHookInstallActions = (env: InstallEnv, host: CommandHookHost): Action[] =>
+  planOrSkip(noticeOf(env), skipLine(host), () => installActions(env, host))
+
+export const hostHookUninstallActions = (env: InstallEnv, host: CommandHookHost): Action[] =>
+  planOrSkip(noticeOf(env), skipLine(host), () => uninstallActions(env, host))
+
+function installActions(env: InstallEnv, host: CommandHookHost): Action[] {
   const problem = host === 'codex' ? codexHomeProblem(env) : null
   if (problem !== null) {
     noticeOf(env)(`codex: ${problem}; Codex will not start with it either, so its hooks were not wired. Fix or unset CODEX_HOME and rerun`)
@@ -80,16 +91,27 @@ export function hostHookInstallActions(env: InstallEnv, host: CommandHookHost): 
   ]
 }
 
-export function hostHookUninstallActions(env: InstallEnv, host: CommandHookHost): Action[] {
+/** The settings without what our merge adds around the entries and a removal leaves: an empty hooks object and the file's version. */
+function withoutFrame(spec: CommandHookSpec, settings: Settings): Settings {
+  const empty = isRecord(settings.hooks) && Object.keys(settings.hooks).length === 0
+  return Object.fromEntries(Object.entries(settings).filter(([key, value]) => !(key === 'hooks' && empty) && !(key === 'version' && value === spec.version)))
+}
+
+function uninstallActions(env: InstallEnv, host: CommandHookHost): Action[] {
   const { file: path } = hostFiles(env, host)
   const file = readJsonObject(path)
   if (!file.exists) return []
-  const result = removeHostHooks(HOST_HOOK_SPECS[host], file.value)
+  const spec = HOST_HOOK_SPECS[host]
+  const result = removeHostHooks(spec, file.value)
   if (result.removed === 0) return []
   const backup = plannedBackup(path, env.now())
+  // No backup beside it means there was no file before ours.
+  if (backup !== null && Object.keys(withoutFrame(spec, result.settings)).length === 0) {
+    return [{ kind: 'remove', path, summary: 'the hooks file Kinfold made, which holds nothing else' }]
+  }
   return [
     ...(backup !== null ? [{ kind: 'backup', from: path, to: backup } as const] : []),
-    { kind: 'write', path, content: serializeJson(result.settings, file.text), before: file.text, mode: file.mode, summary: `remove ${result.removed} Kinfold hook entries; every other key and hook kept` },
+    { kind: 'write', path, content: uninstallText(path, result.settings, file.text, (settings) => withoutFrame(spec, settings)), before: file.text, mode: file.mode, summary: `remove ${result.removed} Kinfold hook entries; every other key and hook kept` },
   ]
 }
 

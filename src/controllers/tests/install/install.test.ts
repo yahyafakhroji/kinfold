@@ -134,18 +134,17 @@ test('a stale hook path and a stale plugin path from a moved checkout are replac
   expect(w.out.some((line) => line.includes('replacing a stale plugin path'))).toBe(true)
 })
 
-test('settings.json that does not parse aborts the install and nothing is written', async () => {
-  const w = both({ withLibrary: false })
+test('settings.json that does not parse stays as it is, and the rest of the install goes on without the Claude Code hooks', async () => {
+  const w = both()
   const paths = installPaths(w.env)
   mkdirSync(paths.claudeDir, { recursive: true })
   writeFileSync(paths.claudeSettings, '{ "theme": "dark", oops ')
-  expect(await install(w.env, YES)).toBe(1)
+  expect(await install(w.env, YES)).toBe(EXIT_OK)
   expect(readFileSync(paths.claudeSettings, 'utf8')).toBe('{ "theme": "dark", oops ')
   expect(readdirSync(paths.claudeDir)).toEqual(['settings.json'])
-  expect(existsSync(paths.launchAgentPlist)).toBe(false)
-  expect(existsSync(w.dataDir)).toBe(false)
-  expect(launchctlCalls(w).map((argv) => argv[1])).toEqual(['print'])
-  expect(w.out.at(-1)).toBe(`install failed: ${paths.claudeSettings} is not valid JSON; leaving it untouched`)
+  expect(existsSync(paths.launchAgentPlist)).toBe(true)
+  expect(existsSync(paths.opencodePlugin)).toBe(true)
+  expect(w.out).toContain(`claude-code: hooks skipped; ${paths.claudeSettings} is not valid JSON; leaving it untouched`)
 })
 
 test('OpenCode 1.x is refused while Claude Code still installs', async () => {

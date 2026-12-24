@@ -54,7 +54,8 @@ posixOnly('POSIX paths')('install wires $CODEX_HOME/hooks.json, leaves ~/.codex 
   expect(w.out).toContain(`  codex: detected codex-cli 0.120.0; wired: yes in ${hooks}; captures, context at start and on each prompt, search`)
   expect(w.out).toContain('    codex: open Codex and run /hooks to review and trust the Kinfold hooks; Codex skips untrusted hooks')
   expect(await uninstall(w.env, { dryRun: false, removeCredentials: false })).toBe(EXIT_OK)
-  expect(samEvents(hooks)).toEqual([])
+  // Kinfold made the file, so it goes with the hooks.
+  expect(existsSync(hooks)).toBe(false)
 })
 
 test('an unusable CODEX_HOME skips Codex with the reason; the rest of install goes on; status reports it', async () => {
@@ -77,5 +78,5 @@ test('uninstall with CODEX_HOME set also cleans entries an earlier install put i
   mkdirSync(home)
   w.env = { ...w.env, codexHomeEnv: home }
   expect(await uninstall(w.env, { dryRun: false, removeCredentials: false })).toBe(EXIT_OK)
-  expect(samEvents(fallback)).toEqual([])
+  expect(existsSync(fallback)).toBe(false)
 })

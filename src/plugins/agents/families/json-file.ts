@@ -8,10 +8,10 @@
 
 import { existsSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { type InstallEnv, errorMessage } from '../../../resources/install-plan/env'
-import { plannedBackup, serializeJson, type Settings } from '../../../resources/install-plan/files'
+import type { InstallEnv } from '../../../resources/install-plan/env'
+import { planOrSkip, plannedBackup, serializeJson, type Settings, uninstallText } from '../../../resources/install-plan/files'
 import type { Action } from '../../../resources/install-plan/action'
-import { readPlainJsonObject, uninstallText } from './plain-json'
+import { readPlainJsonObject } from './plain-json'
 
 export type JsonEditResult =
   | {
@@ -48,18 +48,9 @@ function fold(env: InstallEnv, start: Settings, path: string, edits: readonly Js
   return { settings, changed, summaries }
 }
 
-function planOrSkip(env: InstallEnv, label: string, plan: () => Action[]): Action[] {
-  try {
-    return plan()
-  } catch (error: unknown) {
-    env.out(`${label}: skipped; ${errorMessage(error)}`)
-    return []
-  }
-}
-
 /** Install: the edits over the file as it is (missing reads as {}); nothing is planned when none changes it. */
 export function plainJsonFileActions(env: InstallEnv, path: string, edits: readonly JsonEdit[], label: string): Action[] {
-  return planOrSkip(env, label, () => {
+  return planOrSkip(env.out, (reason) => `${label}: skipped; ${reason}`, () => {
     const file = readPlainJsonObject(path)
     const folded = fold(env, file.exists ? file.value : {}, path, edits, label)
     if ('refuse' in folded) throw new Error(folded.refuse)
@@ -87,7 +78,7 @@ export function plainJsonFileActions(env: InstallEnv, path: string, edits: reado
  * taking ours out leaves nothing but those keys.
  */
 export function plainJsonFileUninstallActions(env: InstallEnv, path: string, edits: readonly JsonEdit[], label: string, removeWhenOnly?: readonly string[]): Action[] {
-  return planOrSkip(env, label, () => {
+  return planOrSkip(env.out, (reason) => `${label}: skipped; ${reason}`, () => {
     const file = readPlainJsonObject(path)
     if (!file.exists) return []
     const folded = fold(env, file.value, path, edits, label)

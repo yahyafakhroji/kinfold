@@ -7,7 +7,9 @@
 import { chmodSync, copyFileSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { isRecord } from '../../system/contract/event'
+import { errorMessage } from '../../system/errors'
 import { writeFileAtomic } from '../../system/fs/atomic'
+import type { Action } from './action'
 
 export { writeFileAtomic }
 
@@ -41,6 +43,16 @@ export function readJsonObject(path: string): JsonFile {
 export function serializeJson(value: unknown, original: string | null): string {
   const body = JSON.stringify(value, null, 2)
   return original === null || original.endsWith('\n') ? `${body}\n` : body
+}
+
+/** A plan for one config file, or none and a line with the reason when that file cannot be read: one broken file costs its own part only. */
+export function planOrSkip(say: (line: string) => void, line: (reason: string) => string, plan: () => Action[]): Action[] {
+  try {
+    return plan()
+  } catch (error: unknown) {
+    say(line(errorMessage(error)))
+    return []
+  }
 }
 
 /** How a text file is stored on disk: UTF-8, or UTF-16LE with a byte-order mark (the form schtasks /XML accepts). */
@@ -88,6 +100,27 @@ export function plannedBackup(path: string, now: number): string | null {
 export function writeBackup(from: string, to: string): void {
   copyFileSync(from, to)
   chmodSync(to, BACKUP_MODE)
+}
+
+/**
+ * The text an uninstall writes. When what is left equals the backup taken
+ * before our first change, the backup's own bytes go back, so a user's
+ * formatting survives an install and uninstall even though a merge
+ * re-serialises the file; otherwise the value is serialised as the merge does.
+ * `comparable` drops what a merge leaves behind that says nothing of the user's.
+ */
+export function uninstallText(path: string, value: Settings, current: string, comparable: (value: Settings) => Settings = (same) => same): string {
+  const left = JSON.stringify(comparable(value))
+  for (const backup of existingBackups(path).sort()) {
+    try {
+      const text = readFileSync(backup, 'utf8')
+      const parsed: unknown = text.trim() === '' ? {} : JSON.parse(text)
+      if (isRecord(parsed) && JSON.stringify(comparable(parsed)) === left) return text
+    } catch {
+      // A backup that no longer parses is not a guide to the original bytes.
+    }
+  }
+  return serializeJson(value, current)
 }
 
 function lineCount(text: string): number {

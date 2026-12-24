@@ -96,13 +96,14 @@ test('detected Codex (CLI) and Cursor (app): wired with backups, foreign entries
   expect(JSON.parse(readFileSync(paths.cursorHooks, 'utf8'))).toEqual(CURSOR_FILE)
 })
 
-test('an unparseable Cursor hooks.json stops the install and stays untouched', async () => {
+test('an unparseable Cursor hooks.json skips the Cursor hooks and stays untouched', async () => {
   const w = createWorld({ cursorVersion: '2.4.21', keychainRefs: ['openrouter'] })
   world = w
   const paths = installPaths(w.env)
   mkdirSync(paths.cursorDir, { recursive: true })
   writeFileSync(paths.cursorHooks, '{ not json')
-  expect(await install(w.env, YES)).not.toBe(EXIT_OK)
+  expect(await install(w.env, YES)).toBe(EXIT_OK)
+  expect(w.out).toContain(`cursor: hooks skipped; ${paths.cursorHooks} is not valid JSON; leaving it untouched`)
   expect(readFileSync(paths.cursorHooks, 'utf8')).toBe('{ not json')
   expect(readdirSync(paths.cursorDir)).toEqual(['hooks.json'])
 })
@@ -238,6 +239,6 @@ test('on Windows, Codex gets the cmd form and Cursor the PowerShell form, and an
     expect(hostWiringState(w.env, host)).toBe('yes')
     expect(hostWiringLine(w.env, host)).toStartWith('yes in ')
     expect(hostHookInstallActions(w.env, host)).toEqual([])
-    expect(hostHookUninstallActions(w.env, host).some((action) => action.kind === 'write')).toBe(true)
+    expect(hostHookUninstallActions(w.env, host).map((action) => action.kind)).toEqual(['remove'])
   }
 })

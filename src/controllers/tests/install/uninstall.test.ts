@@ -70,7 +70,7 @@ test("an agent config that is not valid JSON is skipped and named; the service, 
 
   expect(await uninstall(w.env, { dryRun: false, removeCredentials: false })).toBe(EXIT_OK)
 
-  expect(w.out).toContain(`Cursor: skipped; ${paths.cursorHooks} is not valid JSON; leaving it untouched`)
+  expect(w.out).toContain(`cursor: hooks skipped; ${paths.cursorHooks} is not valid JSON; leaving it untouched`)
   expect(readFileSync(paths.cursorHooks, 'utf8')).toBe('{ "hooks": ')
   expect(JSON.parse(readFileSync(paths.claudeSettings, 'utf8'))).toEqual(USER_SETTINGS)
   expect(existsSync(paths.opencodePlugin)).toBe(false)

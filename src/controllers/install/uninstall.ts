@@ -163,9 +163,11 @@ export async function uninstall(base: InstallEnv, options: UninstallOptions): Pr
     // One agent's config that cannot be read (broken JSON, perhaps of an agent Kinfold never wired) is left as it is and named:
     // it must not keep the service running, the other agents wired and the program in place.
     const skippedHosts: string[] = []
+    // What a planner skipped is said once, with the notes at the end: said while planning, it would scroll away above the steps.
+    const unwireEnv: InstallEnv = { ...env, notice: (line) => skippedHosts.push(line) }
     const unwire = (host: InstallHost): Action[] => {
       try {
-        return hostUnwireActions(env, host)
+        return hostUnwireActions(unwireEnv, host)
       } catch (error: unknown) {
         skippedHosts.push(`${profileOf(host).name}: skipped; ${errorMessage(error)}`)
         return []
