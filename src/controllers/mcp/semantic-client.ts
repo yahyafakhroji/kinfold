@@ -10,6 +10,7 @@ import { readDaemonEndpoint } from '../../resources/daemon-info/daemon-info'
 import { isRecord } from '../../system/contract/event'
 import type { NearestFilters, VectorHit } from '../../resources/store/vector-store'
 import type { SemanticAnswer } from '../../resources/vectors/search'
+import { DIRECT } from '../../system/http/direct'
 
 /** Off the prompt path, so more than the 300 ms prompt-time budget; the daemon gets most of it for the embed. */
 export const MCP_SEMANTIC_TIMEOUT_MS = 1_500
@@ -59,6 +60,7 @@ export function createSemanticClient(options: SemanticClientOptions): SemanticCl
     if (endpoint === null) return { status: 'unavailable', reason: 'the daemon is not running' }
     try {
       const response = await fetchFn(`http://127.0.0.1:${endpoint.port}/search/semantic`, {
+        ...DIRECT,
         method: 'POST',
         headers: { authorization: `Bearer ${endpoint.token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ ...query, deadlineMs: Math.max(1, timeoutMs - DAEMON_MARGIN_MS) }),

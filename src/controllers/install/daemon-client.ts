@@ -16,6 +16,7 @@ import type { ObserverSettingsInput } from '../../resources/store/observer-setti
 import { DAEMON_INFO_FILE } from '../../resources/store/data-dir'
 import type { InstallEnv } from '../../resources/install-plan/env'
 import type { ServiceControl } from '../../resources/install-plan/ports'
+import { DIRECT } from '../../system/http/direct'
 
 const HEALTH_TIMEOUT_MS = 1_000
 const REQUEST_TIMEOUT_MS = 5_000
@@ -53,7 +54,7 @@ export function readDaemonInfo(dataDir: string): DaemonInfoFile {
 
 export async function checkHealth(env: InstallEnv, port: number): Promise<Health> {
   try {
-    const response = await env.fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) })
+    const response = await env.fetch(`http://127.0.0.1:${port}/health`, { ...DIRECT, signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS) })
     if (response.status !== 200) return { up: false, reason: `health answered ${response.status}` }
     const body: unknown = await response.json()
     if (!isRecord(body) || body.ok !== true) return { up: false, reason: 'health body is not ours' }
@@ -128,7 +129,7 @@ const EMBEDDING_PUT_TIMEOUT_MS = 70_000
 /** A GET with this install's token and the usual timeout. Throws when no daemon is recorded or the request fails. */
 function daemonGet(env: Pick<InstallEnv, 'dataDir' | 'fetch'>, path: string): Promise<Response> {
   const { base, token } = authorized(env)
-  return env.fetch(`${base}${path}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+  return env.fetch(`${base}${path}`, { ...DIRECT, headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
 }
 
 /**
@@ -139,6 +140,7 @@ function daemonGet(env: Pick<InstallEnv, 'dataDir' | 'fetch'>, path: string): Pr
 async function daemonPut(env: InstallEnv, path: string, body: unknown, label: string = path, timeoutMs: number = REQUEST_TIMEOUT_MS): Promise<void> {
   const { base, token } = authorized(env)
   const response = await env.fetch(`${base}${path}`, {
+    ...DIRECT,
     method: 'PUT',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify(body),

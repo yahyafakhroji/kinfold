@@ -23,6 +23,7 @@ import { centralDir, centralPath } from '../../resources/central/paths'
 import { type VersionGap, versionGap } from './version-rule'
 import { errorName } from '../../system/errors'
 import { MAX_ANSWER_BYTES, readCappedText } from '../../system/http/capped'
+import { DIRECT } from '../../system/http/direct'
 
 export const DEFAULT_CALL_TIMEOUT_MS = 5_000
 export { MAX_ANSWER_BYTES }
@@ -97,6 +98,7 @@ export async function callHub(endpoint: HubEndpoint, path: string, payload: unkn
   let text: string | null
   try {
     response = await fetchFn(`${baseUrl(endpoint.hub, endpoint.port)}${path}`, {
+      ...DIRECT,
       method: 'POST', body, redirect: 'error', headers: { ...headers, 'content-type': 'application/json' },
       signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS),
     })
@@ -153,6 +155,7 @@ async function postPlain(input: PairInput, path: string, body: unknown, timeoutE
   if (!staysOnTailnet(input.hub, input.interfaces)) return { ok: false, error: `Tailscale is not up on this device, so nothing was sent to the hub at ${where}; start Tailscale, then run the same command again` }
   try {
     const response = await fetchFn(`${baseUrl(input.hub, input.port)}${path}`, {
+      ...DIRECT,
       method: 'POST', body: JSON.stringify(body), redirect: 'error', headers: { 'content-type': 'application/json' },
       signal: AbortSignal.timeout(input.timeoutMs ?? DEFAULT_CALL_TIMEOUT_MS),
     })

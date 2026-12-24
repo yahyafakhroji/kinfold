@@ -10,6 +10,7 @@ import type { NormalizedEvent } from '../../system/contract/event'
 import { readDaemonEndpoint } from '../daemon-info/daemon-info'
 import { SPOOL_DIR, ensureDataDir } from '../store/data-dir'
 import { loadMarkerKey } from '../store/hmac-key'
+import { DIRECT, PROXY_IN_THE_WAY, proxyWouldRead } from '../../system/http/direct'
 
 export const NUDGE_BUDGET_MS = 250
 
@@ -26,7 +27,9 @@ export async function nudgeDaemon(dataDir: string, budgetMs: number = NUDGE_BUDG
     // Null too for files a crashed daemon left: the token goes to no process that has since taken the port.
     const endpoint = readDaemonEndpoint(dataDir)
     if (endpoint === null) return { ok: false, reason: 'daemon not running (no daemon.json or token)' }
+    if (proxyWouldRead()) return { ok: false, reason: PROXY_IN_THE_WAY }
     const response = await fetch(`http://127.0.0.1:${endpoint.port}/spool/nudge`, {
+      ...DIRECT,
       method: 'POST',
       headers: { authorization: `Bearer ${endpoint.token}` },
       signal: AbortSignal.timeout(budgetMs),

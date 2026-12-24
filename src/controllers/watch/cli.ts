@@ -16,6 +16,7 @@ import type { WatchArgs } from '../install/args'
 import type { InstallEnv } from '../../resources/install-plan/env'
 import type { WatchRow } from './reads'
 import { debugLines, parseDebugEvent } from './debug'
+import { DIRECT } from '../../system/http/direct'
 
 export type WatchEnv = Pick<InstallEnv, 'dataDir' | 'fetch' | 'out' | 'sleep'> & Partial<Pick<InstallEnv, 'ui'>>
 
@@ -113,6 +114,7 @@ async function poll(env: WatchEnv, source: Source, port: number, token: string, 
   const search = query.toString()
   try {
     const response = await env.fetch(`http://127.0.0.1:${port}${source.path}${search === '' ? '' : `?${search}`}`, {
+      ...DIRECT,
       headers: { authorization: `Bearer ${token}` },
       // Ctrl-C ends a request in flight too, so the command stops at once and not at its timeout.
       signal: stop === undefined ? AbortSignal.timeout(REQUEST_TIMEOUT_MS) : AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), stop]),

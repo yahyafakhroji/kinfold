@@ -12,6 +12,7 @@ import { readDaemonEndpoint } from '../daemon-info/daemon-info'
 import { envName, readEnv } from '../../system/env-names'
 import type { McpRead } from '../store/mcp-read-store'
 import { HOST_NAME_PATTERN } from '../../system/names'
+import { DIRECT } from '../../system/http/direct'
 
 export const REPORT_TIMEOUT_MS = 200
 /** The env var each host's MCP entry sets to name itself (src/resources/install-plan/mcp-config.ts). */
@@ -61,6 +62,7 @@ export function createReadReporter(options: ReadReporterOptions): ReadReporter {
     try {
       const body = { ...read, host: options.host, returnedIds: read.returnedIds.slice(0, MAX_REPORTED_IDS), ms: Math.max(0, read.ms) }
       const response = await fetchFn(`http://127.0.0.1:${endpoint.port}/metrics/mcp-read`, {
+        ...DIRECT,
         method: 'POST',
         headers: { authorization: `Bearer ${endpoint.token}`, 'content-type': 'application/json' },
         body: JSON.stringify(body),

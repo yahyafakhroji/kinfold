@@ -163,6 +163,16 @@ function running(pid) {
   }
 }
 
+// Bun sends even 127.0.0.1 through HTTP_PROXY, and one older than 1.4.4 may not honour proxy: false.
+// With a proxy set there, nothing is asked, so the token never reaches the proxy.
+function proxied() {
+  if (typeof Bun === 'undefined' || Bun.semver.order(Bun.version, '1.4.4') >= 0) return false;
+  const env = process.env;
+  if (!(env.HTTP_PROXY || env.http_proxy)) return false;
+  const exempt = (env.NO_PROXY || env.no_proxy || '').split(',').map((entry) => entry.trim());
+  return !exempt.includes('127.0.0.1') && !exempt.includes('*');
+}
+
 // The recall line is a setting: display.json says whether to show it. Missing means shown.
 function shown() {
   return readJson('display.json')?.showRecall !== false;
@@ -203,12 +213,13 @@ function startRecallToasts(show) {
     if (busy) return;
     busy = true;
     try {
-      const at = endpoint();
+      const at = proxied() ? null : endpoint();
       if (at === null) return;
       const query = new URLSearchParams({ host: HOST });
       if (cursor !== null) query.set('after', String(cursor));
       query.set('startsAfter', startCursor === null ? 'now' : String(startCursor));
       const response = await fetch('http://127.0.0.1:' + at.port + '/watch?' + query, {
+        proxy: false,
         headers: { authorization: 'Bearer ' + at.token },
         signal: AbortSignal.timeout(2000),
       });

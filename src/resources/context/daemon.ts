@@ -5,6 +5,8 @@
 
 import { readDaemonEndpoint } from '../daemon-info/daemon-info'
 import { type ContextRequest, type ContextResult, parseContextResult } from './types'
+import { DIRECT, PROXY_IN_THE_WAY, proxyWouldRead } from '../../system/http/direct'
+import { currentPlatform } from '../../system/platform/platform'
 
 export const DAEMON_SHARE_MS = 200
 /**
@@ -32,14 +34,17 @@ export interface DaemonContextOptions {
   log?: (line: string) => void
 }
 
-export async function askDaemon(dataDir: string, request: ContextRequest, timeoutMs: number, fetchFn: FetchFn): Promise<ContextResult | DaemonMiss> {
+/** `inWsl`: the daemon may be the Windows one, and a distro's clock can lag behind it, so no send time is given to measure from. */
+export async function askDaemon(dataDir: string, request: ContextRequest, timeoutMs: number, fetchFn: FetchFn, inWsl: boolean = currentPlatform().wsl): Promise<ContextResult | DaemonMiss> {
   const endpoint = readDaemonEndpoint(dataDir)
   if (endpoint === null) return { reason: 'daemon not running', answered: false, down: true }
+  if (proxyWouldRead()) return { reason: PROXY_IN_THE_WAY, answered: false, down: false }
   try {
     const response = await fetchFn(`http://127.0.0.1:${endpoint.port}/context`, {
+      ...DIRECT,
       method: 'POST',
       headers: { authorization: `Bearer ${endpoint.token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ ...request, sentAt: Date.now() } satisfies ContextRequest),
+      body: JSON.stringify({ ...request, ...(inWsl ? {} : { sentAt: Date.now() }) } satisfies ContextRequest),
       signal: AbortSignal.timeout(timeoutMs),
       // The daemon never redirects; following one would hand the token and the prompt to another address.
       redirect: 'error',

@@ -57,3 +57,14 @@ test('the ask says when it was sent, so the daemon can count the time it waited 
   expect(sentAt as number).toBeGreaterThanOrEqual(before)
   expect(sentAt as number).toBeLessThanOrEqual(Date.now())
 })
+
+test("in WSL the ask carries no send time: the daemon may be the Windows one, and a distro's clock can lag behind it", async () => {
+  writeFileSync(join(dataDir, 'daemon.json'), JSON.stringify({ pid: process.pid, port: 9 }))
+  writeFileSync(join(dataDir, 'daemon.token'), 'a'.repeat(64))
+  let body: unknown
+  await askDaemon(dataDir, REQUEST, 5_000, async (_url, init) => {
+    body = JSON.parse(init.body as string)
+    return Response.json({})
+  }, true)
+  expect(body).toEqual(REQUEST)
+})

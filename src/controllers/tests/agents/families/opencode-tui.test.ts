@@ -88,12 +88,12 @@ test('the OpenCode profile installs the folder with its plugin and takes it out 
 interface Toast { title?: string; message: string; variant?: string; duration?: number; sessionID?: string }
 
 /** Loads the generated tui.js with `@opencode/plugin/tui` swapped for a stand-in, and runs its setup. */
-async function loadPart(dataDir: string, name: string): Promise<{ toasts: Toast[]; stop: () => void }> {
+async function loadPart(dataDir: string, name: string, edit: (source: string) => string = (source) => source): Promise<{ toasts: Toast[]; stop: () => void }> {
   const dir = join(world.root, name)
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, 'stand-in.js'), 'export const Plugin = { define: (plugin) => plugin };\n')
   const source = opencodeTuiContent(dataDir).replace("'@opencode/plugin/tui'", "'./stand-in.js'").replace('const POLL_MS = 1000;', 'const POLL_MS = 20;').replace('const LIST_HOLD_MS = 6000;', 'const LIST_HOLD_MS = 150;')
-  writeFileSync(join(dir, 'tui.js'), source)
+  writeFileSync(join(dir, 'tui.js'), edit(source))
   const part = (await import(join(dir, 'tui.js'))) as { default: { id: string; setup(context: unknown): () => void } }
   expect(part.default.id).toBe('kinfold.recall')
   const toasts: Toast[] = []
@@ -163,6 +163,29 @@ test('the TUI part sends the token to nobody when daemon.json names a process th
     expect(asked).toBe(0)
   } finally {
     await squatter.stop(true)
+  }
+})
+
+test('with a proxy set, the TUI part asks the daemon directly, and on a Bun that cannot it sends the token nowhere', async () => {
+  const dataDir = join(world.root, 'data-proxy')
+  mkdirSync(dataDir, { recursive: true })
+  writeFileSync(join(dataDir, 'daemon.json'), JSON.stringify({ pid: process.pid, port: 9 }))
+  writeFileSync(join(dataDir, 'daemon.token'), 'tok')
+  // Bun reads the variable as it starts, so the calls are caught here and proxy.test.ts shows what the option does.
+  const caught = (bun: string, env: string) => (source: string): string => source
+    .replaceAll('process.env', env).replaceAll('Bun.version', `'${bun}'`)
+    .replace('await fetch(', `await ((url, init) => { (globalThis.asked ??= []).push(['${bun}', init.proxy]); return Response.json({ cursor: 1, rows: [] }) })(`)
+  const seen = globalThis as { asked?: [string, unknown][] }
+  try {
+    for (const [name, bun, env] of [['new', '1.4.4', "({ HTTP_PROXY: 'http://p' })"], ['old', '1.3.14', "({ http_proxy: 'http://p' })"], ['none', '1.3.13', '({})'], ['exempt', '1.3.12', "({ HTTP_PROXY: 'http://p', NO_PROXY: 'localhost,127.0.0.1' })"], ['other', '1.3.11', "({ HTTP_PROXY: 'http://p', NO_PROXY: '*.corp.example' })"]] as const) {
+      const part = await loadPart(dataDir, `part-proxy-${name}`, caught(bun, env))
+      await settle(100)
+      part.stop()
+    }
+    expect([...new Set((seen.asked ?? []).map(([bun]) => bun))].sort()).toEqual(['1.3.12', '1.3.13', '1.4.4'])
+    expect((seen.asked ?? []).every(([, proxy]) => proxy === false)).toBe(true)
+  } finally {
+    delete seen.asked
   }
 })
 

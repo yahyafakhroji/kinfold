@@ -24,6 +24,7 @@ import { isRecord } from '../../system/contract/event'
 import { errorCode } from '../../system/errors'
 import { MAX_ANSWER_BYTES, readCappedJson } from '../../system/http/capped'
 import { MAX_PORT } from '../daemon/port'
+import { DIRECT } from '../../system/http/direct'
 
 export const WSL_READ_TIMEOUT_MS = 5_000
 /** A drive mount that has not answered by then is treated as wedged. */
@@ -160,7 +161,7 @@ function isConnectionError(error: unknown): boolean {
 /** True only for a Kinfold daemon with daemon.json's pid; a non-connection failure means some other program. */
 async function isOurDaemon(base: string, files: DaemonFiles, fetchFn: DaemonFetch, signal: AbortSignal): Promise<boolean> {
   try {
-    const response = await fetchFn(`${base}/health`, { method: 'GET', redirect: 'error', signal })
+    const response = await fetchFn(`${base}/health`, { ...DIRECT, method: 'GET', redirect: 'error', signal })
     const body = response.status === 200 ? await readCappedJson(response, MAX_ANSWER_BYTES) : null
     return isRecord(body) && body.ok === true && (files.pid === null || body.pid === files.pid)
   } catch (error: unknown) {
@@ -224,6 +225,7 @@ export function daemonToolCaller(options: DaemonToolsOptions): ToolCaller {
         return unavailableOutcome(`the Windows daemon is not running (another program answers on ${LOOPBACK}:${files.port})`)
       }
       const answer = await deadline.run((signal) => postRead(`${base}/read/${name}`, {
+        ...DIRECT,
         method: 'POST',
         headers: { authorization: `Bearer ${files.token}`, 'content-type': 'application/json' },
         body: JSON.stringify({ args, cwd: options.cwd }),

@@ -35,6 +35,7 @@ import { keyStoreOf } from './key-store-choice'
 import type { CommandBusy } from '../../resources/install-plan/ports'
 import { PromptCancelled } from './prompt/prompts'
 import { acquireRestoreLock, restoreLockedText } from './restore-lock'
+import { DIRECT } from '../../system/http/direct'
 
 class Refusal extends Error {}
 
@@ -84,7 +85,7 @@ function backedUp(env: InstallEnv, dest: string, manifest: BackupManifest, busy:
 }
 
 async function backupThroughDaemon(env: InstallEnv, daemon: Endpoint, dest: string): Promise<BackupManifest> {
-  const response = await env.fetch(`${daemon.base}/backup`, { headers: { authorization: `Bearer ${daemon.token}` } })
+  const response = await env.fetch(`${daemon.base}/backup`, { ...DIRECT, headers: { authorization: `Bearer ${daemon.token}` } })
   if (response.status !== 200 || response.body === null) throw await refusalOf(response, 'GET /backup')
   const partial = `${dest}.partial`
   rmSync(partial, { force: true })
@@ -176,13 +177,13 @@ function sayOutcome(env: InstallEnv, lines: readonly string[], busy: CommandBusy
 
 async function restoreThroughDaemon(env: InstallEnv, daemon: Endpoint, file: string, key: string | null, busy: CommandBusy | undefined): Promise<void> {
   const authorization = `Bearer ${daemon.token}`
-  const uploaded = await env.fetch(`${daemon.base}/restore/upload`, { method: 'POST', headers: { authorization, 'content-type': 'application/octet-stream' }, body: Bun.file(file) })
+  const uploaded = await env.fetch(`${daemon.base}/restore/upload`, { ...DIRECT, method: 'POST', headers: { authorization, 'content-type': 'application/octet-stream' }, body: Bun.file(file) })
   if (uploaded.status !== 200) throw await refusalOf(uploaded, 'POST /restore/upload')
   const answer: unknown = await uploaded.json()
   if (!isRecord(answer) || typeof answer.upload !== 'string') throw new Refusal('the daemon did not name the upload')
   // The code travels in this one request body, in its canonical spelling, and nowhere else.
   const body = JSON.stringify(key === null ? { upload: answer.upload } : { upload: answer.upload, code: encodeRecoveryCode(key) })
-  const started = await env.fetch(`${daemon.base}/restore`, { method: 'POST', headers: { authorization, 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+  const started = await env.fetch(`${daemon.base}/restore`, { ...DIRECT, method: 'POST', headers: { authorization, 'content-type': 'application/json' }, body, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
   if (started.status !== 202) throw await refusalOf(started, 'POST /restore')
   await followDaemon(env, daemon, busy, 'the restore')
 }
@@ -192,7 +193,7 @@ async function followDaemon(env: InstallEnv, daemon: Endpoint, busy: CommandBusy
   const authorization = `Bearer ${daemon.token}`
   const deadline = env.now() + STATUS_WAIT_MS
   for (;;) {
-    const response = await env.fetch(`${daemon.base}/restore/status`, { headers: { authorization }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+    const response = await env.fetch(`${daemon.base}/restore/status`, { ...DIRECT, headers: { authorization }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
     const status = response.status === 200 ? statusOf(await response.json().catch(() => null)) : null
     if (status?.state === 'done') {
       sayOutcome(env, status.lines, busy)
@@ -256,7 +257,7 @@ async function undo(env: InstallEnv): Promise<void> {
       sayOutcome(env, outcome.lines, busy)
       env.out('the daemon is not running; start it when you are ready')
     } else {
-      const started = await env.fetch(`${daemon.base}/restore/undo`, { method: 'POST', headers: { authorization: `Bearer ${daemon.token}` }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+      const started = await env.fetch(`${daemon.base}/restore/undo`, { ...DIRECT, method: 'POST', headers: { authorization: `Bearer ${daemon.token}` }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
       if (started.status !== 202) throw await refusalOf(started, 'POST /restore/undo')
       await followDaemon(env, daemon, busy, 'the switch back')
     }

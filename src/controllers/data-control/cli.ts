@@ -16,6 +16,7 @@ import type { PurgeReport } from '../../resources/data-control/purge'
 import type { RetentionOutcome, RetentionPreview } from '../../resources/data-control/retention'
 import type { ScanResult } from '../../resources/data-control/scanner'
 import { type SizeReport, formatBytes } from '../../resources/data-control/size'
+import { DIRECT } from '../../system/http/direct'
 
 export type DataCliEnv = Pick<InstallEnv, 'dataDir' | 'fetch' | 'out' | 'ui'>
 
@@ -61,6 +62,7 @@ export async function daemonCall(env: Pick<DataCliEnv, 'dataDir' | 'fetch'>, met
   if (endpoint === null) return { ok: false, error: 'the daemon is not running (no daemon.json or daemon.token)' }
   try {
     const response = await env.fetch(`http://127.0.0.1:${endpoint.port}${path}`, {
+      ...DIRECT,
       method,
       headers: { authorization: `Bearer ${endpoint.token}`, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
