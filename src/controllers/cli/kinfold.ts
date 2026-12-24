@@ -56,6 +56,8 @@ async function loadSubcommand(name: SubcommandName): Promise<SubcommandRunners[S
   }
 }
 
+const isHelpFlag = (arg: string): boolean => arg === '--help' || arg === '-h'
+
 export interface GlobalArgs {
   /** Set by `--data-dir`; wins over KINFOLD_DATA_DIR and SAM_DATA_DIR. */
   dataDir: string | null
@@ -124,10 +126,15 @@ export async function runKinfold(argv: readonly string[], env?: InstallEnv, runn
   // A bare `kinfold`, and so `npx kinfold`, opens the installer.
   const args = global.value.argv.length === 0 ? ['install'] : global.value.argv
   const name = args[0]
-  if (args.length === 1 && (name === '--help' || name === '-h')) {
-    const { USAGE } = await import('../install/args')
-    write(USAGE)
-    return 0
+  // Before any command is looked at, so asking how one works never starts it.
+  if (args.some(isHelpFlag)) {
+    const { USAGE, usageOf } = await import('../install/args')
+    const command = args.find((arg) => !isHelpFlag(arg)) ?? ''
+    const usage = command === '' || command.startsWith('-') ? USAGE : usageOf(command)
+    if (usage !== null) {
+      write(usage)
+      return 0
+    }
   }
   if (name === '__keychain-approve') {
     const [{ runKeychainApprove }, { createSecurityRunner, defaultKeychainApi }] = await Promise.all([import('../update/keychain-approve'), import('../../resources/secrets/stores/keychain')])

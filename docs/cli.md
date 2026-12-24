@@ -30,7 +30,7 @@ Every command takes these:
 | --- | --- |
 | `--data-dir <path>` | Uses another memory folder. It wins over `KINFOLD_DATA_DIR`. |
 | `--plain` | Prints plain lines on a terminal too. |
-| `--help` | Prints the usage. |
+| `--help`, `-h` | Prints that command's usage and does nothing else. Without a command, prints the whole usage. |
 | `--version` | Prints the version. |
 
 ## Install flags
@@ -71,6 +71,13 @@ Every command takes these:
 | `KINFOLD_VERSION` | The release the install scripts fetch |
 | `KINFOLD_NO_UPDATE_CHECK=1` | Set when you run `kinfold install`: turns off the update check, and automatic updates with it. Install saves it, since the daemon does not read your shell's environment |
 | `KINFOLD_NO_AUTO_UPDATE=1` | Set when you run `kinfold install`: keeps the update check and turns off automatic patch updates. Install saves it, since the daemon does not read your shell's environment |
+
+Two more tune when the observer runs. The daemon reads them from its own environment, so they apply to a daemon you start with `kinfold daemon`; the service install sets up does not read your shell's:
+
+| Variable | Effect |
+| --- | --- |
+| `KINFOLD_SESSION_IDLE_MS` | How long a session is silent before it counts as ended, in milliseconds. Default `1800000` (30 minutes) |
+| `KINFOLD_OBSERVER_MAX_WAIT_MS` | How long an event may wait for its summary while a turn is still running, in milliseconds. Default `75000` |
 
 ## Output
 

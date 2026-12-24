@@ -161,6 +161,7 @@ kinfold uninstall
 - It also removes the `~/.local/bin/kinfold` link if it still points at Kinfold, the marked block from your shell's startup file, and the Windows `PATH` entry.
 - Your memory stays in `~/.kinfold` until you delete it, and the stored credentials and HMAC keys stay unless you pass `--remove-credentials` or `--remove-hmac-keys`.
 - A claude-cli token from `claude setup-token` is always removed.
+- The copies Kinfold made of your agents' config files before its first change stay beside them, named `<file>.kinfold-backup-<date>`. Delete them when you no longer need them.
 
 ## Documentation
 

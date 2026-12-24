@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
-import { USAGE, parseArgs } from '../../install/args'
+import { BOOLEAN_FLAGS, USAGE, VALUE_FLAGS, parseArgs } from '../../install/args'
 import { HOOK_TIMEOUT_S, mergeSamHooks } from '../../../plugins/agents/families/claude-hooks'
 import { EXIT_USAGE } from '../../install/install'
 import { fakeTerminal } from '../install/prompt/fake-terminal'
@@ -186,6 +186,66 @@ test('a bare kinfold installs, and --help prints usage without installing', asyn
   expect(await runKinfold(['--help'], world.env)).toBe(0)
   expect(world.out[0]).toStartWith('usage: kinfold ')
   expect(world.out).not.toContain('installed. Check it with: bun src/controllers/cli/kinfold.ts status')
+})
+
+/** The commands the first usage line lists. */
+const LISTED = (USAGE.match(/<([a-z|]+)>/)?.[1] ?? '').split('|')
+
+test('every command with --help or -h prints its own usage, exits 0 and does nothing else', async () => {
+  world = createWorld({ claudeVersion: '2.1.310 (Claude Code)', interactive: true })
+  const before = snapshotTree(world.root)
+  const routed: Routed[] = []
+  expect(LISTED).toContain('project')
+  expect(LISTED.length).toBeGreaterThan(20)
+  for (const command of LISTED) {
+    for (const argv of [[command, '--help'], [command, '-h'], ['--help', command], [command, '--dry-run', '--yes', '--help'], ['--plain', command, 'x', '--help']]) {
+      world.out.length = 0
+      expect({ argv, code: await runKinfold(argv, world.env, recordRunners(routed)) }).toEqual({ argv, code: 0 })
+      const text = world.out.join('\n')
+      expect(text).toStartWith(`usage: kinfold ${command} `)
+      expect(text).toContain(`\n  ${command}`)
+      // Its own lines and the flags every command takes, and no other command's.
+      const entries = text.split('\n').slice(1).filter((line) => /^ {2}\S/.test(line)).map((line) => line.trim().split(' ')[0] ?? '')
+      expect(entries.filter((entry) => !entry.startsWith('--') && entry !== command)).toEqual([])
+      expect(entries).toContain('--data-dir')
+    }
+  }
+  expect(routed).toEqual([])
+  expect(world.commands).toEqual([])
+  expect(snapshotTree(world.root)).toEqual(before)
+})
+
+test('one command\'s usage carries the lines under it, and every line of the full usage belongs to some command', async () => {
+  world = createWorld()
+  const shown = new Set<string>()
+  for (const command of LISTED) {
+    world.out.length = 0
+    // Never the real programs: hook, mcp and daemon open the store of whoever runs the tests.
+    await runKinfold([command, '--help'], world.env, recordRunners([]))
+    for (const line of world.out.join('\n').split('\n').slice(1)) shown.add(line)
+  }
+  expect(USAGE.split('\n').slice(1).filter((line) => !shown.has(line))).toEqual([])
+  world.out.length = 0
+  await runKinfold(['purge', '--help'], world.env)
+  expect(world.out.join('\n')).toContain('shows what it would delete and asks before deleting')
+})
+
+test('--help with a flag alone prints the whole usage, and with an unknown command stays a usage error', async () => {
+  world = createWorld()
+  expect(await runKinfold(['--yes', '--help'], world.env)).toBe(0)
+  expect(world.out).toEqual([USAGE])
+  expect(await runKinfold(['frobnicate', '--help'], world.env)).toBe(EXIT_USAGE)
+})
+
+test('the command line page names every flag install, update and uninstall take, and none they refuse', () => {
+  const page = readFileSync(join(import.meta.dir, '../../../../docs/cli.md'), 'utf8')
+  // Only the daemon's own update run passes these two.
+  const internal = ['--auto', '--staged']
+  const known = [...Object.keys(BOOLEAN_FLAGS), ...VALUE_FLAGS]
+  const named = new Set(page.match(/--[a-z][a-z-]*/g) ?? [])
+  expect(known.filter((flag) => !named.has(flag) && !internal.includes(flag))).toEqual([])
+  const table = page.slice(page.indexOf('## Install flags'), page.indexOf('## Environment variables'))
+  expect([...new Set(table.match(/`--[a-z][a-z-]*/g) ?? [])].map((flag) => flag.slice(1)).filter((flag) => !known.includes(flag))).toEqual([])
 })
 
 test('--data-dir before the subcommand wins over the environment and reaches the subcommand', async () => {
