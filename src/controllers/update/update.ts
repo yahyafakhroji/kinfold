@@ -1,6 +1,6 @@
 // `kinfold update`, run only when the user asks. It downloads the latest
 // release's program for this platform next to the installed one, checks it
-// against that release's SHA256SUMS, and only then hands over: the new program
+// against that release's signed SHA256SUMS, and only then hands over: the new program
 // runs `install --yes`, whose own release check, service stop, atomic replace
 // and restart are the same steps a fresh install takes. Until that hand-off
 // nothing but the temp file exists, and the temp file is removed on every path,
@@ -254,7 +254,7 @@ function describeDryRun(env: InstallEnv, running: string, latest: string, assetN
   return [
     `kinfold update: ${running} -> ${latest} (dry run; nothing is downloaded or changed)`,
     ...(leftovers.length === 0 ? [] : [`  0. remove what earlier update runs left in ${binDir(env)}: ${leftovers.join(', ')}`]),
-    `  1. download ${releaseSumsUrl(env.envVars ?? {}, latest)}`,
+    `  1. download ${releaseSumsUrl(env.envVars ?? {}, latest)} and check its signature`,
     `  2. download ${programUrl(latest, assetName)} to ${temp} (mode 0700, at most ${MAX_PROGRAM_BYTES} bytes)`,
     `  3. check its sha256 against the ${assetName} line of SHA256SUMS; a mismatch stops here with nothing changed`,
     ...(approvals.length === 0 ? [] : [

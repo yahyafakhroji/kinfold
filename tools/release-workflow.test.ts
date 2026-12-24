@@ -145,7 +145,18 @@ describe('release workflow', () => {
   test('release.yml never names an npm token', () => {
     const text = release()
     expect(text).not.toMatch(/NODE_AUTH_TOKEN|NPM_TOKEN|_authToken|\.npmrc/)
-    expect(text).not.toContain('secrets.')
+  })
+
+  test('release.yml signs the checksum list before it uploads it, and only that step sees the signing key', () => {
+    const text = release()
+    expect([...text.matchAll(/secrets\.\w+/g)].map((match) => match[0])).toEqual(['secrets.KINFOLD_RELEASE_SIGNING_KEY'])
+    const github = job(text, 'github-release')
+    const step = github.split(/^ {6}- /m).find((part) => part.includes('secrets.'))!
+    expect(step).toContain('KINFOLD_RELEASE_SIGNING_KEY: ${{ secrets.KINFOLD_RELEASE_SIGNING_KEY }}')
+    expect(step).toContain('run: bun tools/release-key.ts sign dist/SHA256SUMS "$VERSION"')
+    const signed = github.indexOf('tools/release-key.ts sign')
+    expect(signed).toBeGreaterThan(github.indexOf('sha256sum --check SHA256SUMS'))
+    expect(signed).toBeLessThan(github.indexOf('gh release create'))
   })
 })
 

@@ -1,6 +1,6 @@
 // Staging a release that waits for the user's yes: a minor, a major, or a
 // beta. At the patch level the daemon downloads its program in the
-// background into <dataDir>/updates/, checks it against that release's
+// background into <dataDir>/updates/, checks it against that release's signed
 // SHA256SUMS, and keeps it there for `kinfold update` or the dashboard's
 // Install button. One release is staged at a time: a newer one replaces it,
 // a failed check deletes it, and once its version runs it is removed. Nothing
@@ -181,6 +181,8 @@ export interface StageDeps {
   log: (line: string) => void
   /** Default MAX_PROGRAM_BYTES; a test lowers it. */
   maxProgramBytes?: number
+  /** Test seam: the keys a release may be signed with; default RELEASE_PUBLIC_KEYS. */
+  releaseKeys?: readonly string[]
 }
 
 class StageStop extends Error {}
@@ -230,7 +232,7 @@ async function download(deps: StageDeps, url: string, path: string, cap: number)
 async function expectedHash(deps: StageDeps, version: string, asset: string): Promise<string> {
   let expected: string | undefined
   try {
-    expected = parseSha256Sums(await fetchReleaseSums({ fetch: deps.fetch, envVars: deps.envVars() }, version)).get(asset)
+    expected = parseSha256Sums(await fetchReleaseSums({ fetch: deps.fetch, envVars: deps.envVars(), ...(deps.releaseKeys !== undefined ? { releaseKeys: deps.releaseKeys } : {}) }, version)).get(asset)
   } catch (error: unknown) {
     throw new StageStop((error instanceof Error ? error.message : 'could not read SHA256SUMS').replace('; nothing was written', ''))
   }

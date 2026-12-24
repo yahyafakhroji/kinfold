@@ -120,8 +120,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash tools/install-bun.sh
 
-      # The notes leave dist/ so that only programs, SHA256SUMS, the install
-      # scripts and the license files are uploaded as release assets.
+      # An installed program refuses an update whose list this key did not sign.
+      # Only this step sees it, after the last third-party download of the job.
+      - name: Sign SHA256SUMS
+        env:
+          KINFOLD_RELEASE_SIGNING_KEY: ${{ secrets.KINFOLD_RELEASE_SIGNING_KEY }}
+        run: bun tools/release-key.ts sign dist/SHA256SUMS "$VERSION"
+
+      # The notes leave dist/ so that only programs, SHA256SUMS, its signature,
+      # the install scripts and the license files are uploaded as release assets.
       - name: Write the release notes
         shell: bash
         run: |

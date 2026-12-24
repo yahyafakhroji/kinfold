@@ -1,7 +1,7 @@
 // `kinfold install` puts the running program at <dataDir>/bin/kinfold, the
 // fixed path every host entry names. A release build is checked against the
-// SHA256SUMS of the release it came from before any other step can change the
-// machine; a development build skips that check and says so. The copy goes
+// signed SHA256SUMS of the release it came from before any other step can change
+// the machine; a development build skips that check and says so. The copy goes
 // through a temp file in the bin folder, is fsynced and made executable, then
 // renamed, so a failure never leaves the old program half replaced; the bin
 // folder is then fsynced so the rename itself survives a power loss.
@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { readEnv } from '../../system/env-names'
 import { fsyncDirectory } from '../../system/fs/atomic'
 import { compareVersions, parseVersion } from '../update/version-order'
+import { SIGNATURE_SUFFIX, isSignedRelease } from '../../system/release-key'
 import { VERSION } from '../../system/version'
 import type { InstallEnv } from '../../resources/install-plan/env'
 import { programFilesOf } from './program-files'
@@ -23,6 +24,8 @@ export const RELEASE_BASE = 'https://github.com/yahyafakhroji/kinfold/releases/d
 export const SUMS_TIMEOUT_MS = 30_000
 /** The five release files take a few hundred bytes; a megabyte is not the checksum list. */
 export const MAX_SUMS_BYTES = 1_000_000
+/** An Ed25519 signature is 88 characters of base64. */
+const MAX_SIGNATURE_BYTES = 1_000
 
 export const PROGRAM_MODE = 0o755
 const PROGRAM_DIR_MODE = 0o700
@@ -114,32 +117,46 @@ function readSumsFile(url: string): string {
   }
 }
 
-async function fetchSums(env: Pick<InstallEnv, 'fetch'>, url: string): Promise<string> {
+type ReleaseSource = Pick<InstallEnv, 'fetch' | 'envVars' | 'releaseKeys'>
+
+async function fetchText(env: ReleaseSource, url: string, what: string, maxBytes: number): Promise<string> {
+  let response: Response
+  try {
+    response = await env.fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(SUMS_TIMEOUT_MS) })
+  } catch (error: unknown) {
+    throw new Error(`could not download ${what} (${error instanceof Error ? error.name : 'error'}); nothing was written`)
+  }
+  if (!response.ok) throw new Error(`the ${what} download answered ${response.status}; nothing was written`)
+  if (Number(response.headers.get('content-length') ?? 0) > maxBytes) {
+    throw new Error(`the ${what} download is far larger than the release; nothing was written`)
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  if (bytes.length > maxBytes) throw new Error(`the ${what} download is far larger than the release; nothing was written`)
+  return new TextDecoder().decode(bytes)
+}
+
+async function fetchSums(env: ReleaseSource, url: string): Promise<string> {
   let protocol: string
   try {
     protocol = new URL(url).protocol
   } catch {
     throw new Error('could not read SHA256SUMS; the URL is not valid')
   }
-  if (protocol === 'file:') return readSumsFile(url)
-  let response: Response
-  try {
-    response = await env.fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(SUMS_TIMEOUT_MS) })
-  } catch (error: unknown) {
-    throw new Error(`could not download SHA256SUMS (${error instanceof Error ? error.name : 'error'}); nothing was written`)
-  }
-  if (!response.ok) throw new Error(`the SHA256SUMS download answered ${response.status}; nothing was written`)
-  if (Number(response.headers.get('content-length') ?? 0) > MAX_SUMS_BYTES) {
-    throw new Error('the SHA256SUMS download is far larger than the release; nothing was written')
-  }
-  const bytes = new Uint8Array(await response.arrayBuffer())
-  if (bytes.length > MAX_SUMS_BYTES) throw new Error('the SHA256SUMS download is far larger than the release; nothing was written')
-  return new TextDecoder().decode(bytes)
+  return protocol === 'file:' ? readSumsFile(url) : fetchText(env, url, 'SHA256SUMS', MAX_SUMS_BYTES)
 }
 
-/** The checksum list of a release, through releaseSumsUrl so a candidate's override still applies. */
-export async function fetchReleaseSums(env: Pick<InstallEnv, 'fetch' | 'envVars'>, version: string): Promise<string> {
-  return fetchSums(env, releaseSumsUrl(env.envVars ?? {}, version))
+/**
+ * The checksum list of a release, refused unless a release key signed it for
+ * this version. Only a candidate's override skips the signature: that list was
+ * written by the build under test, before any release exists to sign.
+ */
+export async function fetchReleaseSums(env: ReleaseSource, version: string): Promise<string> {
+  const url = releaseSumsUrl(env.envVars ?? {}, version)
+  const sums = await fetchSums(env, url)
+  if (url !== releaseSumsUrl({}, version)) return sums
+  const signature = await fetchText(env, `${url}${SIGNATURE_SUFFIX}`, 'SHA256SUMS signature', MAX_SIGNATURE_BYTES)
+  if (!isSignedRelease(version, sums, signature, env.releaseKeys)) throw new Error('the SHA256SUMS signature does not match this release; nothing was written')
+  return sums
 }
 
 export interface ProgramCheckOptions {

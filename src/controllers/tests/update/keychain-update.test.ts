@@ -23,6 +23,7 @@ import { APPROVE_COMMAND, NEEDS_TERMINAL, approvalNotice, runKeychainApprove } f
 import { pendingNotice, userMessage } from '../../update/notice'
 import { type UpdateState, writeUpdateState } from '../../update/state'
 import { programUrl, runUpdate } from '../../update/update'
+import { TEST_RELEASE_KEYS, testSignature } from './signed-release'
 import { type FakeService, type FakeWorld, createWorld, fakeService } from '../install/test-support'
 
 const ARCH = 'arm64'
@@ -57,11 +58,13 @@ function macUpdateWorld(locked: readonly string[] = LOCKED, version = '0.2.0'): 
   const answers: Record<string, () => Response> = {
     [LATEST_RELEASE_URL]: () => new Response(JSON.stringify({ tag_name: `v${version}`, draft: false, prerelease: false })),
     [SUMS_URL.replace('v0.2.0', `v${version}`)]: () => new Response(`${sha(NEW_PROGRAM)}  ${ASSET}\n`),
+    [`${SUMS_URL.replace('v0.2.0', `v${version}`)}.sig`]: () => new Response(testSignature(version, `${sha(NEW_PROGRAM)}  ${ASSET}\n`)),
     [programUrl(version, ASSET)]: () => new Response(NEW_PROGRAM),
   }
   w.env = {
     ...w.env,
     arch: ARCH,
+    releaseKeys: TEST_RELEASE_KEYS,
     mode: { kind: 'program', binPath },
     service,
     keychain: keychain.api,

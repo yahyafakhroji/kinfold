@@ -7,6 +7,7 @@ import { posixOnly } from '../../../../test/platform-guards'
 import { RELEASE_BASE } from '../../install/self-install'
 import { STAGE_DIR, type StageDeps, readStageRecord, removeStaged, runStageTick, stageDecision, stagedProgram } from '../../update/stage'
 import { writeUpdateState } from '../../update/state'
+import { TEST_RELEASE_KEYS, testSignature } from './signed-release'
 
 const ASSET = 'kinfold-darwin-arm64'
 const T0 = 1_800_000_000_000
@@ -20,6 +21,7 @@ let logs: string[]
 
 const sumsFor = (version: string, bytes: Uint8Array = PROGRAM): Record<string, () => Response> => ({
   [`${RELEASE_BASE}/v${version}/SHA256SUMS`]: () => new Response(`${sha(bytes)}  ${ASSET}\n`),
+  [`${RELEASE_BASE}/v${version}/SHA256SUMS.sig`]: () => new Response(testSignature(version, `${sha(bytes)}  ${ASSET}\n`)),
   [`${RELEASE_BASE}/v${version}/${ASSET}`]: () => new Response(PROGRAM),
 })
 
@@ -29,6 +31,7 @@ function deps(extra: Partial<StageDeps> = {}): StageDeps {
     version: '0.5.0',
     platform: 'darwin',
     arch: 'arm64',
+    releaseKeys: TEST_RELEASE_KEYS,
     fetch: async (url) => {
       fetched.push(url)
       const route = routes[url]
@@ -63,7 +66,16 @@ test('a minor release is downloaded, checked and kept for a yes', async () => {
   const staged = stagedProgram(dir, 'darwin')
   expect(staged).toMatchObject({ version: '0.6.0', sha256: sha(PROGRAM) })
   expect(readFileSync(staged!.path)).toEqual(Buffer.from(PROGRAM))
-  expect(fetched).toEqual([`${RELEASE_BASE}/v0.6.0/SHA256SUMS`, `${RELEASE_BASE}/v0.6.0/${ASSET}`])
+  expect(fetched).toEqual([`${RELEASE_BASE}/v0.6.0/SHA256SUMS`, `${RELEASE_BASE}/v0.6.0/SHA256SUMS.sig`, `${RELEASE_BASE}/v0.6.0/${ASSET}`])
+})
+
+test('a release whose list is not signed for that version is not downloaded or kept', async () => {
+  routes[`${RELEASE_BASE}/v0.6.0/SHA256SUMS.sig`] = () => new Response(testSignature('0.5.9', `${sha(PROGRAM)}  ${ASSET}\n`))
+  known('0.6.0')
+  expect(await runStageTick(deps())).toBe('failed')
+  expect(stagedProgram(dir, 'darwin')).toBeNull()
+  expect(readStageRecord(dir).failure?.reason).toBe('the SHA256SUMS signature does not match this release')
+  expect(fetched).not.toContain(`${RELEASE_BASE}/v0.6.0/${ASSET}`)
 })
 
 posixOnly('file modes')('the staged program is 0700 in a 0700 folder', async () => {

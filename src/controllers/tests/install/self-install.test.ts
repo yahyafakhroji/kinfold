@@ -12,10 +12,11 @@ import { EXIT_OK, install } from '../../install/install'
 import { LAUNCHCTL, bootoutArgv } from '../../install/launch-agent'
 import type { ServiceControl } from '../../../resources/install-plan/ports'
 import { LaunchAgentService } from '../../install/service/launch-agent-service'
-import { PROGRAM_MODE, installProgram, parseSha256Sums, programInstallActions, releaseAssetName, releaseSumsUrl, verifyProgram } from '../../install/self-install'
+import { PROGRAM_MODE, checkProgram, installProgram, parseSha256Sums, programInstallActions, releaseAssetName, releaseSumsUrl, verifyProgram } from '../../install/self-install'
 import { posixProgramFiles } from '../../install/program-files'
 import { currentPlatform } from '../../../system/platform/platform'
 import { type FakeWorld, YES, countingService, createWorld, fakeService, snapshotTree, startWorldDaemon } from './test-support'
+import { TEST_RELEASE_KEYS, testSignature } from '../update/signed-release'
 import { uninstall } from '../../install/uninstall'
 import { posixOnly } from '../../../../test/platform-guards'
 
@@ -197,6 +198,41 @@ test('a program whose hash differs from SHA256SUMS stops before any change', asy
   const before = snapshotTree(w.home)
   expect(await install(w.env, installOptions(source, '0.4.0-rc.1'))).toBe(1)
   expect(w.out.at(-1)).toBe('install failed: program does not match the release checksums')
+  expect(snapshotTree(w.home)).toEqual(before)
+})
+
+/** A final version always reads GitHub, so the world's fetch stands in for its release. */
+function finalRelease(w: FakeWorld, sums: string, signature: string | null): void {
+  const url = `${GITHUB}/v0.4.0/SHA256SUMS`
+  const real = w.env.fetch
+  w.env = {
+    ...w.env,
+    releaseKeys: TEST_RELEASE_KEYS,
+    fetch: async (target, init) => {
+      if (target === url) return new Response(sums)
+      if (target === `${url}.sig`) return signature === null ? new Response('missing', { status: 404 }) : new Response(signature)
+      return real(target, init)
+    },
+  }
+}
+
+test('a final release whose list is signed for that version passes the check', async () => {
+  const { w, source, asset } = releaseWorld()
+  const sums = sumsLine(asset, sha(readFileSync(source)))
+  finalRelease(w, sums, testSignature('0.4.0', sums))
+  expect(await checkProgram(w.env, { source, dryRun: false, version: '0.4.0' })).toMatchObject({ check: true, expectedSha256: sha(readFileSync(source)) })
+})
+
+test.each([
+  ['no signature', () => null, 'the SHA256SUMS signature download answered 404; nothing was written'],
+  ['the signature of another version', (sums: string) => testSignature('0.3.9', sums), 'the SHA256SUMS signature does not match this release; nothing was written'],
+])('a final release with %s stops before any change', async (_name, signature, reason) => {
+  const { w, source, asset } = releaseWorld()
+  const sums = sumsLine(asset, sha(readFileSync(source)))
+  finalRelease(w, sums, signature(sums))
+  const before = snapshotTree(w.home)
+  expect(await install(w.env, installOptions(source, '0.4.0'))).toBe(1)
+  expect(w.out.at(-1)).toBe(`install failed: ${reason}`)
   expect(snapshotTree(w.home)).toEqual(before)
 })
 

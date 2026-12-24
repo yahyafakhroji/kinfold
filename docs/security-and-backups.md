@@ -19,7 +19,7 @@
   - Both are pinned to an exact version.
   - The hook, the MCP server and the daemon do not load clack, and a test enforces that.
   - Only the daemon's embedding worker loads ONNX Runtime.
-- **Checked downloads.** The curl and PowerShell installers, `kinfold install` and `kinfold update` refuse a program whose SHA-256 doesn't match the release's `SHA256SUMS`. The npm packages carry the same programs, published from CI with [npm provenance](https://docs.npmjs.com/generating-provenance-statements).
+- **Checked downloads.** The curl and PowerShell installers, `kinfold install` and `kinfold update` refuse a program whose SHA-256 doesn't match the release's `SHA256SUMS`. `kinfold install` and `kinfold update` also check that the list was signed for that version with the release key, whose public half is built into the program. The curl and PowerShell installers are downloaded from the same release and can't check that for you, so a first install relies on GitHub. The npm packages carry the same programs, published from CI with [npm provenance](https://docs.npmjs.com/generating-provenance-statements).
 
 What leaves your machine: session text goes to the observer model you chose (nothing leaves when that model runs on this machine), and observation text goes to OpenRouter for embeddings only if you choose OpenRouter as the embedder. The local model and a local LLM server keep it on this machine. A device joined to a [hub](central-hub.md) sends its captures there, after redaction. Unless you set [updates](updates.md) to `off`, the daemon also asks GitHub once a day for the latest release.
 
