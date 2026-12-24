@@ -29,8 +29,10 @@ function codeFor(auth: DashboardAuth, lease: string = LEASE): string {
 test('a login code works once', () => {
   const auth = createDashboardAuth()
   const code = codeFor(auth)
-  const session = auth.redeemCode(code)
+  const { session, pageKey } = auth.redeemCode(code)!
   expect(session).toMatch(/^[A-Za-z0-9_-]{43}$/)
+  expect(pageKey).toMatch(/^[A-Za-z0-9_-]{43}$/)
+  expect(pageKey).not.toBe(session)
   expect(auth.hasSession(session)).toBe(true)
   expect(auth.redeemCode(code)).toBeNull()
 })
@@ -61,8 +63,8 @@ test('a wrong or malformed code is refused and burns nothing else', () => {
 test('sessions last 12 h, end on sign-out, and only the live secret counts', () => {
   const time = clock()
   const auth = createDashboardAuth(time.now)
-  const session = auth.redeemCode(codeFor(auth))!
-  const other = auth.redeemCode(codeFor(auth))!
+  const session = auth.redeemCode(codeFor(auth))!.session
+  const other = auth.redeemCode(codeFor(auth))!.session
   expect(auth.hasSession(null)).toBe(false)
   expect(auth.hasSession('A'.repeat(43))).toBe(false)
   auth.endSession(other)
@@ -80,10 +82,24 @@ test('outstanding codes are capped; the oldest goes first', () => {
   expect(auth.redeemCode(codes.at(-1)!)).not.toBeNull()
 })
 
+describe('page keys: the session cookie counts only with the key its own page keeps', () => {
+  test('a key belongs to its session, and ends with it', () => {
+    const auth = createDashboardAuth()
+    const mine = auth.redeemCode(codeFor(auth))!
+    const other = auth.redeemCode(codeFor(auth))!
+    expect(auth.hasPageKey(mine.session, mine.pageKey)).toBe(true)
+    for (const wrong of [null, '', '1', mine.session, other.pageKey]) expect(auth.hasPageKey(mine.session, wrong)).toBe(false)
+    expect(auth.hasPageKey(null, mine.pageKey)).toBe(false)
+    auth.endSession(mine.session)
+    expect(auth.hasPageKey(mine.session, mine.pageKey)).toBe(false)
+    expect(auth.hasPageKey(other.session, other.pageKey)).toBe(true)
+  })
+})
+
 describe('download tickets: one file, once, for the session that asked', () => {
   test('a ticket opens its own file once', () => {
     const auth = createDashboardAuth()
-    const session = auth.redeemCode(codeFor(auth))!
+    const session = auth.redeemCode(codeFor(auth))!.session
     const issued = auth.issueDownload(session, '/backup')!
     expect(issued).toEqual({ ticket: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/), expiresInMs: DOWNLOAD_TICKET_TTL_MS })
     expect(auth.redeemDownload(session, '/backup', issued.ticket)).toBe(true)
@@ -92,8 +108,8 @@ describe('download tickets: one file, once, for the session that asked', () => {
 
   test('another session, another file, a wrong ticket and none open nothing', () => {
     const auth = createDashboardAuth()
-    const session = auth.redeemCode(codeFor(auth))!
-    const other = auth.redeemCode(codeFor(auth))!
+    const session = auth.redeemCode(codeFor(auth))!.session
+    const other = auth.redeemCode(codeFor(auth))!.session
     const issue = (): string => auth.issueDownload(session, '/backup')!.ticket
     expect(auth.redeemDownload(other, '/backup', issue())).toBe(false)
     expect(auth.redeemDownload(session, '/dashboard/daemon-log', issue())).toBe(false)
@@ -105,7 +121,7 @@ describe('download tickets: one file, once, for the session that asked', () => {
   test('a ticket expires, ends with its session, and the oldest goes past the cap', () => {
     const time = clock()
     const auth = createDashboardAuth(time.now)
-    const session = auth.redeemCode(codeFor(auth))!
+    const session = auth.redeemCode(codeFor(auth))!.session
     const late = auth.issueDownload(session, '/backup')!.ticket
     time.advance(DOWNLOAD_TICKET_TTL_MS)
     expect(auth.redeemDownload(session, '/backup', late)).toBe(false)
@@ -138,7 +154,7 @@ describe('leases: the dashboard is open only while a kinfold dashboard command h
     const time = clock()
     const auth = createDashboardAuth(time.now)
     expect(auth.holdLease(LEASE, 'live')).toEqual({ ttlMs: LIVE_LEASE_TTL_MS })
-    const session = auth.redeemCode(auth.issueCode(LEASE)!.code)!
+    const session = auth.redeemCode(auth.issueCode(LEASE)!.code)!.session
     time.advance(LIVE_LEASE_TTL_MS - 1)
     auth.holdLease(LEASE, 'live')
     time.advance(LIVE_LEASE_TTL_MS - 1)
@@ -153,7 +169,7 @@ describe('leases: the dashboard is open only while a kinfold dashboard command h
     const time = clock()
     const auth = createDashboardAuth(time.now)
     auth.holdLease(LEASE, 'live')
-    const session = auth.redeemCode(auth.issueCode(LEASE)!.code)!
+    const session = auth.redeemCode(auth.issueCode(LEASE)!.code)!.session
     time.advance(3_600_000)
     expect(auth.hasSession(session)).toBe(false)
     auth.holdLease(LEASE, 'live')
@@ -164,8 +180,8 @@ describe('leases: the dashboard is open only while a kinfold dashboard command h
     const auth = createDashboardAuth()
     auth.holdLease(LEASE, 'live')
     auth.holdLease(OTHER_LEASE, 'live')
-    const mine = auth.redeemCode(auth.issueCode(LEASE)!.code)!
-    const theirs = auth.redeemCode(auth.issueCode(OTHER_LEASE)!.code)!
+    const mine = auth.redeemCode(auth.issueCode(LEASE)!.code)!.session
+    const theirs = auth.redeemCode(auth.issueCode(OTHER_LEASE)!.code)!.session
     expect(auth.releaseLease(LEASE)).toBe(1)
     expect(auth.hasSession(mine)).toBe(false)
     expect(auth.hasSession(theirs)).toBe(true)
@@ -190,7 +206,7 @@ describe('leases: the dashboard is open only while a kinfold dashboard command h
     const auth = createDashboardAuth(time.now)
     expect(auth.holdLease(LEASE, 'print')).toEqual({ ttlMs: PRINT_LEASE_TTL_MS })
     auth.holdLease(OTHER_LEASE, 'live')
-    const printed = auth.redeemCode(auth.issueCode(LEASE)!.code)!
+    const printed = auth.redeemCode(auth.issueCode(LEASE)!.code)!.session
     expect(auth.closePrintLeases()).toBe(1)
     expect(auth.hasSession(printed)).toBe(false)
     expect(auth.isOpen()).toBe(true)
@@ -216,7 +232,7 @@ describe('pending sign-ins: the page claims what the command offered, with the c
     const auth = createDashboardAuth()
     auth.holdLease(LEASE, 'live')
     expect(auth.offerSignIn(LEASE, digestOf(CLAIM))).toEqual({ expiresInMs: PENDING_SIGN_IN_TTL_MS })
-    const session = auth.claimSignIn(CLAIM)
+    const session = auth.claimSignIn(CLAIM)!.session
     expect(session).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(auth.hasSession(session)).toBe(true)
     expect(auth.claimSignIn(CLAIM)).toBeNull()
@@ -227,7 +243,7 @@ describe('pending sign-ins: the page claims what the command offered, with the c
     auth.holdLease(LEASE, 'live')
     auth.offerSignIn(LEASE, digestOf(CLAIM))
     for (const guess of [null, '', OTHER_CLAIM, digestOf(CLAIM), `${CLAIM}x`, CLAIM.slice(1)]) expect(auth.claimSignIn(guess)).toBeNull()
-    expect(auth.claimSignIn(CLAIM)).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(auth.claimSignIn(CLAIM)).not.toBeNull()
   })
 
   test('the daemon is given the digest only: an offer naming anything else is refused', () => {
@@ -267,8 +283,8 @@ describe('pending sign-ins: the page claims what the command offered, with the c
     auth.offerSignIn(LEASE, digestOf(CLAIM))
     auth.offerSignIn(OTHER_LEASE, digestOf(OTHER_CLAIM))
     expect(auth.claimSignIn(REPLACED_CLAIM)).toBeNull()
-    const mine = auth.claimSignIn(CLAIM)!
-    const theirs = auth.claimSignIn(OTHER_CLAIM)!
+    const mine = auth.claimSignIn(CLAIM)!.session
+    const theirs = auth.claimSignIn(OTHER_CLAIM)!.session
     expect(auth.claimSignIn(OTHER_CLAIM)).toBeNull()
     auth.releaseLease(OTHER_LEASE)
     expect(auth.hasSession(theirs)).toBe(false)
@@ -283,9 +299,9 @@ describe('a session whose own command ended reads as closed, even while another 
     auth.holdLease(LEASE, 'live')
     auth.holdLease(OTHER_LEASE, 'print')
     auth.offerSignIn(LEASE, digestOf(CLAIM))
-    const released = auth.claimSignIn(CLAIM)!
+    const released = auth.claimSignIn(CLAIM)!.session
     auth.offerSignIn(OTHER_LEASE, digestOf(OTHER_CLAIM))
-    const live = auth.claimSignIn(OTHER_CLAIM)!
+    const live = auth.claimSignIn(OTHER_CLAIM)!.session
     expect(auth.sessionState(released)).toBe('live')
     auth.releaseLease(LEASE)
     expect(auth.isOpen()).toBe(true)
@@ -295,7 +311,7 @@ describe('a session whose own command ended reads as closed, even while another 
     expect(auth.sessionState(null)).toBe('none')
     auth.holdLease(LEASE, 'live')
     auth.offerSignIn(LEASE, digestOf(CLAIM))
-    const lapsing = auth.claimSignIn(CLAIM)!
+    const lapsing = auth.claimSignIn(CLAIM)!.session
     time.advance(LIVE_LEASE_TTL_MS)
     expect(auth.sessionState(lapsing)).toBe('closed')
     auth.endSession(live)
@@ -311,9 +327,11 @@ describe('sessions kept in the data folder', () => {
   test('a session issued before a daemon restart still works after it, with the same expiry', () => {
     const time = clock()
     const before = createDashboardAuth(time.now, fileSessionStore(dir))
-    const session = before.redeemCode(codeFor(before))!
+    const { session, pageKey } = before.redeemCode(codeFor(before))!
     const after = createDashboardAuth(time.now, fileSessionStore(dir))
     expect(after.hasSession(session)).toBe(true)
+    expect(after.hasPageKey(session, pageKey)).toBe(true)
+    expect(readFileSync(join(dir, DASHBOARD_SESSIONS_FILE), 'utf8')).not.toContain(pageKey)
     time.advance(SESSION_TTL_MS)
     expect(after.hasSession(session)).toBe(false)
   })
@@ -321,8 +339,8 @@ describe('sessions kept in the data folder', () => {
   test('sign-out survives a restart, and the file is 0600 and never holds the secret', () => {
     const time = clock()
     const before = createDashboardAuth(time.now, fileSessionStore(dir))
-    const kept = before.redeemCode(codeFor(before))!
-    const ended = before.redeemCode(codeFor(before))!
+    const kept = before.redeemCode(codeFor(before))!.session
+    const ended = before.redeemCode(codeFor(before))!.session
     before.endSession(ended)
     const after = createDashboardAuth(time.now, fileSessionStore(dir))
     expect(after.hasSession(ended)).toBe(false)
@@ -336,7 +354,7 @@ describe('sessions kept in the data folder', () => {
     const time = clock()
     const before = createDashboardAuth(time.now, fileSessionStore(dir))
     before.holdLease(LEASE, 'live')
-    const session = before.redeemCode(before.issueCode(LEASE)!.code)!
+    const session = before.redeemCode(before.issueCode(LEASE)!.code)!.session
     time.advance(5_000)
     before.holdLease(LEASE, 'live')
     before.flush()
@@ -357,12 +375,23 @@ describe('sessions kept in the data folder', () => {
   test('a released lease stays released after a restart', () => {
     const before = createDashboardAuth(() => 1_000_000, fileSessionStore(dir))
     before.holdLease(LEASE, 'live')
-    const session = before.redeemCode(before.issueCode(LEASE)!.code)!
+    const session = before.redeemCode(before.issueCode(LEASE)!.code)!.session
     before.releaseLease(LEASE)
     const after = createDashboardAuth(() => 1_000_000, fileSessionStore(dir))
     expect(after.isOpen()).toBe(false)
     after.holdLease(LEASE, 'live')
     expect(after.hasSession(session)).toBe(false)
+  })
+
+  test('a session from before page keys reads as closed, and the lease that made it stays open', () => {
+    const session = 's'.repeat(43)
+    const rows = { sessions: [[digestOf(session), 2_000_000, LEASE]], leases: [[LEASE, 2_000_000, 'print']] }
+    writeFileSync(join(dir, DASHBOARD_SESSIONS_FILE), JSON.stringify(rows))
+    const auth = createDashboardAuth(() => 1_000_000, fileSessionStore(dir))
+    expect(auth.hasSession(session)).toBe(false)
+    expect(auth.sessionState(session)).toBe('closed')
+    expect(auth.isOpen()).toBe(true)
+    expect(auth.issueCode(LEASE)).not.toBeNull()
   })
 
   test('a missing, damaged or oversized file starts with no sessions', () => {

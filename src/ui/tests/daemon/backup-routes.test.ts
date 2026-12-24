@@ -8,7 +8,7 @@ import { readBackupRecord } from '../../../resources/backup/record'
 import { applyRestore, inspectBackup, replacedPath, stageSnapshot, stagingDir } from '../../../resources/backup/restore'
 import { snapshotInto } from '../../../resources/backup/snapshot'
 import { templateStore } from '../../../resources/tests/backup/store-templates.test-support'
-import { type DashboardRig, startRig } from '../../../controllers/tests/dashboard/test-support'
+import { type DashboardRig, pageHeaders, startRig } from '../../../controllers/tests/dashboard/test-support'
 import { type RecordingKeyStore, recordingKeyStore } from '../../../controllers/tests/install/test-support'
 import { PROJECT_A, seedMcpObservation, seedMcpSession } from '../../../controllers/tests/mcp/test-support'
 import { DB_KEY_REF, DB_KEY_REPLACED_REF } from '../../../resources/secrets/credentials'
@@ -328,7 +328,7 @@ test('a restore inside the daemon: the session survives, the store is replaced, 
   const source = await backupFile({ titles: ['from the backup'] })
   const code = encodeRecoveryCode(source.key!)
   const cookie = await rig.login()
-  const page = { cookie, origin: rig.origin, 'x-sam-request': '1' }
+  const page = { cookie, ...pageHeaders(rig.origin, cookie) }
   const sent = await upload(rig, readFileSync(source.file), page)
   expect(sent.status).toBe(200)
   const { upload: id } = (await sent.json()) as { upload: string }
@@ -341,7 +341,7 @@ test('a restore inside the daemon: the session survives, the store is replaced, 
   expect(status.lines.join('\n')).toContain(replacedPath(join(dataDir, DB_FILE)))
 
   // The same cookie still works, and reads the restored memory.
-  const after = await titlesOver(rig, { cookie })
+  const after = await titlesOver(rig, page)
   expect(after).toContain('from the backup')
   expect(after).not.toContain('mine')
   expect(keyStore.values.get(DB_KEY_REF)).toBe(source.key!)
@@ -504,13 +504,13 @@ test('GET /restore/status says when the last backup was made, for the overview',
 test('POST /restore/undo switches back inside the daemon: the session survives and the stores change places', async () => {
   const { rig, dataDir, keyStore, key, sourceKey } = await restoredBox()
   const cookie = await rig.login()
-  expect(await titlesOver(rig, { cookie })).toContain('from the backup')
+  expect(await titlesOver(rig, { cookie, ...pageHeaders(rig.origin, cookie) })).toContain('from the backup')
   const started = await rig.page('POST', '/restore/undo', { cookie })
   expect(started.status).toBe(202)
   const status = await settled(rig)
   expect(status).toMatchObject({ state: 'done', error: null })
   expect(status.lines.join('\n')).toContain('switched back')
-  const after = await titlesOver(rig, { cookie })
+  const after = await titlesOver(rig, { cookie, ...pageHeaders(rig.origin, cookie) })
   expect(after).toContain('mine')
   expect(after).not.toContain('from the backup')
   expect(keyStore.values.get(DB_KEY_REF)).toBe(key!)

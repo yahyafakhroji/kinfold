@@ -13,18 +13,18 @@ const LEASE = 'L'.repeat(43)
 test('lease renewals and the page state check are not activity; a page request still is', async () => {
   const auth = createDashboardAuth()
   auth.holdLease(LEASE, 'live')
-  const secret = auth.redeemCode(auth.issueCode(LEASE)!.code)!
+  const signedIn = auth.redeemCode(auth.issueCode(LEASE)!.code)!
   let activity = 0
   const deps = { port: PORT, token: TOKEN, auth, log: () => {}, onActivity: () => { activity += 1 } } as unknown as ServerDeps
   const send = (method: string, path: string, headers: Record<string, string>, body?: unknown): Promise<Response> =>
     handleRequest(new Request(`http://127.0.0.1:${PORT}${path}`, { method, headers: { host: `127.0.0.1:${PORT}`, ...headers }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) }), PORT, deps)
   const bearer = { authorization: `Bearer ${TOKEN}` }
-  const cookie = { cookie: sessionCookie(secret).split(';')[0]! }
+  const page = { cookie: sessionCookie(signedIn.session).split(';')[0]!, 'x-sam-request': signedIn.pageKey }
 
   expect((await send('PUT', `/dashboard/lease/${LEASE}`, bearer, { mode: 'live' })).status).toBe(200)
-  expect((await send('GET', '/dashboard/state', cookie)).status).toBe(204)
+  expect((await send('GET', '/dashboard/state', page)).status).toBe(204)
   expect((await send('DELETE', `/dashboard/lease/${'N'.repeat(43)}`, bearer)).status).toBe(200)
   expect(activity).toBe(0)
-  expect((await send('GET', '/dashboard/', cookie)).status).toBe(200)
+  expect((await send('GET', '/dashboard/', page)).status).toBe(200)
   expect(activity).toBe(1)
 })
