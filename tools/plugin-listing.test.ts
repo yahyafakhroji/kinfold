@@ -139,3 +139,13 @@ describe('stamping the plugin version', () => {
     expect(stampSkill(skill, version)).toBe(skill)
   })
 })
+
+describe('npm listing', () => {
+  test('the package names its registry entry and the words people search for', () => {
+    const pkg = readJson<{ mcpName?: string; keywords?: string[]; dependencies?: unknown }>('npm/kinfold/package.json')
+    // The MCP Registry compares this with the entry's name to the letter, in the GitHub login's exact case.
+    expect(pkg.mcpName).toBe('io.github.yahyafakhroji/kinfold')
+    for (const word of ['agent-memory', 'claude-code', 'codex', 'mcp', 'mcp-server', 'local-first']) expect(pkg.keywords).toContain(word)
+    expect(pkg.dependencies).toBeUndefined()
+  })
+})
