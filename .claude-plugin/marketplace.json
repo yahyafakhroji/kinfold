@@ -1,0 +1,12 @@
+{
+  "name": "kinfold",
+  "owner": { "name": "Yahya Fakhroji" },
+  "description": "Kinfold, a shared memory for coding agents, encrypted on your own machines.",
+  "plugins": [
+    {
+      "name": "kinfold",
+      "source": "./claude-plugin",
+      "description": "Sets up Kinfold: shows what the installer would change, then gives you the command to run."
+    }
+  ]
+}
