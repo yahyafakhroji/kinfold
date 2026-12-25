@@ -5,10 +5,11 @@
 // server, and a second copy would capture every event twice.
 
 import { describe, expect, test } from 'bun:test'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { PLUGIN_DIR, SKILL_PATH, pinnedVersions } from './plugin-listing'
+import { MANIFEST_PATH, PLUGIN_DIR, SKILL_PATH, pinnedVersions, stampPluginVersion, stampSkill } from './plugin-listing'
 
 const ROOT = join(import.meta.dir, '..')
 
@@ -84,5 +85,57 @@ describe('plugin listing', () => {
   test('pinnedVersions reads release and prerelease versions', () => {
     expect(pinnedVersions('npx -y kinfold@0.7.3 install, then kinfold@0.8.0-beta.1')).toEqual(['0.7.3', '0.8.0-beta.1'])
     expect(pinnedVersions('npx kinfold install')).toEqual([])
+  })
+})
+
+describe('stamping the plugin version', () => {
+  const SKILL = 'Run `npx -y kinfold@0.7.3 install --dry-run --yes`.\nThen `npx -y kinfold@0.7.3 install`.\nIf npm answers that version 0.7.3 does not exist, wait.\n'
+
+  test('stampSkill moves every mention to the new version', () => {
+    const next = stampSkill(SKILL, '0.8.0')
+    expect(pinnedVersions(next)).toEqual(['0.8.0', '0.8.0'])
+    expect(next).toContain('that version 0.8.0 does not exist')
+    expect(next).not.toContain('0.7.3')
+  })
+
+  test('stampSkill takes a prerelease whole and leaves none of the old one', () => {
+    const beta = stampSkill(SKILL, '0.8.0-beta.1')
+    expect(pinnedVersions(beta)).toEqual(['0.8.0-beta.1', '0.8.0-beta.1'])
+    expect(beta).toContain('that version 0.8.0-beta.1 does not exist')
+    expect(pinnedVersions(stampSkill(beta, '0.8.0'))).toEqual(['0.8.0', '0.8.0'])
+    expect(stampSkill(beta, '0.8.0')).not.toContain('beta')
+  })
+
+  test('stampSkill keeps the sentence end after a version', () => {
+    expect(stampSkill('Use kinfold@0.7.3. Then stop.', '0.8.0')).toBe('Use kinfold@0.8.0. Then stop.')
+  })
+
+  test('stampSkill refuses a skill that names no version', () => {
+    expect(() => stampSkill('Run `npx kinfold install`.', '0.8.0')).toThrow('nothing to stamp')
+  })
+
+  test('stampPluginVersion writes the skill and the manifest once, then reports no change', () => {
+    const root = mkdtempSync(join(tmpdir(), 'kinfold-plugin-'))
+    try {
+      mkdirSync(join(root, 'claude-plugin/skills/setup'), { recursive: true })
+      mkdirSync(join(root, 'claude-plugin/.claude-plugin'), { recursive: true })
+      writeFileSync(join(root, 'package.json'), JSON.stringify({ version: '0.8.0' }))
+      writeFileSync(join(root, SKILL_PATH), SKILL)
+      writeFileSync(join(root, MANIFEST_PATH), `${JSON.stringify({ name: 'kinfold', version: '0.7.3', license: 'Apache-2.0' }, null, 2)}\n`)
+      expect(stampPluginVersion(root)).toBe(true)
+      expect(pinnedVersions(readFileSync(join(root, SKILL_PATH), 'utf8'))).toEqual(['0.8.0', '0.8.0'])
+      const manifest = readFileSync(join(root, MANIFEST_PATH), 'utf8')
+      expect(JSON.parse(manifest)).toEqual({ name: 'kinfold', version: '0.8.0', license: 'Apache-2.0' })
+      expect(manifest.endsWith('}\n')).toBe(true)
+      expect(stampPluginVersion(root)).toBe(false)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  test('the checked-in skill and manifest already name the package version', () => {
+    const { version } = readJson<{ version: string }>('package.json')
+    const skill = readFileSync(join(ROOT, SKILL_PATH), 'utf8')
+    expect(stampSkill(skill, version)).toBe(skill)
   })
 })

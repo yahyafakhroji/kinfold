@@ -117,6 +117,8 @@ jobs:
           head="changeset-release/$BRANCH"
           git switch -C "$head"
           bunx changeset version
+          # /kinfold:setup and the plugin manifest name one exact release; move them with the version.
+          bun tools/plugin-listing.ts stamp
           NEXT=$(node -p "require('./package.json').version")
           {
             echo "Merging this releases Kinfold $NEXT: the version workflow tags v$NEXT and release.yml builds, smoke-tests and publishes it."
