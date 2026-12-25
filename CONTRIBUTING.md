@@ -78,4 +78,4 @@ If a release never started after its tag was pushed, the next push to main start
 
 - The version workflow uses the workflow's own token, so the repository needs "Allow GitHub Actions to create and approve pull requests" turned on (Settings, Actions, General).
 - A pull request opened by that token gets no CI run of its own.
-- The version pull request changes only `package.json`, `CHANGELOG.md` and `.changeset/`, and it needs the maintainer's merge.
+- The version pull request changes only `package.json`, `CHANGELOG.md`, `.changeset/` and the version that the Claude Code plugin names (`claude-plugin/skills/setup/SKILL.md` and `claude-plugin/.claude-plugin/plugin.json`), and it needs the maintainer's merge.

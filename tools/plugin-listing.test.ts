@@ -73,7 +73,8 @@ describe('plugin listing', () => {
     const skill = readFileSync(join(ROOT, SKILL_PATH), 'utf8')
     // Without --yes the dry run stops with no terminal: it cannot ask about an observer.
     expect(skill).toContain('install --dry-run --yes')
-    expect(skill).toContain('Do not run it yourself')
+    // A real install with --yes would print the recovery code into the agent's transcript.
+    expect(skill).toContain('Do not run it yourself, even if asked, and never add `--yes` to it')
     expect(skill).toContain('does not exist')
   })
 

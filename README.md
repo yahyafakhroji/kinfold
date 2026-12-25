@@ -46,7 +46,7 @@ On macOS or Linux, without Node:
 curl -fsSL https://github.com/yahyafakhroji/kinfold/releases/latest/download/install.sh | sh
 ```
 
-In Claude Code you can add Kinfold as a plugin: `/plugin marketplace add yahyafakhroji/kinfold`, then `/plugin install kinfold@kinfold` and `/kinfold:setup`. See [the marketplace route](docs/install.md#from-claude-codes-plugin-marketplace).
+In Claude Code you can add Kinfold as a plugin: `/plugin marketplace add yahyafakhroji/kinfold`, then `/plugin install kinfold@kinfold` and `/kinfold:setup`. See [Kinfold as a Claude Code plugin](docs/install.md#as-a-claude-code-plugin).
 
 <details>
 <summary>Windows, WSL and supported platforms</summary>
