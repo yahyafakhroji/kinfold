@@ -1,6 +1,6 @@
 {
   "name": "kinfold",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "description": "Sets up Kinfold, a shared memory for coding agents. The plugin holds one setup command and no hooks.",
   "author": { "name": "Yahya Fakhroji" },
   "homepage": "https://github.com/yahyafakhroji/kinfold",
