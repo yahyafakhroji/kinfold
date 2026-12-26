@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openTestDatabase } from '../sqlite/test-support'
+import { openTestDatabase, runMigrations } from '../sqlite/test-support'
 import { openStore } from '../../store/db'
 import { MIGRATIONS } from '../../store/schema'
 
@@ -16,7 +16,7 @@ test('migration 20 -> 21 gives every observer_settings row schedule default and 
   const dataDir = join(root, 'data')
   mkdirSync(dataDir, { recursive: true })
   const old = openTestDatabase(join(dataDir, 'memory.db'))
-  for (const sql of MIGRATIONS.slice(0, 20)) old.run(sql)
+  runMigrations(old, 20)
   old.run('PRAGMA user_version = 20')
   old.run("INSERT INTO observer_settings (host, provider, model, credential_ref, enabled, updated_at) VALUES ('claude-code', 'claude-cli', 'haiku', NULL, 1, 5)")
   old.run("INSERT INTO observer_settings (host, provider, model, credential_ref, enabled, updated_at) VALUES ('codex', 'openrouter', 'openrouter/auto', 'openrouter', 0, 6)")

@@ -10,7 +10,7 @@ import { fileState, maintenancePath, openEncrypted, openPlain } from '../../../r
 import type { Database } from '../../../resources/sqlite/types'
 import { DB_FILE } from '../../../resources/store/data-dir'
 import { type Store, openStore } from '../../../resources/store/db'
-import { LATEST_SCHEMA_VERSION, MIGRATIONS } from '../../../resources/store/schema'
+import { LATEST_SCHEMA_VERSION } from '../../../resources/store/schema'
 import { BackupError, type BackupErrorKind, extractSnapshot, readArchive, writeArchive } from '../../../resources/backup/archive'
 import { createBackup } from '../../../resources/backup/create'
 import { FAULT_POINTS, type FaultPoint, RestoreCrash, RestoreStranded, applyRestore, asidePath, inspectBackup, replacedPath, resumeRestore, stageSnapshot, stagingDir } from '../../../resources/backup/restore'
@@ -18,6 +18,7 @@ import { snapshotInto } from '../../../resources/backup/snapshot'
 import { templateStore } from '../../../resources/tests/backup/store-templates.test-support'
 import { diskSync } from '../../../system/fs/atomic'
 import { posixOnly } from '../../../../test/platform-guards'
+import { runMigrations } from '../../../resources/tests/sqlite/test-support'
 
 let root: string
 let serial = 0
@@ -209,7 +210,7 @@ describe('a restore that succeeds', () => {
     mkdirSync(dir, { recursive: true })
     const key = newDbKey()
     const old = openEncrypted(join(dir, DB_FILE), key, { create: true })
-    for (const sql of MIGRATIONS.slice(0, LATEST_SCHEMA_VERSION - 1)) old.run(sql)
+    runMigrations(old, LATEST_SCHEMA_VERSION - 1)
     old.run(`PRAGMA user_version = ${LATEST_SCHEMA_VERSION - 1}`)
     const archive = join(root, 'old.kfb')
     await createBackup({ dataDir: dir, dest: archive, snapshot: (path) => snapshotInto(old, path), version: '0.1.0', now: () => 1 })

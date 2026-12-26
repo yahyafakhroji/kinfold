@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openTestDatabase } from '../sqlite/test-support'
+import { openTestDatabase, runMigrations } from '../sqlite/test-support'
 import { openStore } from '../../store/db'
 import { MIGRATIONS } from '../../store/schema'
 
@@ -16,7 +16,7 @@ test('migration 21 -> 22 adds no fallback to any row or run and keeps enabled an
   const dataDir = join(root, 'data')
   mkdirSync(dataDir, { recursive: true })
   const old = openTestDatabase(join(dataDir, 'memory.db'))
-  for (const sql of MIGRATIONS.slice(0, 21)) old.run(sql)
+  runMigrations(old, 21)
   old.run('PRAGMA user_version = 21')
   old.run("INSERT INTO observer_settings (host, provider, model, credential_ref, enabled, schedule, updated_at) VALUES ('claude-code', 'claude-cli', 'haiku', NULL, 1, 'save', 5)")
   old.run("INSERT INTO observer_settings (host, provider, model, credential_ref, enabled, updated_at) VALUES ('codex', 'openrouter', 'openrouter/auto', 'openrouter', 0, 6)")

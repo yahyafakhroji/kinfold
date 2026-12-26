@@ -104,7 +104,7 @@ test('while the hub is down, captures stay queued, and they are sent once it is 
   startHub(port)
   answers['/central/capture'] = () => ({ status: 200, body: { stored: 2, duplicates: 0 } })
   // The next prompt finds the hub back, so the queue does not wait out the delay.
-  await relay.context(prompt('hi'))
+  await relay.context(patientPrompt('hi'))
   expect(await relay.forward()).toEqual({ sent: 2, failure: null })
   expect(spooled()).toEqual([])
 })
@@ -136,6 +136,11 @@ test('a batch the hub refuses stays queued', async () => {
 })
 
 const prompt = (text: string, cwd = '/work/app'): ContextRequest => ({ host: 'claude-code', cwd, hostSessionId: 's-1', channel: 'prompt', prompt: text })
+/**
+ * For a test about what the hub answers, not how long it took. OpenCode waits 1 s where Claude Code waits 200 ms, and
+ * a machine busy for most of 200 ms makes the relay ask nothing and say nothing.
+ */
+const patientPrompt = (text: string): ContextRequest => ({ ...prompt(text), host: 'opencode' })
 
 test('recall asks the hub for the resolved project, with the prompt redacted on this device first', async () => {
   answers['/central/context'] = () => ({ status: 200, body: { text: '<kinfold>x</kinfold>', observationIds: [9], tokens: 3 } })
@@ -196,7 +201,7 @@ test('a version gap is said with the side to update', async () => {
   await hub!.stop()
   hubVersion = '0.7.0'
   startHub(port)
-  const answer = await relay.context(prompt('hi'))
+  const answer = await relay.context(patientPrompt('hi'))
   expect(answer.display?.unavailable).toBe('kinfold · central memory unavailable: the hub runs Kinfold 0.7.0 and this device 0.6.0; update this device (kinfold update)')
   spool()
   expect(await relay.forward()).toMatchObject({ sent: 0, failure: 'version' })

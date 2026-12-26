@@ -2,11 +2,11 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openTestDatabase } from '../sqlite/test-support'
+import { openTestDatabase, runMigrations } from '../sqlite/test-support'
 import type { Database } from '../../sqlite/types'
 import { readOrCreateSecret } from '../../store/data-dir'
 import { type Store, migrate, openStore } from '../../store/db'
-import { LATEST_SCHEMA_VERSION, MIGRATIONS, MIGRATION_STEPS } from '../../store/schema'
+import { LATEST_SCHEMA_VERSION, MIGRATION_STEPS } from '../../store/schema'
 import { posixOnly } from '../../../../test/platform-guards'
 
 let root: string
@@ -82,7 +82,7 @@ posixOnly('file modes')('a secret file is created once at 0600 and read back unc
 
 test('a migration step that throws rolls back its SQL too: user_version and columns stay at the previous version', () => {
   const v6 = openTestDatabase(':memory:')
-  for (const sql of MIGRATIONS.slice(0, 6)) v6.run(sql)
+  runMigrations(v6, 6)
   v6.run('PRAGMA user_version = 6')
   const steps = MIGRATION_STEPS as Record<number, (db: Database) => void>
   const real = steps[7]!

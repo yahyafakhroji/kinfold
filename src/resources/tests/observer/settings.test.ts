@@ -6,8 +6,7 @@ import { type TempStore, openTempStore } from './test-support'
 import { ObserverError, observerMode } from '../../observer/types'
 import { openStore } from '../../store/db'
 import { listObserverSettings, upsertObserverSettings } from '../../store/observer-settings-store'
-import { MIGRATIONS } from '../../store/schema'
-import { openTestDatabase } from '../sqlite/test-support'
+import { openTestDatabase, runMigrations } from '../sqlite/test-support'
 
 let temp: TempStore
 beforeEach(() => {
@@ -149,7 +148,7 @@ test.each([20, 21])('listObserverSettings reads a schema-%i store, before the ne
   const old = openTestDatabase(join(dataDir, 'memory.db'))
   const row = { provider: 'openrouter', model: 'openrouter/auto', credentialRef: 'openrouter', enabled: true, updatedAt: 5 }
   try {
-    for (const sql of MIGRATIONS.slice(0, version)) old.run(sql)
+    runMigrations(old, version)
     old.run("INSERT INTO observer_settings (host, provider, model, credential_ref, enabled, updated_at) VALUES ('codex', 'openrouter', 'openrouter/auto', 'openrouter', 1, 5)")
     if (version >= 21) old.run("INSERT INTO observer_settings (host, provider, model, credential_ref, enabled, schedule, updated_at) VALUES ('cursor', 'openrouter', 'openrouter/auto', 'openrouter', 1, 'save', 5)")
     expect(listObserverSettings(old)).toEqual([

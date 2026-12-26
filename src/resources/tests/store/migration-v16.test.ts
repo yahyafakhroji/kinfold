@@ -2,9 +2,9 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openTestDatabase } from '../sqlite/test-support'
+import { openTestDatabase, runMigrations } from '../sqlite/test-support'
 import { openStore } from '../../store/db'
-import { LATEST_SCHEMA_VERSION, MIGRATIONS } from '../../store/schema'
+import { LATEST_SCHEMA_VERSION } from '../../store/schema'
 
 let root: string
 beforeEach(() => {
@@ -16,7 +16,7 @@ test('migration 15 -> 16 keeps every project as its own, with no first commit ye
   const dataDir = join(root, 'data')
   mkdirSync(dataDir, { recursive: true })
   const db = openTestDatabase(join(dataDir, 'memory.db'))
-  for (const sql of MIGRATIONS.slice(0, 15)) db.run(sql)
+  runMigrations(db, 15)
   db.run('PRAGMA user_version = 15')
   db.run("INSERT INTO projects (key, key_kind, display_name, created_at) VALUES ('org/repo', 'git-remote', 'repo', 1)")
   db.close()

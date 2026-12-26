@@ -26,6 +26,11 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
+/** Writes to the array it is given: a nudge goes out 100 ms after its event, and by then `logs` may be the next test's. */
+const logTo = (lines: string[]) => (line: string): void => {
+  lines.push(line)
+}
+
 interface FakeHost {
   ctx: OpenCodeSetupContext
   handlers: Map<string, Handler>
@@ -66,7 +71,7 @@ test('the entry file exports only a default { id, setup }', () => {
 
 test('tool, prompt and bus events reach the spool without changing the events OpenCode passed', async () => {
   const { ctx, handlers } = fakeHost()
-  createOpenCodePlugin({ dataDir: () => root, log: (line) => logs.push(line), sessionOwners: new Map() }).setup(ctx)
+  createOpenCodePlugin({ dataDir: () => root, log: logTo(logs), sessionOwners: new Map() }).setup(ctx)
 
   const inputs = [
     ['session.prompt', fixture('session.prompt')],
@@ -90,7 +95,7 @@ test('tool, prompt and bus events reach the spool without changing the events Op
 
 test('a session whose session.created was published before the instance subscribed still starts, once', async () => {
   const { ctx, handlers } = fakeHost()
-  createOpenCodePlugin({ dataDir: () => root, log: (line) => logs.push(line), sessionOwners: new Map() }).setup(ctx)
+  createOpenCodePlugin({ dataDir: () => root, log: logTo(logs), sessionOwners: new Map() }).setup(ctx)
   const text = fixture<{ created: number; location: { directory: string } }>('bus.session.text.ended')
   handlers.get('bus')!(text)
   handlers.get('bus')!(fixture('bus.session.execution.succeeded'))
@@ -107,7 +112,7 @@ test('instances for other directories ignore a shared bus envelope, so a session
   const [own, ...others] = hosts
   // Separate plugin objects sharing one registry, as separate module copies share globalThis.
   const sessionOwners = new Map<string, string>()
-  const plugin = (): ReturnType<typeof createOpenCodePlugin> => createOpenCodePlugin({ dataDir: () => root, log: (line) => logs.push(line), sessionOwners })
+  const plugin = (): ReturnType<typeof createOpenCodePlugin> => createOpenCodePlugin({ dataDir: () => root, log: logTo(logs), sessionOwners })
   plugin().setup(own!.ctx)
   others.forEach((host, i) => plugin().setup({ ...host.ctx, location: { directory: join(root, `other-${i}`) } }))
 
@@ -124,7 +129,7 @@ test('instances for other directories ignore a shared bus envelope, so a session
 
 test('a malformed event is logged and skipped, never thrown into OpenCode', () => {
   const { ctx, handlers } = fakeHost()
-  createOpenCodePlugin({ dataDir: () => root, log: (line) => logs.push(line), sessionOwners: new Map() }).setup(ctx)
+  createOpenCodePlugin({ dataDir: () => root, log: logTo(logs), sessionOwners: new Map() }).setup(ctx)
 
   expect(() => handlers.get('tool.execute.after')!({ nope: true })).not.toThrow()
   expect(logs).toHaveLength(1)
@@ -138,7 +143,7 @@ test('a subscribe() that hands back a stream is consumed too', async () => {
     yield* envelopes
   })()
   const { ctx } = fakeHost(() => stream)
-  createOpenCodePlugin({ dataDir: () => root, log: (line) => logs.push(line), sessionOwners: new Map() }).setup(ctx)
+  createOpenCodePlugin({ dataDir: () => root, log: logTo(logs), sessionOwners: new Map() }).setup(ctx)
   await flush()
 
   expect(spooledEvents().map((event) => event.kind)).toEqual(['session_start'])
@@ -146,7 +151,7 @@ test('a subscribe() that hands back a stream is consumed too', async () => {
 
 test('under the observer (KINFOLD_OBSERVER=1) setup registers no hooks and nothing reaches the spool', async () => {
   const { ctx, handlers } = fakeHost()
-  createOpenCodePlugin({ dataDir: () => root, log: (line) => logs.push(line), sessionOwners: new Map(), env: { KINFOLD_OBSERVER: '1' } }).setup(ctx)
+  createOpenCodePlugin({ dataDir: () => root, log: logTo(logs), sessionOwners: new Map(), env: { KINFOLD_OBSERVER: '1' } }).setup(ctx)
   expect([...handlers.keys()]).toEqual([])
   await flush()
   expect(spooledEvents()).toEqual([])
@@ -178,7 +183,7 @@ function countingFetcher(result: ContextResult | null | Error = PACK): { fetcher
 
 function setupWith(fetcher: ContextFetcher): Map<string, Handler> {
   const { ctx, handlers } = fakeHost()
-  createOpenCodePlugin({ dataDir: () => root, log: (line) => logs.push(line), sessionOwners: new Map(), fetchContext: fetcher }).setup(ctx)
+  createOpenCodePlugin({ dataDir: () => root, log: logTo(logs), sessionOwners: new Map(), fetchContext: fetcher }).setup(ctx)
   return handlers
 }
 
@@ -252,7 +257,7 @@ test('end to end with a daemon: the stored pack lands in the request and the inj
   const daemon: RunningDaemon = startDaemon({ dataDir, port: 0, fallbackDrainMs: 60_000, log: () => {} })
   try {
     const { ctx, handlers } = fakeHost()
-    createOpenCodePlugin({ dataDir: () => dataDir, log: (line) => logs.push(line), sessionOwners: new Map() }).setup({ ...ctx, location: { directory: root } })
+    createOpenCodePlugin({ dataDir: () => dataDir, log: logTo(logs), sessionOwners: new Map() }).setup({ ...ctx, location: { directory: root } })
     const event = contextEvent('ses_live')
     await handlers.get('session.context')!(event)
     expect(event.system.at(-1)!.text).toContain('[claude-code · 1m · tool-backed] Plugin reads the shared pack (#1)')
@@ -282,7 +287,7 @@ test('with the daemon down the context hook adds nothing, even when a stored pac
     store.db.close()
   }
   const { ctx, handlers } = fakeHost()
-  createOpenCodePlugin({ dataDir: () => dataDir, log: (line) => logs.push(line), sessionOwners: new Map() }).setup({ ...ctx, location: { directory: root } })
+  createOpenCodePlugin({ dataDir: () => dataDir, log: logTo(logs), sessionOwners: new Map() }).setup({ ...ctx, location: { directory: root } })
   const event = contextEvent('ses_down')
   const before = structuredClone(event.system)
   await handlers.get('session.context')!(event)
@@ -305,7 +310,7 @@ test('with a fake daemon up the context hook adds the pack it answers', async ()
   writeFileSync(join(dataDir, 'daemon.json'), JSON.stringify({ pid: process.pid, port: server.port }))
   try {
     const { ctx, handlers } = fakeHost()
-    createOpenCodePlugin({ dataDir: () => dataDir, log: (line) => logs.push(line), sessionOwners: new Map() }).setup({ ...ctx, location: { directory: root } })
+    createOpenCodePlugin({ dataDir: () => dataDir, log: logTo(logs), sessionOwners: new Map() }).setup({ ...ctx, location: { directory: root } })
     const event = contextEvent('ses_fake')
     await handlers.get('session.context')!(event)
     expect(event.system.at(-1)).toEqual({ type: 'text', text: '<kinfold>pack for ses_fake</kinfold>' })
