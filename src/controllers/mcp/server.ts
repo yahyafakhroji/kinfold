@@ -10,9 +10,13 @@
 // daemon for semantic matches too (src/controllers/mcp/semantic-client.ts) and falls
 // back to keyword-only when the daemon is down or slow.
 
-import { resolveDataDir } from '../../resources/store/data-dir'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import { installedProgramPath, isCompiledProgram } from '../../resources/install-plan/entry'
+import { DB_FILE, resolveDataDir } from '../../resources/store/data-dir'
 import { applyDataDirFlag } from '../../resources/store/data-dir-flag'
 import { DAEMON_GIT_TIMEOUT_MS, type GitRunner, GitTimeoutError, gitRunnerWithTimeout, resolveProjectKey } from '../../resources/store/project-key'
+import { readEnv } from '../../system/env-names'
 import { requireDirect } from '../../system/http/direct'
 import { currentPlatform } from '../../system/platform/platform'
 import { mcpToolCallerFor } from '../wsl/mcp-backend'
@@ -20,6 +24,7 @@ import { MAX_LINE_CHARS, handleLine, oversizeReply } from './protocol'
 import { type ReadReporter, createReadReporter, hostFromEnv } from '../../resources/reads/read-reporter'
 import { type MemoryReader, openMemoryReader } from '../../resources/store/reader'
 import { type SemanticClient, createSemanticClient } from './semantic-client'
+import { type StartMode, notInstalledCaller, startMode } from './start-mode'
 import type { ToolCaller } from './tools'
 
 export interface McpServerOptions {
@@ -142,16 +147,16 @@ export function failMcp(error: unknown): never {
   process.exit(1)
 }
 
-async function serveMcp(argv: readonly string[]): Promise<void> {
+async function serveMcp(argv: readonly string[], mode: StartMode = { kind: 'serve' }): Promise<void> {
   applyDataDirFlag(argv)
   const log = (line: string) => process.stderr.write(`kinfold-mcp: ${line}\n`)
   const dataDir = resolveDataDir()
   const host = hostFromEnv(process.env)
   const reporter = createReadReporter({ dataDir, host })
   const cwd = process.cwd()
-  const call = mcpToolCallerFor({ dataDir, cwd, platform: currentPlatform() }) ?? undefined
+  const call = mode.kind === 'not-installed' ? notInstalledCaller : mcpToolCallerFor({ dataDir, cwd, platform: currentPlatform() }) ?? undefined
   const server = createMcpServer({ dataDir, cwd, log, reporter, semantic: createSemanticClient({ dataDir }), ...(call !== undefined ? { call } : {}) })
-  log(`ready project=${server.projectKey === null ? 'unresolved' : 'resolved'} host=${host ?? 'unknown'}`)
+  log(`ready project=${server.projectKey === null ? 'unresolved' : 'resolved'} host=${host ?? 'unknown'}${mode.kind === 'not-installed' ? ' installed=no' : ''}`)
   try {
     await runStdio(server, Bun.stdin.stream(), (line) => {
       process.stdout.write(line)
@@ -163,10 +168,21 @@ async function serveMcp(argv: readonly string[]): Promise<void> {
   }
 }
 
+function currentStartMode(dataDir: string): StartMode {
+  return startMode({
+    compiled: isCompiledProgram(),
+    execPath: process.execPath,
+    installed: installedProgramPath(dataDir, process.platform),
+    handedOver: readEnv(process.env, 'MCP_HANDED_OVER') !== undefined,
+    hasMemory: existsSync(join(dataDir, DB_FILE)) || mcpToolCallerFor({ dataDir, cwd: process.cwd(), platform: currentPlatform() }) !== null,
+  })
+}
+
 /** The MCP entry when `kinfold mcp` runs it; a fatal error takes the same name-only path as the direct entry. */
 export async function runMcpServer(argv: readonly string[]): Promise<void> {
   try {
-    await serveMcp(argv)
+    applyDataDirFlag(argv)
+    await serveMcp(argv, currentStartMode(resolveDataDir()))
   } catch (error: unknown) {
     failMcp(error)
   }
