@@ -1,7 +1,7 @@
 {
   "name": "kinfold",
   "owner": { "name": "Yahya Fakhroji" },
-  "description": "Kinfold, a shared memory for coding agents, encrypted on your own machines.",
+  "description": "Shared memory for 22 coding agents, including Claude Code, Codex, Cursor and OpenCode. Tell one agent, and the next one already knows. Encrypted on your own machines.",
   "plugins": [
     {
       "name": "kinfold",
