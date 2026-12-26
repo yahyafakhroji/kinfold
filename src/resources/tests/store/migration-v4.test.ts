@@ -3,10 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { RULES_VERSION } from '../../redaction/rules'
-import { openTestDatabase } from '../sqlite/test-support'
+import { openTestDatabase, runMigrations } from '../sqlite/test-support'
 import { openStore } from '../../store/db'
 import { insertEvent } from '../../store/writes'
-import { LATEST_SCHEMA_VERSION, MIGRATIONS } from '../../store/schema'
+import { LATEST_SCHEMA_VERSION } from '../../store/schema'
 
 let root: string
 beforeEach(() => {
@@ -18,7 +18,7 @@ function v3Database(dataDir: string): void {
   mkdirSync(dataDir, { recursive: true })
   const v3 = openTestDatabase(join(dataDir, 'memory.db'))
   v3.run('PRAGMA journal_mode = WAL')
-  for (const sql of MIGRATIONS.slice(0, 3)) v3.run(sql)
+  runMigrations(v3, 3)
   v3.run('PRAGMA user_version = 3')
   v3.run("INSERT INTO projects (key, key_kind, display_name, created_at) VALUES ('org/repo', 'git-remote', 'repo', 1)")
   v3.run("INSERT INTO sessions (host, host_session_id, project_key, cwd, started_at, last_event_at) VALUES ('claude-code', 's', 'org/repo', '/w', 1, 2)")

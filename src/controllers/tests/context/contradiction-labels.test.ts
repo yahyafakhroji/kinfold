@@ -5,9 +5,8 @@ import { indexLine } from '../../mcp/format'
 import { ftsMatch } from '../../../resources/search/fts'
 import { openMemoryReader } from '../../../resources/store/reader'
 import { PROJECT, type TempStore, T0, openTempStore, seedSession } from '../../../resources/tests/observer/test-support'
-import { openTestDatabase } from '../../../resources/tests/sqlite/test-support'
+import { openTestDatabase, runMigrations } from '../../../resources/tests/sqlite/test-support'
 import { insertLinks, settleContradictions } from '../../../resources/store/observation-links'
-import { MIGRATIONS } from '../../../resources/store/schema'
 import { rebuildPack } from '../../../resources/context/packs'
 import { contradictionLabel } from '../../../resources/context/types'
 
@@ -82,7 +81,7 @@ test('the MCP reader still opens a v4 store that has no links table, reading the
   const dataDir = join(temp.root, 'v4')
   mkdirSync(dataDir, { recursive: true })
   const v4 = openTestDatabase(join(dataDir, 'memory.db'))
-  for (const sql of MIGRATIONS.slice(0, 4)) v4.run(sql)
+  runMigrations(v4, 4)
   v4.run('PRAGMA user_version = 4')
   v4.run("INSERT INTO projects (key, key_kind, display_name, created_at) VALUES ('p', 'path', 'p', 1)")
   v4.run("INSERT INTO observations (project_key, host, type, title, evidence, content_hash, occurred_at, created_at) VALUES ('p', 'h', 'discovery', 'gadget a', 'tool-verified', 'a', 1, 1)")

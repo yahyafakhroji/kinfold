@@ -3,12 +3,12 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { type TempStore, T0, openTempStore, seedEvent, seedSession, stateCounts } from '../observer/test-support'
-import { openTestDatabase } from '../sqlite/test-support'
+import { openTestDatabase, runMigrations } from '../sqlite/test-support'
 import { openStore, schemaVersionOf } from '../../store/db'
 import { clearFailedSafety, getSafety, listSafety, recordSafety } from '../../store/observer-safety-store'
 import { resetSafetyFailedEvents } from '../../store/observer-reset'
 import { finishRun, markFailed, startRun } from '../../store/observer-store'
-import { LATEST_SCHEMA_VERSION, MIGRATIONS } from '../../store/schema'
+import { LATEST_SCHEMA_VERSION } from '../../store/schema'
 
 let root: string
 let temp: TempStore
@@ -27,7 +27,7 @@ test('migration 9 -> 10 adds observer_safety and moves user_version forward to t
   const dataDir = join(root, 'data')
   mkdirSync(dataDir, { recursive: true })
   const v9 = openTestDatabase(join(dataDir, 'memory.db'))
-  for (const sql of MIGRATIONS.slice(0, 9)) v9.run(sql)
+  runMigrations(v9, 9)
   v9.run('PRAGMA user_version = 9')
   v9.run("INSERT INTO projects (key, key_kind, display_name, created_at) VALUES ('org/repo', 'git-remote', 'repo', 1)")
   v9.close()

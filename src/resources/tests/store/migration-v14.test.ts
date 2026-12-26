@@ -2,10 +2,10 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openTestDatabase } from '../sqlite/test-support'
+import { openTestDatabase, runMigrations } from '../sqlite/test-support'
 import { openStore } from '../../store/db'
 import { listObserverSettings, upsertObserverSettings } from '../../store/observer-settings-store'
-import { LATEST_SCHEMA_VERSION, MIGRATIONS } from '../../store/schema'
+import { LATEST_SCHEMA_VERSION } from '../../store/schema'
 
 let root: string
 beforeEach(() => {
@@ -17,7 +17,7 @@ function v13Database(dataDir: string): void {
   mkdirSync(dataDir, { recursive: true })
   const db = openTestDatabase(join(dataDir, 'memory.db'))
   db.run('PRAGMA journal_mode = WAL')
-  for (const sql of MIGRATIONS.slice(0, 13)) db.run(sql)
+  runMigrations(db, 13)
   db.run('PRAGMA user_version = 13')
   db.run("INSERT INTO observer_settings (host, provider, model, credential_ref, enabled, updated_at) VALUES ('opencode', 'openrouter', 'openrouter/auto', 'openrouter', 1, 5)")
   db.close()

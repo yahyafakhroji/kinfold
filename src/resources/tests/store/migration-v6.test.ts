@@ -2,11 +2,11 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openTestDatabase } from '../sqlite/test-support'
+import { openTestDatabase, runMigrations } from '../sqlite/test-support'
 import type { Database } from '../../sqlite/types'
 import { openStore } from '../../store/db'
 import { insertMcpRead, mcpReadsSince } from '../../store/mcp-read-store'
-import { LATEST_SCHEMA_VERSION, MIGRATIONS } from '../../store/schema'
+import { LATEST_SCHEMA_VERSION } from '../../store/schema'
 
 let root: string
 beforeEach(() => {
@@ -19,7 +19,7 @@ function v5Database(dataDir: string): void {
   mkdirSync(dataDir, { recursive: true })
   const v5 = openTestDatabase(join(dataDir, 'memory.db'))
   v5.run('PRAGMA journal_mode = WAL')
-  for (const sql of MIGRATIONS.slice(0, 5)) v5.run(sql)
+  runMigrations(v5, 5)
   v5.run('PRAGMA user_version = 5')
   v5.run("INSERT INTO projects (key, key_kind, display_name, created_at) VALUES ('org/repo', 'git-remote', 'repo', 1)")
   v5.run("INSERT INTO sessions (host, host_session_id, project_key, cwd, started_at, last_event_at) VALUES ('claude-code', 's', 'org/repo', '/w', 1, 2)")

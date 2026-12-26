@@ -3,9 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Database } from '../../sqlite/types'
-import { openTestDatabase } from '../sqlite/test-support'
+import { openTestDatabase, runMigrations } from '../sqlite/test-support'
 import { openStore } from '../../store/db'
-import { MIGRATIONS } from '../../store/schema'
 
 let root: string
 beforeEach(() => {
@@ -18,7 +17,7 @@ function v17Database(dataDir: string): void {
   mkdirSync(dataDir, { recursive: true })
   const db = openTestDatabase(join(dataDir, 'memory.db'))
   db.run('PRAGMA journal_mode = WAL')
-  for (const sql of MIGRATIONS.slice(0, 17)) db.run(sql)
+  runMigrations(db, 17)
   db.run('PRAGMA user_version = 17')
   db.run("INSERT INTO projects (key, key_kind, display_name, created_at) VALUES ('org/repo', 'git-remote', 'repo', 1), ('dev-abc123:/w/x', 'path', 'x', 1)")
   db.run(`INSERT INTO sessions (id, host, host_session_id, project_key, cwd, started_at, last_event_at) VALUES

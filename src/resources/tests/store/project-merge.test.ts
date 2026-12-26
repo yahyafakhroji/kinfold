@@ -5,8 +5,7 @@ import { recordInjection } from '../../store/context-store'
 import { backfillRoots, canonicalKey, listProjects, mergeProjects, planRootMerges, recentMerges, registerProject, splitProject } from '../../store/project-merge'
 import { upsertSession } from '../../store/writes'
 import { join } from 'node:path'
-import { openTestDatabase } from '../sqlite/test-support'
-import { MIGRATIONS } from '../../store/schema'
+import { openTestDatabase, runMigrations } from '../sqlite/test-support'
 
 const ROOT = 'a'.repeat(40)
 const OTHER_ROOT = 'b'.repeat(40)
@@ -120,7 +119,7 @@ test('the install output\'s plan reads a store from before first commits were ke
   const legacy = openTempStore('kinfold-project-merge-v15-')
   try {
     const db15 = openTestDatabase(join(legacy.root, 'v15.db'))
-    for (const sql of MIGRATIONS.slice(0, 15)) db15.run(sql)
+    runMigrations(db15, 15)
     db15.run("INSERT INTO projects (key, key_kind, display_name, created_at) VALUES ('github.com/me/shared-agent-memory', 'git-remote', 'shared-agent-memory', 1), ('github.com/me/kinfold', 'git-remote', 'kinfold', 2)")
     db15.run("INSERT INTO sessions (host, host_session_id, project_key, cwd, started_at, last_event_at) VALUES ('claude-code', 'a', 'github.com/me/shared-agent-memory', '/work/a', 1, 1), ('claude-code', 'b', 'github.com/me/kinfold', '/work/b', 2, 2)")
     expect(planRootMerges(db15, () => ROOT)).toEqual([{ fromKey: 'github.com/me/shared-agent-memory', intoKey: 'github.com/me/kinfold', from: 'shared-agent-memory', into: 'kinfold' }])

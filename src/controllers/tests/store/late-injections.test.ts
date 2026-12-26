@@ -9,13 +9,12 @@ import { join } from 'node:path'
 import { seedObservation } from '../../../resources/tests/context/test-support'
 import { injectedObservations } from '../../../resources/observer/injected'
 import { type TempStore, T0, openTempStore } from '../../../resources/tests/observer/test-support'
-import { openTestDatabase } from '../../../resources/tests/sqlite/test-support'
+import { openTestDatabase, runMigrations } from '../../../resources/tests/sqlite/test-support'
 import { watchRows } from '../../watch/reads'
 import { recordInjection, sessionDeliveries } from '../../../resources/store/context-store'
 import { contextCosts } from '../../../resources/store/impact-reads'
 import { injectedIdsSince } from '../../../resources/store/mcp-read-store'
 import { injectionDurations, injectionTotals } from '../../../resources/store/metrics-reads'
-import { MIGRATIONS } from '../../../resources/store/schema'
 import { sessionTurns } from '../../../resources/store/session-reads'
 import { insertPrompt, upsertProject, upsertSession } from '../../../resources/store/writes'
 
@@ -69,7 +68,7 @@ test('the read-only fallback can still read deliveries from a store from before 
   try {
     mkdirSync(root, { recursive: true })
     const db = openTestDatabase(join(root, 'memory.db'))
-    for (const sql of MIGRATIONS.slice(0, 12)) db.run(sql)
+    runMigrations(db, 12)
     db.run(`INSERT INTO injections (host, host_session_id, project_key, observation_ids, channel, tokens, occurred_at)
       VALUES ('claude-code', 'cc', 'org/late', '[4]', 'session_start', 5, 1)`)
     expect(sessionDeliveries(db, 'claude-code', 'cc')).toEqual({ sentIds: [4], firstAt: 1 })

@@ -2,9 +2,9 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { openTestDatabase } from '../sqlite/test-support'
+import { openTestDatabase, runMigrations } from '../sqlite/test-support'
 import { openStore } from '../../store/db'
-import { LATEST_SCHEMA_VERSION, MIGRATIONS } from '../../store/schema'
+import { LATEST_SCHEMA_VERSION } from '../../store/schema'
 import { embeddingInputs, vectorCounts } from '../../store/vector-store'
 
 let root: string
@@ -18,7 +18,7 @@ function v10Database(dataDir: string): void {
   mkdirSync(dataDir, { recursive: true })
   const v10 = openTestDatabase(join(dataDir, 'memory.db'))
   v10.run('PRAGMA journal_mode = WAL')
-  for (const sql of MIGRATIONS.slice(0, 10)) v10.run(sql)
+  runMigrations(v10, 10)
   v10.run('PRAGMA user_version = 10')
   v10.run("INSERT INTO projects (key, key_kind, display_name, created_at) VALUES ('org/repo', 'git-remote', 'repo', 1)")
   for (const id of [1, 2, 3]) {

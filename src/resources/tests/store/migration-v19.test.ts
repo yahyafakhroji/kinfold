@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { seedObservation } from '../context/test-support'
-import { openTestDatabase } from '../sqlite/test-support'
+import { openTestDatabase, runMigrations } from '../sqlite/test-support'
 import type { Database } from '../../sqlite/types'
 import { openStore } from '../../store/db'
 import { TURN_LAGS_SQL, turnLags } from '../../store/latency-reads'
@@ -30,7 +30,7 @@ test('migration 18 -> 19 adds both indexes to a database that already holds rows
   const dataDir = join(root, 'data')
   mkdirSync(dataDir, { recursive: true })
   const old = openTestDatabase(join(dataDir, 'memory.db'))
-  for (const sql of MIGRATIONS.slice(0, 18)) old.run(sql)
+  runMigrations(old, 18)
   old.run('PRAGMA user_version = 18')
   old.run("INSERT INTO projects (key, key_kind, display_name, created_at) VALUES ('/p', 'path', 'p', 1)")
   old.run("INSERT INTO sessions (id, host, host_session_id, project_key, cwd, started_at, last_event_at) VALUES (1, 'opencode', 's', '/p', '/p', 1, 1)")

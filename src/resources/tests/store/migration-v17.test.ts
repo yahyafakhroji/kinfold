@@ -3,10 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { seedObservation } from '../context/test-support'
-import { openTestDatabase } from '../sqlite/test-support'
+import { openTestDatabase, runMigrations } from '../sqlite/test-support'
 import { openStore } from '../../store/db'
 import { RECALL_INDEX, keywordCandidates, keywordIdsPlan } from '../../store/related-store'
-import { MIGRATIONS } from '../../store/schema'
 import { upsertProject, upsertSession } from '../../store/writes'
 
 let root: string
@@ -19,7 +18,7 @@ test('migration 16 -> 17 adds the index the keyword match filters through', () =
   const dataDir = join(root, 'data')
   mkdirSync(dataDir, { recursive: true })
   const db = openTestDatabase(join(dataDir, 'memory.db'))
-  for (const sql of MIGRATIONS.slice(0, 16)) db.run(sql)
+  runMigrations(db, 16)
   db.run('PRAGMA user_version = 16')
   db.close()
   const store = openStore(dataDir)
