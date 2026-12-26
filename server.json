@@ -5,13 +5,13 @@
   "description": "Search the memory your coding agents share on this machine. Run `npx kinfold install` first.",
   "websiteUrl": "https://hiyahya.dev/kinfold/",
   "repository": { "url": "https://github.com/yahyafakhroji/kinfold", "source": "github" },
-  "version": "0.7.4",
+  "version": "0.7.5",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "kinfold",
-      "version": "0.7.4",
+      "version": "0.7.5",
       "runtimeHint": "npx",
       "transport": { "type": "stdio" },
       "packageArguments": [{ "type": "positional", "value": "mcp" }]
