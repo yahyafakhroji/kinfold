@@ -33,6 +33,18 @@ describe('comparison page', () => {
     for (const [number, line] of sources) expect(`${number}. ${line}`).toMatch(/\]\(https:\/\/\S+\), read \d{4}-\d{2}-\d{2}\.$/)
   })
 
+  test('the sources are numbered from 1 with no gap, so Markdown shows the numbers the cells use', () => {
+    const numbers = [...text.matchAll(/^(\d+)\. /gm)].map((match) => Number(match[1]))
+    expect(numbers).toEqual(numbers.map((_, index) => index + 1))
+  })
+
+  test('each line under "Where the others are stronger" names its source', () => {
+    const section = text.split('## Where the others are stronger')[1]?.split('\n## ')[0] ?? ''
+    const bullets = section.split('\n').filter((line) => line.startsWith('- '))
+    expect(bullets.length).toBeGreaterThan(4)
+    for (const bullet of bullets) expect(bullet).toMatch(/<sup>\d+<\/sup>/)
+  })
+
   test('each relative link on the page points at a file that exists', () => {
     const targets = [...text.matchAll(/\]\((?!https?:|#)([^)#]+)(?:#[^)]*)?\)/g)].map((match) => match[1]!)
     expect(targets.length).toBeGreaterThan(3)
