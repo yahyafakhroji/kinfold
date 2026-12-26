@@ -59,10 +59,13 @@ Releases come from those files:
 
 1. Each merge to main opens or updates one pull request named `Version x.y.z`. It runs `changeset version`, which sets the version in `package.json` and writes `CHANGELOG.md`.
 2. The maintainer merges that pull request, and the merge tags `vx.y.z`. The release workflow builds every program, smoke-tests them on each OS against a GitHub prerelease, then promotes the Release and publishes to npm. The Release notes carry that version's `CHANGELOG.md` section.
+3. Once npm lists a final release, the last job publishes `server.json` to the MCP Registry. Prereleases are not listed there.
 
 - Nothing is published without the maintainer's approval.
 - The jobs that create the GitHub Release, promote it and publish to npm run in the `release` environment, which has the maintainer as its required reviewer.
 - A release pauses at each of those jobs until the maintainer clicks "Approve and deploy" on the run; the builds and the smoke run without waiting. npm's trusted publisher for each package is pinned to the `release` environment, so a publish from outside it is refused.
+- The MCP Registry job waits for no approval, because it only runs after the npm publish you approved. If it fails, the release itself is complete: use "Re-run failed jobs" to finish the listing.
+- A version in the MCP Registry cannot be changed. To warn people off a bad one, sign in with `mcp-publisher login github` and run `mcp-publisher status --status deprecated --message "<why>" io.github.yahyafakhroji/kinfold <version>`.
 - The job that creates the GitHub Release signs `SHA256SUMS` with `KINFOLD_RELEASE_SIGNING_KEY`, a secret of the `release` environment. Installed programs refuse an update that none of the keys in `src/system/release-key.ts` signed.
   - `bun tools/release-key.ts new <file>` makes a key: it writes the private half to the file and prints the public half.
   - To change keys, first ship a release that lists the old and the new public key and is signed with the old one. Programs that skipped that release refuse the ones signed with the new key, and have to be installed again.
