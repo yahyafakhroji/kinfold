@@ -8,6 +8,7 @@
   - Each new release is a new program to macOS, so `kinfold update` asks for your login password at least once per item before it replaces anything, and may ask again while the new version locks the items. Choose Always Allow each time. Patch releases wait for you to run it in a terminal.
   - A Kinfold keychain dialog at any other time should be denied, and `kinfold status` warns when the program changed outside `kinfold update`.
   - After the update that first locks the items, restart any agent session that was already open: until then its memory search finds nothing.
+  - Another copy of Kinfold, such as one `npx` runs, cannot read an encrypted store. When an agent starts the search server from such a copy, the copy starts the installed program in its place.
   - `kinfold key show-recovery`, `key recover`, `encrypt`, `decrypt` and `rekey` ask macOS to confirm it is you (Touch ID or your password) first.
 - **Redaction before storage.** API keys, tokens, private keys and similar secrets become typed markers before an event is written. Each marker carries a short reference derived from an HMAC of the value, so two mentions of one secret match without the secret being stored. The same rules run over what the observer model writes before it becomes a memory. Redacting an observation later also drops the vector embedded from its old text.
   - The keys behind those references are files in the memory folder (`hmac.d/`, or `hmac.key` on an install with no master key in the key store), because the capture hook has no time for a key store lookup.

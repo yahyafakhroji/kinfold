@@ -20,6 +20,14 @@
 - The plugin holds no hooks and no search server. `kinfold install` sets those up, so removing the plugin leaves Kinfold working, and `kinfold uninstall` is still how you remove it.
 - Each version of the plugin names one Kinfold release. While a release is being built and published, `/kinfold:setup` can name a version npm does not have yet, and it then tells you to try again later.
 
+## From the MCP Registry
+
+- Kinfold's search server is in the [MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.yahyafakhroji/kinfold`. An MCP client that installs from the registry starts it with `npx kinfold@<version> mcp`.
+- The entry adds only the three search tools. Run `npx kinfold install` first: it sets up capture and creates the memory they search. Without it, each tool answers with that command.
+- An agent with "yes" under Search in the [agent table](../README.md#supported-agents) gets the search server from `kinfold install`. Adding the registry entry to it as well lists the tools twice.
+- The copy that npm starts hands over to the installed program, so searches work on an encrypted store and use the version you installed.
+- For a memory folder other than `~/.kinfold`, set `KINFOLD_DATA_DIR` to it in the client's settings for this server.
+
 ## Your agents' config files
 
 - Kinfold adds its own entries and keeps every other key. Before its first change it saves a copy beside the file, named `<file>.kinfold-backup-<date>`.

@@ -40,11 +40,11 @@ describe('release workflow', () => {
     expect(build).toMatch(/workflow_dispatch:\n {4}inputs:\n {6}version:\n(?: {8}.*\n)*? {8}required: true/)
   })
 
-  test('release.yml defaults to no permissions, and only npm-publish has id-token: write', () => {
+  test('release.yml defaults to no permissions, and only the npm and MCP Registry jobs have id-token: write', () => {
     const text = release()
     expect(text).toMatch(/^permissions: \{\}\s*$/m)
-    expect([...text.matchAll(/id-token: write/g)]).toHaveLength(1)
-    expect(job(text, 'npm-publish')).toContain('id-token: write')
+    expect([...text.matchAll(/id-token: write/g)]).toHaveLength(2)
+    for (const name of ['npm-publish', 'mcp-registry']) expect(job(text, name)).toContain('id-token: write')
     // Only the jobs that create, promote or discard the Release may write to the repo.
     for (const name of ['github-release', 'promote', 'discard']) expect(job(text, name)).toContain('contents: write')
     expect([...text.matchAll(/contents: write/g)]).toHaveLength(3)
@@ -142,6 +142,22 @@ describe('release workflow', () => {
     expect(npm).not.toContain('npm@latest')
   })
 
+  test('release.yml lists the release in the MCP Registry after npm has it', () => {
+    const registry = job(release(), 'mcp-registry')
+    expect(registry).toContain('needs: [check, npm-publish]')
+    // The registry's versions cannot be changed or taken back, so only a final release goes there.
+    expect(registry).toContain("if: needs.check.outputs.prerelease != 'true'")
+    expect(registry).toContain('contents: read')
+    expect(registry).toContain('MCP_PUBLISHER_VERSION: v1.8.43')
+    // The publisher runs with the job's identity: it is verified before it is unpacked, and unpacked before it signs in.
+    const steps = ['npm view "kinfold@$VERSION" mcpName', 'cosign verify-blob', 'tar xzf', './mcp-publisher login github-oidc', './mcp-publisher publish'].map((text) => registry.indexOf(text))
+    expect(steps.every((at) => at > -1)).toBe(true)
+    expect([...steps].sort((a, b) => a - b)).toEqual(steps)
+    // A rerun of a release that is already listed publishes nothing.
+    expect([...registry.matchAll(/if: steps\.listed\.outputs\.listed != 'true'/g)].length).toBeGreaterThanOrEqual(4)
+    for (const text of ['secrets.', 'releases/latest', 'bun ']) expect(registry).not.toContain(text)
+  })
+
   test('release.yml never names an npm token', () => {
     const text = release()
     expect(text).not.toMatch(/NODE_AUTH_TOKEN|NPM_TOKEN|_authToken|\.npmrc/)
@@ -233,8 +249,9 @@ describe('release environment', () => {
   test('only the jobs that publish run in the release environment', () => {
     const text = release()
     for (const name of ['github-release', 'promote', 'npm-publish']) expect(job(text, name)).toMatch(/^ {4}environment: release$/m)
-    // Builds, the smoke and the cleanup of a failed prerelease never wait for approval.
-    for (const name of ['check', 'build', 'smoke', 'discard']) expect(job(text, name)).not.toContain('environment:')
+    // Builds, the smoke and the cleanup of a failed prerelease never wait for approval, nor does the registry
+    // entry, which follows the npm publish the maintainer approved.
+    for (const name of ['check', 'build', 'smoke', 'discard', 'mcp-registry']) expect(job(text, name)).not.toContain('environment:')
     expect([...text.matchAll(/^ {4}environment:/gm)]).toHaveLength(3)
   })
 })

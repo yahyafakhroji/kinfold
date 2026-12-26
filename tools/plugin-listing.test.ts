@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { MANIFEST_PATH, PLUGIN_DIR, SKILL_PATH, pinnedVersions, stampPluginVersion, stampSkill } from './plugin-listing'
+import { MANIFEST_PATH, PLUGIN_DIR, REGISTRY_PATH, SKILL_PATH, pinnedVersions, stampPluginVersion, stampSkill } from './plugin-listing'
 
 const ROOT = join(import.meta.dir, '..')
 
@@ -123,11 +123,13 @@ describe('stamping the plugin version', () => {
       writeFileSync(join(root, 'package.json'), JSON.stringify({ version: '0.8.0' }))
       writeFileSync(join(root, SKILL_PATH), SKILL)
       writeFileSync(join(root, MANIFEST_PATH), `${JSON.stringify({ name: 'kinfold', version: '0.7.3', license: 'Apache-2.0' }, null, 2)}\n`)
+      writeFileSync(join(root, REGISTRY_PATH), `${JSON.stringify({ $schema: 'https://example.test/2025-12-11/server.schema.json', version: '0.7.3', packages: [{ identifier: 'kinfold', version: '0.7.3' }] }, null, 2)}\n`)
       expect(stampPluginVersion(root)).toBe(true)
       expect(pinnedVersions(readFileSync(join(root, SKILL_PATH), 'utf8'))).toEqual(['0.8.0', '0.8.0'])
       const manifest = readFileSync(join(root, MANIFEST_PATH), 'utf8')
       expect(JSON.parse(manifest)).toEqual({ name: 'kinfold', version: '0.8.0', license: 'Apache-2.0' })
       expect(manifest.endsWith('}\n')).toBe(true)
+      expect(JSON.parse(readFileSync(join(root, REGISTRY_PATH), 'utf8'))).toEqual({ $schema: 'https://example.test/2025-12-11/server.schema.json', version: '0.8.0', packages: [{ identifier: 'kinfold', version: '0.8.0' }] })
       expect(stampPluginVersion(root)).toBe(false)
     } finally {
       rmSync(root, { recursive: true, force: true })
@@ -149,5 +151,21 @@ describe('npm listing', () => {
     for (const word of ['agent-memory', 'claude-code', 'codex', 'mcp', 'mcp-server', 'local-first']) expect(pkg.keywords).toContain(word)
     expect(pkg.homepage).toBe('https://hiyahya.dev/kinfold/')
     expect(pkg.dependencies).toBeUndefined()
+  })
+})
+
+describe('MCP Registry entry', () => {
+  test('the registry entry names the npm package, its exact version and the mcp command', () => {
+    const { version } = readJson<{ version: string }>('package.json')
+    const npm = readJson<{ name: string; mcpName: string }>('npm/kinfold/package.json')
+    const entry = readJson<{ $schema: string; name: string; description: string; version: string; packages: Record<string, unknown>[] }>(REGISTRY_PATH)
+    expect(entry.$schema).toBe('https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json')
+    expect(entry.name).toBe(npm.mcpName)
+    // The registry refuses a longer description.
+    expect(entry.description.length).toBeLessThanOrEqual(100)
+    expect(entry.description).toContain('kinfold install')
+    expect(entry.version).toBe(version)
+    expect(entry.packages).toHaveLength(1)
+    expect(entry.packages[0]).toMatchObject({ registryType: 'npm', identifier: npm.name, version, transport: { type: 'stdio' }, packageArguments: [{ type: 'positional', value: 'mcp' }] })
   })
 })

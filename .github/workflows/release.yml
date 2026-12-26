@@ -6,6 +6,7 @@ name: release
 # against its own Release's SHA256SUMS and accepts no other list. Only then is
 # the Release promoted to latest and the same bytes published to npm through
 # trusted publishing. A failed smoke deletes the prerelease and publishes nothing.
+# A final release is listed in the MCP Registry last.
 # The npm trusted-publisher configs name this file, so renaming it breaks npm
 # publishing.
 # version.yml pushes the tag with GITHUB_TOKEN, and a tag pushed that way starts
@@ -285,3 +286,84 @@ jobs:
           publish dist/npm/cli-windows-x64
           sleep 3
           publish dist/npm/kinfold
+
+  # The MCP Registry entry, server.json, as it stands in the tag: the Version PR
+  # stamped its version. A failure here leaves the release on GitHub and npm,
+  # and "Re-run failed jobs" finishes it.
+  mcp-registry:
+    name: MCP Registry
+    needs: [check, npm-publish]
+    # A version in the registry cannot be changed, so prereleases stay out of it.
+    if: needs.check.outputs.prerelease != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      MCP_PUBLISHER_VERSION: v1.8.43
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The registry refuses a version it already has, so a rerun stops here.
+      - name: Look for this version in the registry
+        id: listed
+        shell: bash
+        run: |
+          name=$(jq -r '.name | @uri' server.json)
+          code=$(curl --silent --show-error --retry 3 --output /dev/null --write-out '%{http_code}' "https://registry.modelcontextprotocol.io/v0.1/servers/$name/versions/$VERSION")
+          case "$code" in
+            200) echo "$VERSION is already in the registry"; echo "listed=true" >> "$GITHUB_OUTPUT" ;;
+            404) echo "listed=false" >> "$GITHUB_OUTPUT" ;;
+            *) echo "the registry answered $code"; exit 1 ;;
+          esac
+
+      - name: Check that server.json names this version
+        if: steps.listed.outputs.listed != 'true'
+        shell: bash
+        run: jq --exit-status --arg version "$VERSION" '.version == $version and all(.packages[]; .version == $version)' server.json
+
+      # npm lists a version some minutes after it accepts the publish, and the
+      # registry reads mcpName from npm to see that the package is ours.
+      - name: Wait until npm lists this version
+        if: steps.listed.outputs.listed != 'true'
+        shell: bash
+        run: |
+          name=$(jq -r .name server.json)
+          for _ in $(seq 60); do
+            if [ "$(npm view "kinfold@$VERSION" mcpName 2>/dev/null || true)" = "$name" ]; then exit 0; fi
+            sleep 20
+          done
+          echo "npm does not list kinfold@$VERSION with mcpName $name after 20 minutes"
+          exit 1
+
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        if: steps.listed.outputs.listed != 'true'
+
+      # An exact version, verified before it is unpacked, because it runs with
+      # this job's identity.
+      - name: Download and verify mcp-publisher
+        if: steps.listed.outputs.listed != 'true'
+        shell: bash
+        run: |
+          archive=mcp-publisher_linux_amd64.tar.gz
+          base="https://github.com/modelcontextprotocol/registry/releases/download/$MCP_PUBLISHER_VERSION"
+          for file in "$archive" "$archive.sigstore.json"; do
+            curl --fail --location --silent --show-error --retry 3 --output "$RUNNER_TEMP/$file" "$base/$file"
+          done
+          cosign verify-blob \
+            --bundle "$RUNNER_TEMP/$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/$MCP_PUBLISHER_VERSION" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            "$RUNNER_TEMP/$archive"
+          tar xzf "$RUNNER_TEMP/$archive" mcp-publisher
+
+      - name: Publish the entry
+        if: steps.listed.outputs.listed != 'true'
+        shell: bash
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish
