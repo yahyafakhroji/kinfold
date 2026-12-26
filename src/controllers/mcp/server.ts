@@ -20,6 +20,7 @@ import { readEnv } from '../../system/env-names'
 import { requireDirect } from '../../system/http/direct'
 import { currentPlatform } from '../../system/platform/platform'
 import { mcpToolCallerFor } from '../wsl/mcp-backend'
+import { handOver } from './hand-over'
 import { MAX_LINE_CHARS, handleLine, oversizeReply } from './protocol'
 import { type ReadReporter, createReadReporter, hostFromEnv } from '../../resources/reads/read-reporter'
 import { type MemoryReader, openMemoryReader } from '../../resources/store/reader'
@@ -178,11 +179,19 @@ function currentStartMode(dataDir: string): StartMode {
   })
 }
 
-/** The MCP entry when `kinfold mcp` runs it; a fatal error takes the same name-only path as the direct entry. */
-export async function runMcpServer(argv: readonly string[]): Promise<void> {
+/** `forced` is a test seam: a checkout never hands over by itself. The MCP entry when `kinfold mcp` runs it; a fatal error takes the same name-only path as the direct entry. */
+export async function runMcpServer(argv: readonly string[], forced?: StartMode): Promise<void> {
   try {
     applyDataDirFlag(argv)
-    await serveMcp(argv, currentStartMode(resolveDataDir()))
+    const dataDir = resolveDataDir()
+    const mode = forced ?? currentStartMode(dataDir)
+    if (mode.kind === 'hand-over') {
+      const code = await handOver(mode.program, dataDir)
+      // Exits here, because runKinfold answers 0 for every subcommand that returns.
+      if (code !== null) process.exit(code)
+      process.stderr.write('kinfold-mcp: hand-over failed, serving from this copy\n')
+    }
+    await serveMcp(argv, mode)
   } catch (error: unknown) {
     failMcp(error)
   }
