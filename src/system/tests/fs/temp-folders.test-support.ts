@@ -1,5 +1,5 @@
 // Folders a test helper makes for a whole test file, removed when that file is
-// done. "exit" handlers do not run in `bun test`, so test/preload.ts removes
+// done. "exit" handlers do not run in `bun test`, so test/cleanup.ts removes
 // them from an afterAll: after each file with --parallel, else at the end. With
 // --rerun-each or --no-isolate tests can still follow it, so a helper that keeps
 // a folder between tests must check that it is still there.
