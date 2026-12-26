@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "keywords": ["agent-memory", "ai-agents", "claude-code", "codex", "cursor", "opencode", "coding-agents", "mcp", "mcp-server", "memory", "local-first", "encryption", "sqlite", "cli"],
   "mcpName": "io.github.yahyafakhroji/kinfold",
-  "homepage": "https://github.com/yahyafakhroji/kinfold",
+  "homepage": "https://hiyahya.dev/kinfold/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/yahyafakhroji/kinfold.git"

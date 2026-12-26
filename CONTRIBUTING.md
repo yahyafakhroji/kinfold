@@ -79,3 +79,11 @@ If a release never started after its tag was pushed, the next push to main start
 - The version workflow uses the workflow's own token, so the repository needs "Allow GitHub Actions to create and approve pull requests" turned on (Settings, Actions, General).
 - A pull request opened by that token gets no CI run of its own.
 - The version pull request changes only `package.json`, `CHANGELOG.md`, `.changeset/` and the version that the Claude Code plugin names (`claude-plugin/skills/setup/SKILL.md` and `claude-plugin/.claude-plugin/plugin.json`), and it needs the maintainer's merge.
+
+## The site
+
+Kinfold's page is https://hiyahya.dev/kinfold/. It is built in the [yahyafakhroji/cv](https://github.com/yahyafakhroji/cv) repo, and its text lives there.
+
+- Each build reads this repo's `main`: the agent table in `README.md`, the recordings in `assets/`, and the headings and files the page links to.
+- Renaming one of those headings or files, or changing the shape of the agent table, stops the site's next build until the site is updated too.
+- A change here shows on the page after the site's next build.
