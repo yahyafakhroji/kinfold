@@ -179,6 +179,7 @@ kinfold uninstall
 | [WSL](docs/wsl.md) | The WSL preview |
 | [Command line](docs/cli.md) | Every command, install flags, environment variables |
 | [Performance](docs/performance.md) | Measured search and recall times |
+| [Comparison](docs/compare.md) | Kinfold beside claude-mem, basic-memory, mem0 and the agents' built-in memory |
 | [Contributing](CONTRIBUTING.md) | Building from source, changesets, releases |
 
 ## License
