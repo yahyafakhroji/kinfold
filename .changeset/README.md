@@ -1,6 +1,6 @@
 # Changesets
 
-A changeset is the release note for your pull request. Add one file here when the pull request changes what users get: `src/`, `scripts/`, `tools/`, `npm/` or packaging.
+A changeset is the release note for your pull request. Add one file here when the pull request changes what users get: `src/`, `scripts/`, `tools/`, `npm/`, the Claude Code plugin (`claude-plugin/`, `.claude-plugin/`) or packaging. An installed plugin updates only when a release moves its version.
 
 ```sh
 bunx changeset          # pick patch, minor or major, then write the release note

@@ -3,6 +3,8 @@
   "version": "0.0.0-dev",
   "description": "A local memory shared by 22 coding agents, including Claude Code, OpenCode, Codex and Cursor.",
   "license": "Apache-2.0",
+  "keywords": ["agent-memory", "ai-agents", "claude-code", "codex", "cursor", "opencode", "coding-agents", "mcp", "mcp-server", "memory", "local-first", "encryption", "sqlite", "cli"],
+  "mcpName": "io.github.yahyafakhroji/kinfold",
   "homepage": "https://github.com/yahyafakhroji/kinfold",
   "repository": {
     "type": "git",

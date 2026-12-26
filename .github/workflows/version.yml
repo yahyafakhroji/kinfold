@@ -5,7 +5,8 @@ name: version
 #   tag         package.json names a version with no tag yet (a Version PR just
 #               merged): push v<version> and dispatch release.yml on it.
 #   version-pr  changesets are pending: open or update the one Version PR, whose
-#               commit is `changeset version` (package.json and CHANGELOG.md).
+#               commit is `changeset version` (package.json and CHANGELOG.md)
+#               plus the version the Claude Code plugin names.
 # Both use GITHUB_TOKEN. A tag pushed with it starts no workflow, which is why
 # release.yml is dispatched, the one event GITHUB_TOKEN may start. Opening the
 # PR needs the repository setting "Allow GitHub Actions to create and approve
@@ -117,6 +118,8 @@ jobs:
           head="changeset-release/$BRANCH"
           git switch -C "$head"
           bunx changeset version
+          # /kinfold:setup and the plugin manifest name one exact release; move them with the version.
+          bun tools/plugin-listing.ts stamp
           NEXT=$(node -p "require('./package.json').version")
           {
             echo "Merging this releases Kinfold $NEXT: the version workflow tags v$NEXT and release.yml builds, smoke-tests and publishes it."

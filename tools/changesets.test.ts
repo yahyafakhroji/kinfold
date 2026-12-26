@@ -19,6 +19,11 @@ describe('pendingChangesets', () => {
 })
 
 describe('changesetNeeded', () => {
+  test('a change to the Claude Code plugin needs a changeset, since installed plugins update only with a release', () => {
+    expect(changesetNeeded(['claude-plugin/skills/setup/SKILL.md'])).toBe(true)
+    expect(changesetNeeded(['.claude-plugin/marketplace.json'])).toBe(true)
+  })
+
   test('a change to shipped code or packaging needs a changeset', () => {
     for (const path of ['src/controllers/cli/kinfold.ts', 'scripts/install.sh', 'tools/pack-npm.ts', 'npm/kinfold/launcher.js', 'package.json', 'bun.lock', '.bun-version']) {
       expect(changesetNeeded([path])).toBe(true)

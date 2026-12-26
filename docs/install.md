@@ -13,6 +13,13 @@
 - The full list of steps, with paths and backups, is in `~/.kinfold/logs/install.log`, and `--verbose` shows it on screen as it runs.
 - When the output is not a terminal (a pipe, a script, CI) or under `--yes`, install prints that list as plain text and asks nothing.
 
+## As a Claude Code plugin
+
+- This repo is its own plugin marketplace. In Claude Code, run `/plugin marketplace add yahyafakhroji/kinfold`, then `/plugin install kinfold@kinfold`. Claude Code 2.1.275 or later does both with `/plugin install kinfold --marketplace yahyafakhroji/kinfold`.
+- The plugin adds one command, `/kinfold:setup`. It runs the installer with `--dry-run --yes`, shows you each change the default answers would make, and gives you the install command to run in your own terminal, where the wizard asks its questions.
+- The plugin holds no hooks and no search server. `kinfold install` sets those up, so removing the plugin leaves Kinfold working, and `kinfold uninstall` is still how you remove it.
+- Each version of the plugin names one Kinfold release. While a release is being built and published, `/kinfold:setup` can name a version npm does not have yet, and it then tells you to try again later.
+
 ## Your agents' config files
 
 - Kinfold adds its own entries and keeps every other key. Before its first change it saves a copy beside the file, named `<file>.kinfold-backup-<date>`.

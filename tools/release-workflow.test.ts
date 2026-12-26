@@ -205,6 +205,16 @@ describe('version workflow', () => {
     expect(pr).toContain("git commit -m \"chore: version $NEXT\"")
     expect(pr).not.toMatch(/Co-Authored-By|Claude/i)
   })
+
+  test('version.yml stamps the plugin skill between changeset version and the commit', () => {
+    const pr = job(version(), 'version-pr')
+    const bump = pr.indexOf('bunx changeset version')
+    const stamp = pr.indexOf('bun tools/plugin-listing.ts stamp')
+    const add = pr.indexOf('git add -A')
+    expect(bump).toBeGreaterThan(-1)
+    expect(stamp).toBeGreaterThan(bump)
+    expect(add).toBeGreaterThan(stamp)
+  })
 })
 
 describe('ci changeset check', () => {

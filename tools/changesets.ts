@@ -15,7 +15,7 @@ import { join } from 'node:path'
 const PACKAGE = 'kinfold'
 const BUMPS = new Set(['patch', 'minor', 'major'])
 /** Paths whose change reaches a user: shipped code, installers, release tooling and packaging. */
-const SHIPPED = [/^src\//, /^scripts\//, /^tools\//, /^npm\//, /^package\.json$/, /^bun\.lock$/, /^\.bun-version$/]
+const SHIPPED = [/^src\//, /^scripts\//, /^tools\//, /^npm\//, /^claude-plugin\//, /^\.claude-plugin\//, /^package\.json$/, /^bun\.lock$/, /^\.bun-version$/]
 const TEST_FILE = /\.test\.[jt]s$/
 /** The branch the version workflow pushes; its PR consumes changesets instead of adding one. */
 const VERSION_BRANCH = /^changeset-release\//
