@@ -115,3 +115,16 @@ posixTest('kinfold mcp serves from its own copy when the installed program canno
   expect(stderr).toContain('hand-over failed, serving from this copy')
   expect(stderr).not.toContain(root)
 })
+
+posixTest('a program the system kills as it starts gives null, so the agent still gets an answer', async () => {
+  // What macOS does to a program whose bytes no longer match its signature.
+  writeProgram('kill -9 $$')
+  const child = startCommand()
+  child.stdin.write('{"jsonrpc":"2.0","id":1,"method":"ping"}\n')
+  await child.stdin.end()
+  const [stdout, stderr] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])
+  expect(stdout).not.toBe('')
+  expect(JSON.parse(stdout)).toMatchObject({ id: 1 })
+  expect(stderr).toContain('hand-over failed, serving from this copy')
+  expect(await child.exited).toBe(0)
+})

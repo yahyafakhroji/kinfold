@@ -24,7 +24,7 @@
 
 - Kinfold's search server is in the [MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.yahyafakhroji/kinfold`. An MCP client that installs from the registry starts it with `npx kinfold@<version> mcp`.
 - The entry adds only the three search tools. Run `npx kinfold install` first: it sets up capture and creates the memory they search. Without it, each tool answers with that command.
-- An agent that `kinfold install` has set up already has the search server. Adding the registry entry to it as well lists the tools twice.
+- An agent with "yes" under Search in the [agent table](../README.md#supported-agents) gets the search server from `kinfold install`. Adding the registry entry to it as well lists the tools twice.
 - The copy that npm starts hands over to the installed program, so searches work on an encrypted store and use the version you installed.
 - For a memory folder other than `~/.kinfold`, set `KINFOLD_DATA_DIR` to it in the client's settings for this server.
 

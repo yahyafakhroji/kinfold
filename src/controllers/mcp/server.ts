@@ -11,12 +11,13 @@
 // back to keyword-only when the daemon is down or slow.
 
 import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { installedProgramPath, isCompiledProgram } from '../../resources/install-plan/entry'
 import { DB_FILE, resolveDataDir } from '../../resources/store/data-dir'
 import { applyDataDirFlag } from '../../resources/store/data-dir-flag'
 import { DAEMON_GIT_TIMEOUT_MS, type GitRunner, GitTimeoutError, gitRunnerWithTimeout, resolveProjectKey } from '../../resources/store/project-key'
-import { readEnv } from '../../system/env-names'
+import { envName, readEnv } from '../../system/env-names'
 import { requireDirect } from '../../system/http/direct'
 import { currentPlatform } from '../../system/platform/platform'
 import { mcpToolCallerFor } from '../wsl/mcp-backend'
@@ -25,7 +26,7 @@ import { MAX_LINE_CHARS, handleLine, oversizeReply } from './protocol'
 import { type ReadReporter, createReadReporter, hostFromEnv } from '../../resources/reads/read-reporter'
 import { type MemoryReader, openMemoryReader } from '../../resources/store/reader'
 import { type SemanticClient, createSemanticClient } from './semantic-client'
-import { type StartMode, notInstalledCaller, startMode } from './start-mode'
+import { type StartMode, linkedDataDir, notInstalledCaller, startMode, unreadableCallerFor } from './start-mode'
 import type { ToolCaller } from './tools'
 
 export interface McpServerOptions {
@@ -155,7 +156,9 @@ async function serveMcp(argv: readonly string[], mode: StartMode = { kind: 'serv
   const host = hostFromEnv(process.env)
   const reporter = createReadReporter({ dataDir, host })
   const cwd = process.cwd()
-  const call = mode.kind === 'not-installed' ? notInstalledCaller : mcpToolCallerFor({ dataDir, cwd, platform: currentPlatform() }) ?? undefined
+  const call = mode.kind === 'not-installed'
+    ? notInstalledCaller
+    : mcpToolCallerFor({ dataDir, cwd, platform: currentPlatform() }) ?? (mode.kind === 'serve-copy' ? unreadableCallerFor(dataDir) : null) ?? undefined
   const server = createMcpServer({ dataDir, cwd, log, reporter, semantic: createSemanticClient({ dataDir }), ...(call !== undefined ? { call } : {}) })
   log(`ready project=${server.projectKey === null ? 'unresolved' : 'resolved'} host=${host ?? 'unknown'}${mode.kind === 'not-installed' ? ' installed=no' : ''}`)
   try {
@@ -173,7 +176,7 @@ function currentStartMode(dataDir: string): StartMode {
   return startMode({
     compiled: isCompiledProgram(),
     execPath: process.execPath,
-    installed: installedProgramPath(dataDir, process.platform),
+    installed: installedProgramPath(dataDir, currentPlatform().node),
     handedOver: readEnv(process.env, 'MCP_HANDED_OVER') !== undefined,
     hasMemory: existsSync(join(dataDir, DB_FILE)) || mcpToolCallerFor({ dataDir, cwd: process.cwd(), platform: currentPlatform() }) !== null,
   })
@@ -183,13 +186,16 @@ function currentStartMode(dataDir: string): StartMode {
 export async function runMcpServer(argv: readonly string[], forced?: StartMode): Promise<void> {
   try {
     applyDataDirFlag(argv)
+    const linked = linkedDataDir({ wsl: currentPlatform().wsl, configured: (readEnv(process.env, 'DATA_DIR') ?? '') !== '', dataDir: resolveDataDir(), home: homedir() })
+    if (linked !== null) process.env[envName('DATA_DIR')] = linked
     const dataDir = resolveDataDir()
-    const mode = forced ?? currentStartMode(dataDir)
+    let mode = forced ?? currentStartMode(dataDir)
     if (mode.kind === 'hand-over') {
       const code = await handOver(mode.program, dataDir)
       // Exits here, because runKinfold answers 0 for every subcommand that returns.
       if (code !== null) process.exit(code)
       process.stderr.write('kinfold-mcp: hand-over failed, serving from this copy\n')
+      mode = { kind: 'serve-copy' }
     }
     await serveMcp(argv, mode)
   } catch (error: unknown) {
