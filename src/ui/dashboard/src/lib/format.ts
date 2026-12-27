@@ -5,7 +5,7 @@
 import type { Measured, Saved } from './types'
 
 const AGENTS: Readonly<Record<string, string>> = {
-  'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode', cursor: 'Cursor', 'kilo-code': 'Kilo Code', 'gemini-cli': 'Gemini CLI',
+  'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode', cursor: 'Grok Build (Cursor)', 'kilo-code': 'Kilo Code', 'gemini-cli': 'Gemini CLI',
   'qwen-code': 'Qwen Code', 'factory-droid': 'Factory Droid', devin: 'Devin', cline: 'Cline', copilot: 'GitHub Copilot', antigravity: 'Antigravity',
   junie: 'Junie', kiro: 'Kiro', amp: 'Amp', 'kimi-code': 'Kimi Code', auggie: 'Auggie', goose: 'Goose', crush: 'Crush', zed: 'Zed', continue: 'Continue', warp: 'Warp',
 }

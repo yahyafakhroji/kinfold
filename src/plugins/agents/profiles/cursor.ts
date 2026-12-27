@@ -1,5 +1,12 @@
-// Cursor (IDE and cursor-agent): command hooks in ~/.cursor/hooks.json and the
-// MCP server in ~/.cursor/mcp.json. Built
+// The Grok Build app, which was Cursor until the end of November 2026, and
+// cursor-agent: command hooks in ~/.cursor/hooks.json and the MCP server in
+// ~/.cursor/mcp.json. The app kept both files, the event names and the payload
+// fields, cursor_version among them (docs.grok.com/build/agents-window/hooks.md
+// and mcp.md, read 2026-12-27), so the id stays `cursor` and stored rows keep
+// their agent. Its bundle is now "Grok Build.app", with `cursor` and
+// `grok-build` commands (Homebrew cask grok-build-app, renamed from cursor).
+// The `grok` terminal program shares the name but is another program with its
+// own hooks folder (~/.grok/hooks), so finding it does not count here. Built
 // from the Cursor hooks docs (cursor.com/docs/agent/hooks, read 2026-10-25,
 // rechecked 2026-10-26) and public captures; see src/plugins/adapters/cursor.ts.
 // The server's file and its fields (mcpServers, type "stdio", command, args,
@@ -45,13 +52,13 @@ function mcpUninstallActions(env: InstallEnv): Action[] {
 
 export const CURSOR_PROFILE: AgentProfile = {
   id: 'cursor',
-  name: 'Cursor',
+  name: 'Grok Build (Cursor)',
   observerLogin: { out: ACTS_HEADLESS },
   family: 'command-hooks',
   verification: 'live',
   capabilities: () => CAPABILITIES,
   limit: () => null,
-  detection: { binaries: ['cursor-agent', 'cursor'], bundles: ['Cursor.app'] },
+  detection: { binaries: ['cursor-agent', 'cursor', 'grok-build'], bundles: ['Grok Build.app', 'Cursor.app'] },
   wiring: {
     install: async (env) => [...hostHookInstallActions(env, 'cursor'), ...mcpInstallActions(env)],
     uninstall: (env) => [...hostHookUninstallActions(env, 'cursor'), ...mcpUninstallActions(env)],

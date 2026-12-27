@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { builtProfiles } from '../../../../../plugins/agents/install-profiles'
 import { agentName, ago, bytes, deviceName, measuredSentence, savedLabel, tokens, visibleText, when } from '../../../../dashboard/src/lib/format'
 
 test('token figures are rounded to what a reader takes in', () => {
@@ -61,4 +62,8 @@ test('stored text loses the characters that hide or reorder it, and keeps its li
   expect(visibleText('one\n\ttwo')).toBe('one\n\ttwo')
   // Joiners are part of how emoji families and Persian words are written; Arabic and Hebrew letters stay as they are.
   for (const text of ['👨\u200D👩\u200D👧', 'می\u200Cخواهم', 'שלום']) expect(visibleText(text)).toBe(text)
+})
+
+test('the dashboard calls each agent what the installer and the README call it', () => {
+  for (const profile of builtProfiles()) expect(agentName(profile.id)).toBe(profile.name)
 })

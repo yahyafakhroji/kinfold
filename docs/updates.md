@@ -19,7 +19,7 @@
 - **Betas.** `kinfold install --beta` (or the wizard, or the dashboard) offers prereleases such as 0.6.0-beta.1 the same way, each waiting for your yes, and a running beta is offered the next beta or the final release. `--no-beta` turns it off; that never downgrades, so a running beta waits for the next final release above it.
 - **Where you see update news.** Claude Code, Codex, Gemini CLI and the other agents with a user line show it there, OpenCode and Kilo Code as a toast, and Copilot CLI on its progress line.
   - No update notice goes into a model's context.
-  - Agents with no user line (Cursor, Cline, Kiro, Antigravity and a few more) leave it to `kinfold status`, the dashboard banner and `kinfold watch`; their status line says so.
+  - Agents with no user line (Grok Build, Cline, Kiro, Antigravity and a few more) leave it to `kinfold status`, the dashboard banner and `kinfold watch`; their status line says so.
   - A build from a checkout is never offered an update.
 
 [Back to the README](../README.md)

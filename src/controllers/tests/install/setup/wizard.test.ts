@@ -481,7 +481,7 @@ test('--yes installs detected live agents and leaves detected docs agents out un
   expect(named.hosts).toEqual(['claude-code', 'gemini-cli'])
 })
 
-const ABSENT_BESIDE_CLAUDE = ['OpenCode', 'Codex', 'Cursor', 'Gemini CLI', 'Qwen Code', 'Factory Droid', 'Devin', 'Kilo Code', 'Cline', 'GitHub Copilot', 'Antigravity', 'Junie', 'Kiro', 'Amp', 'Kimi Code', 'Auggie', 'Goose', 'Crush', 'Zed', 'Warp']
+const ABSENT_BESIDE_CLAUDE = ['OpenCode', 'Codex', 'Grok Build (Cursor)', 'Gemini CLI', 'Qwen Code', 'Factory Droid', 'Devin', 'Kilo Code', 'Cline', 'GitHub Copilot', 'Antigravity', 'Junie', 'Kiro', 'Amp', 'Kimi Code', 'Auggie', 'Goose', 'Crush', 'Zed', 'Warp']
 
 /** The rows of the agent question as last drawn, without colour. */
 function agentRows(output: string): string[] {
