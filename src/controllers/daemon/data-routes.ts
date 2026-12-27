@@ -13,6 +13,7 @@ import { type RetentionOutcome, type RetentionPreview, applyRetention, describeP
 import { type ScanResult, describeScan, scanUntil } from '../../resources/data-control/scanner'
 import type { SizeReport } from '../../resources/data-control/size'
 import { SizeStillComputingError, createSizeCache } from './size-cache'
+import { type UserMemoryHandlers, userMemoryRoute } from './user-memory-routes'
 import type { Database } from '../../resources/sqlite/types'
 import { SPOOL_DIR } from '../../resources/store/data-dir'
 import { type DataSettings, type DataSettingsChange, readDataSettings, writeDataSettings } from '../../resources/store/data-settings-store'
@@ -53,6 +54,8 @@ export interface DataHandlers {
   /** GET /data/display: whether agents show what was recalled, and the opt-in impact test. */
   display: () => DisplayView
   putDisplay: (change: DisplayChange) => DisplayView
+  /** /data/memories: what the user adds and corrects. */
+  memories?: UserMemoryHandlers
 }
 
 /** The two switches, plus which agents the impact test can hold a prompt out for, so a page can say "on for Claude Code". */
@@ -213,6 +216,10 @@ export async function dataRoute(method: string, url: URL, readBody: ReadBody, ha
   if (path === '/data/purge') {
     if (method !== 'POST') return METHOD_NOT_ALLOWED
     return withBody(readBody, parsePurgeBody, async (request) => ({ status: 200, body: await exclusive(() => handlers.purge(request)) }))
+  }
+  if (handlers.memories !== undefined) {
+    const answer = await userMemoryRoute(method, path, readBody, handlers.memories, exclusive)
+    if (answer !== null) return answer
   }
   const one = FINDING_PATH.exec(path)
   if (one !== null && handlers.finding !== undefined) {

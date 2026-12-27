@@ -113,3 +113,60 @@ test('no stored text on the Memory page can reorder what stands around it', asyn
     expect({ text, isolated: found.every((element) => element.tagName === 'BDI') }).toEqual({ text, isolated: true })
   }
 })
+
+const FACETS = { body: { projects: [{ value: 'org/a', label: 'a', observations: 3 }, { value: 'org/b', label: 'b', observations: 1 }], hosts: [], types: [] } }
+
+test('Add a memory saves the text for the chosen project and opens it', async () => {
+  const { screen, daemon, fireEvent } = await open('/memory?project=org/b', { '/memory/facets': FACETS, '/data/memories': { body: { id: 2, already: false, hidden: 1, projectKey: 'org/b', projectName: 'b' } } })
+  fireEvent.click(await screen.findByRole('button', { name: 'Add a memory' }))
+  const save = screen.getByRole('button', { name: 'Save memory' }) as HTMLButtonElement
+  expect(save.disabled).toBe(true)
+  fireEvent.change(screen.getByLabelText('What should agents know?'), { target: { value: 'Use tabs' } })
+  fireEvent.click(save)
+  await screen.findByText('Body of 2')
+  expect(daemon.calls.find((call) => call.path === '/data/memories')?.body).toEqual({ text: 'Use tabs', project: 'org/b' })
+  expect(screen.getByRole('status').textContent).toContain('1 secret in the text was hidden')
+})
+
+test('a refused text stays in the box, with the reason', async () => {
+  const { screen, fireEvent } = await open('/memory?project=org/b', { '/memory/facets': FACETS, '/data/memories': { status: 400, body: { error: 'text must be at most 4000 characters' } } })
+  fireEvent.click(await screen.findByRole('button', { name: 'Add a memory' }))
+  fireEvent.change(screen.getByLabelText('What should agents know?'), { target: { value: 'Too long' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save memory' }))
+  expect(await screen.findByText(/at most 4000 characters/)).toBeDefined()
+  expect((screen.getByLabelText('What should agents know?') as HTMLTextAreaElement).value).toBe('Too long')
+})
+
+test('Correct starts from the old words, sends the new ones, and opens the correction', async () => {
+  const { screen, daemon, fireEvent } = await open('/memory?open=1', { '/data/memories/1/correct': { body: { id: 2, replaced: 1, hidden: 0, projectKey: 'k' } } })
+  await screen.findByText('Body of 1')
+  fireEvent.click(screen.getByRole('button', { name: 'Correct this memory' }))
+  const box = screen.getByLabelText('What is true?') as HTMLTextAreaElement
+  expect(box.value).toBe('Memory number 1')
+  fireEvent.change(box, { target: { value: 'The other way round' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save correction' }))
+  await screen.findByText('Body of 2')
+  expect(daemon.calls.find((call) => call.path === '/data/memories/1/correct')?.body).toEqual({ text: 'The other way round' })
+})
+
+test('a corrected memory says so and can be brought back; one an agent replaced has no undo', async () => {
+  const corrected = { ...memory(1), contradictedBy: 2, correctedByUser: true }
+  const { screen, daemon, fireEvent, waitFor } = await open('/memory?open=1', { '/memory/observations/1': { body: corrected }, '/data/memories/1/undo': { body: { removed: 2, restored: 1 } } })
+  await screen.findByText('Body of 1')
+  expect(screen.getByText(/You corrected this memory/)).toBeDefined()
+  expect(screen.queryByRole('button', { name: 'Correct this memory' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Undo the correction' }))
+  await waitFor(() => expect(daemon.calls.some((call) => call.path === '/data/memories/1/undo')).toBe(true))
+
+  const other = await open('/memory?open=1', { '/memory/observations/1': { body: { ...memory(1), contradictedBy: 2, correctedByUser: false } } })
+  await other.screen.findAllByText('Body of 1')
+  expect(other.screen.getAllByText(/A newer memory replaced/).length).toBeGreaterThan(0)
+})
+
+test('on a central device both are off and name the hub', async () => {
+  const { screen } = await open('/memory?open=1', { '/central/status': { body: { role: 'device', hub: 'mini' } } })
+  await screen.findByText('Body of 1')
+  await screen.findAllByText(/kept on mini/)
+  expect((screen.getByRole('button', { name: 'Add a memory' }) as HTMLButtonElement).disabled).toBe(true)
+  expect((screen.getByRole('button', { name: 'Correct this memory' }) as HTMLButtonElement).disabled).toBe(true)
+})

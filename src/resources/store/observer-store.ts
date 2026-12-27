@@ -44,7 +44,8 @@ export interface RunStart {
 
 export interface ObservationRow {
   projectKey: string
-  sessionId: number
+  /** Null for a memory the user wrote. */
+  sessionId: number | null
   host: string
   promptNumber: number | null
   type: string
@@ -54,7 +55,7 @@ export interface ObservationRow {
   files: string
   evidence: string
   sourceEventIds: string
-  observerModel: string
+  observerModel: string | null
   contentHash: string
   occurredAt: number
   createdAt: number

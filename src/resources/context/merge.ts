@@ -5,6 +5,7 @@
 // is compared with group leads, never with other members, so a chain of
 // slightly different titles cannot drift into one group.
 
+import { USER_HOST } from '../../system/user-author'
 import { confirmBoost } from '../store/observation-links'
 import { hasGoneFiles } from './code-notes'
 import { isNearDuplicate, titleTokens } from './similarity'
@@ -30,11 +31,12 @@ export function rankScore(row: PackObservation): number {
 }
 
 function shelf(row: PackObservation): number {
+  if (row.host === USER_HOST) return -1
   if (isStatusNote(row.title)) return 2
   return hasGoneFiles(row) ? 1 : 0
 }
 
-/** Lasting memory, then memory whose files are all deleted (code-notes.ts), then status notes (status-notes.ts); within each, highest rank score, then newest, then highest id, so ties order the same way every build. */
+/** What the user wrote, then lasting memory, then memory whose files are all deleted (code-notes.ts), then status notes (status-notes.ts); within each, highest rank score, then newest, then highest id, so ties order the same way every build. */
 export function compareStrength(a: PackObservation, b: PackObservation): number {
   return shelf(a) - shelf(b) || rankScore(b) - rankScore(a) || b.occurredAt - a.occurredAt || b.id - a.id
 }

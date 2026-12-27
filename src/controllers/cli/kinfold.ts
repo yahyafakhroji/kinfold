@@ -240,6 +240,16 @@ export async function runKinfold(argv: readonly string[], env?: InstallEnv, runn
     const { runProjectCommand } = projectCli
     return runFramed(effective, 'project', (env) => runProjectCommand(env, project.value))
   }
+  const memoryCli = args[0] === 'remember' || args[0] === 'correct' ? await import('./memory-cli') : null
+  const memoryArgs = memoryCli?.parseMemoryArgs(args) ?? null
+  if (memoryCli !== null && memoryArgs !== null) {
+    if (!memoryArgs.ok) {
+      effective.out(memoryArgs.error)
+      return EXIT_USAGE
+    }
+    const { runMemoryCommand } = memoryCli
+    return runFramed(effective, args[0]!, (env) => runMemoryCommand(env, memoryArgs.value))
+  }
   const importCli = args[0] === 'import' ? await import('./import-cli') : null
   const importArgs = importCli?.parseImportArgs(args) ?? null
   if (importCli !== null && importArgs !== null) {
@@ -316,7 +326,7 @@ export async function runKinfold(argv: readonly string[], env?: InstallEnv, runn
 }
 
 /** The commands that change or remove stored memory on this machine; on a central device they belong to the hub. */
-const HUB_ONLY_COMMANDS = new Set(['backup', 'restore', 'import', 'encrypt', 'decrypt', 'rekey', 'key'])
+const HUB_ONLY_COMMANDS = new Set(['remember', 'correct', 'backup', 'restore', 'import', 'encrypt', 'decrypt', 'rekey', 'key'])
 
 async function hubOnlyRefusal(env: InstallEnv, args: readonly string[]): Promise<number | null> {
   const name = args[0] ?? ''

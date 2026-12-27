@@ -42,6 +42,11 @@ describe('validateEvent', () => {
     }
   })
 
+  test('refuses the name kept for memories the user writes', () => {
+    expect(validateEvent({ ...base(), host: 'user' })).toEqual({ ok: false, errors: ['host "user" is kept for the user\'s own memories'] })
+    expect(validateEvent({ ...base(), host: 'user-agent' }).ok).toBe(true)
+  })
+
   test('requires promptText on user_prompt and a tool on tool_result', () => {
     const { tool: _tool, ...rest } = base()
     expect(validateEvent({ ...rest, kind: 'user_prompt' })).toEqual({ ok: false, errors: ['user_prompt needs promptText'] })

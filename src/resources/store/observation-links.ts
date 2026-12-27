@@ -5,12 +5,14 @@
 // contradicted_by, which packs and MCP already skip.
 //
 // Evidence rule: an interpretation cannot overturn a tool-verified or
-// user-stated row. Such a link is recorded but hides nothing. Anything else
-// may overturn anything, as long as the newer row is not older than the one
+// user-stated row, and only the user can overturn a row the user wrote
+// (src/system/user-author.ts). Such a link is recorded but hides nothing.
+// Anything else may overturn anything, as long as the newer row is not older than the one
 // it overturns and both sit in one project. The rule lives in one SQL
 // statement (SETTLE) so the write path and a purge's re-settle cannot drift.
 
 import type { EvidenceStrength } from '../../system/evidence'
+import { writtenByUserSql } from '../../system/user-author'
 import type { ObservationRelation, RelationKind } from '../observer/types'
 import type { Database } from '../sqlite/types'
 
@@ -28,12 +30,13 @@ export interface LinkedObservation {
   createdAt: number
 }
 
-/** The TypeScript statement of the rule; OVERTURNS below is the same rule in SQL. */
+/** The evidence part of the rule in TypeScript; OVERTURNS below is the same in SQL, with who wrote each row. */
 export function canOverturn(newer: EvidenceStrength, older: EvidenceStrength): boolean {
   return !(newer === 'interpretation' && older !== 'interpretation')
 }
 
-const OVERTURNS = "NOT (f.evidence = 'interpretation' AND t.evidence <> 'interpretation')"
+const OVERTURNS = `NOT (f.evidence = 'interpretation' AND t.evidence <> 'interpretation')
+    AND NOT (${writtenByUserSql('t')} AND NOT ${writtenByUserSql('f')})`
 
 /** The earliest remaining link that may hide row t. */
 const OVERTURNING_LINK = `SELECT f.id FROM observation_links l JOIN observations f ON f.id = l.from_id
