@@ -155,27 +155,27 @@ export interface FormatRule {
  */
 const START = String.raw`(?:\b|(?<=\\[bfnrt]|\\u[0-9A-Fa-f]{4}|\\x[0-9A-Fa-f]{2}|%[0-9A-Fa-f]{2}|\[[0-9;]{0,16}m))`
 
-/** A rule for secrets that begin with `source`, wherever `START` allows one. */
-const startingWith = (name: string, source: string): FormatRule => ({ name, pattern: new RegExp(START + source, 'g') })
+/** Finds `source` wherever `START` allows a secret to begin. */
+const startingWith = (source: string): RegExp => new RegExp(START + source, 'g')
 
 /** Private key blocks are not here: one pattern for them was quadratic, so pem-keys.ts walks the text for them first. */
 export const FORMAT_RULES: readonly FormatRule[] = [
-  startingWith('anthropic_key', String.raw`sk-ant-[A-Za-z0-9_-]{20,}`),
-  startingWith('openrouter_key', String.raw`sk-or-(?:v1-)?[A-Za-z0-9]{32,}`),
-  startingWith('openai_key', String.raw`sk-(?!ant-|or-)(?:proj-)?[A-Za-z0-9_-]{20,}`),
-  startingWith('aws_access_key', String.raw`(?:AKIA|ASIA)[0-9A-Z]{16}\b`),
-  startingWith('github_token', String.raw`(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})`),
-  startingWith('slack_token', String.raw`xox[abposr]-[A-Za-z0-9-]{10,}`),
-  startingWith('google_api_key', String.raw`AIza[0-9A-Za-z_-]{35}`),
-  startingWith('stripe_key', String.raw`[rs]k_live_[A-Za-z0-9]{16,}`),
-  startingWith('gitlab_token', String.raw`glpat-[A-Za-z0-9_-]{20,}`),
+  { name: 'anthropic_key', pattern: startingWith(String.raw`sk-ant-[A-Za-z0-9_-]{20,}`) },
+  { name: 'openrouter_key', pattern: startingWith(String.raw`sk-or-(?:v1-)?[A-Za-z0-9]{32,}`) },
+  { name: 'openai_key', pattern: startingWith(String.raw`sk-(?!ant-|or-)(?:proj-)?[A-Za-z0-9_-]{20,}`) },
+  { name: 'aws_access_key', pattern: startingWith(String.raw`(?:AKIA|ASIA)[0-9A-Z]{16}\b`) },
+  { name: 'github_token', pattern: startingWith(String.raw`(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})`) },
+  { name: 'slack_token', pattern: startingWith(String.raw`xox[abposr]-[A-Za-z0-9-]{10,}`) },
+  { name: 'google_api_key', pattern: startingWith(String.raw`AIza[0-9A-Za-z_-]{35}`) },
+  { name: 'stripe_key', pattern: startingWith(String.raw`[rs]k_live_[A-Za-z0-9]{16,}`) },
+  { name: 'gitlab_token', pattern: startingWith(String.raw`glpat-[A-Za-z0-9_-]{20,}`) },
   // The length keeps settings such as npm_config_registry out.
-  startingWith('npm_token', String.raw`npm_[A-Za-z0-9]{36,}`),
-  startingWith('jwt', String.raw`eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`),
+  { name: 'npm_token', pattern: startingWith(String.raw`npm_[A-Za-z0-9]{36,}`) },
+  { name: 'jwt', pattern: startingWith(String.raw`eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`) },
   // Runs after the full-format rules, so what it finds is a fragment: a model
   // quoting `sk-or-v1-` plus the first few characters of a real key (seen live).
   // A bare prefix or a placeholder such as `sk-ant-...` has no key characters and stays.
-  startingWith('key_fragment', String.raw`(?:sk-or-v1-|sk-or-(?!v1-)|sk-ant-|sk-proj-|github_pat_|gh[pousr]_|xox[abposr]-)[A-Za-z0-9_-]+`),
+  { name: 'key_fragment', pattern: startingWith(String.raw`(?:sk-or-v1-|sk-or-(?!v1-)|sk-ant-|sk-proj-|github_pat_|gh[pousr]_|xox[abposr]-)[A-Za-z0-9_-]+`) },
 ]
 
 // ---- Secrets after a prefix: group 1 is kept, group 2 is the secret --------
