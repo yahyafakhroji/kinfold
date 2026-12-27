@@ -9,18 +9,33 @@ import type { ObserverEvent, ParsedObservation } from './types'
 
 const CITABLE_KINDS: ReadonlySet<string> = new Set(['user_prompt', 'tool_result', 'turn_end'])
 
-function storedTool(payload: string): Record<string, unknown> | null {
+function storedPayload(payload: string): Record<string, unknown> | null {
   try {
     const value: unknown = JSON.parse(payload)
-    return isRecord(value) && isRecord(value.tool) ? value.tool : null
+    return isRecord(value) ? value : null
   } catch {
     return null
   }
 }
 
-/** session_start and session_end back no claim, so they map to null and never raise a strength. */
+function storedTool(payload: string): Record<string, unknown> | null {
+  const tool = storedPayload(payload)?.tool
+  return isRecord(tool) ? tool : null
+}
+
+/** Claude Code hands a finished background task's report to its prompt hook, in this block and nothing before it. */
+const TASK_REPORT = /^\s*<task-notification[\s>]/
+
+/** The agent sent this prompt itself; what it says, a subagent or a tool may have written. */
+function sentByAgent(event: ObserverEvent): boolean {
+  const payload = storedPayload(event.payload)
+  return payload?.isUserTurn === false || (typeof payload?.promptText === 'string' && TASK_REPORT.test(payload.promptText))
+}
+
+/** session_start, session_end and a prompt the agent sent itself back no claim, so they map to null and never raise a strength. */
 export function toSourceEvent(event: ObserverEvent): SourceEvent | null {
   if (!CITABLE_KINDS.has(event.kind)) return null
+  if (event.kind === 'user_prompt' && sentByAgent(event)) return null
   const kind = event.kind as SourceEvent['kind']
   if (kind !== 'tool_result') return { eventId: event.eventId, kind }
   const tool = storedTool(event.payload)
