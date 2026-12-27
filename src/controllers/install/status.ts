@@ -8,6 +8,7 @@ import { centralStatusLines } from '../central/status'
 import { readBackupRecord } from '../../resources/backup/record'
 import { keptStore } from '../../resources/backup/undo'
 import { readDisplayFile } from '../../resources/context/display-file'
+import { pauseEnd, readPause } from '../../resources/context/pause-file'
 import { HOLDOUT_HOSTS } from '../../resources/context/holdout'
 import type { EffectiveSettings, ObserverSettingsView } from '../daemon/settings-route'
 import { envName, readEnv } from '../../system/env-names'
@@ -112,6 +113,12 @@ function effectiveLine(entry: EffectiveSettings): string {
  * to be told about. Read from display.json, which the daemon keeps in step
  * with the store, so status can say it with the daemon down.
  */
+/** First among the daemon's lines: everything else may be up while nothing is saved. */
+function pauseLines(env: InstallEnv): string[] {
+  const pause = readPause(env.dataDir)
+  return pause === null ? [] : [`paused ${pauseEnd(pause)}: agents on this computer save nothing and are given nothing (start again with kinfold resume or in the dashboard)`]
+}
+
 function displayLines(env: InstallEnv): string[] {
   const display = readDisplayFile(env.dataDir)
   const agents = HOLDOUT_HOSTS.map((host) => profileOf(host as AgentId).name).join(', ')
@@ -313,6 +320,7 @@ async function agentRows(env: InstallEnv, profiles: ProfileTable): Promise<{ row
 const MARK_RULES: readonly (readonly [RegExp, Mark])[] = [
   // A line that calls itself a warning is one, whatever else it names.
   [/^warning: /, 'warn'],
+  [/^paused until /, 'warn'],
   [/^observer backing off: /, 'warn'],
   [/^observer fallback in use /, 'warn'],
   [/; fallback cannot be used \(/, 'warn'],
@@ -411,7 +419,7 @@ export async function status(env: InstallEnv, running: string = VERSION, profile
   const duplicates = findDuplicateWiring(env.cwd, [installPaths(env).claudeSettings])
   const situation = await daemonSituation(env)
   const blocker = autoUpdateBlocker(env, situation.loaded)
-  const daemon = [...daemonLines(env, situation), ...(await centralStatusLines({ dataDir: env.dataDir, fetch: (url, init) => env.fetch(url, init ?? {}) }))]
+  const daemon = [...pauseLines(env), ...daemonLines(env, situation), ...(await centralStatusLines({ dataDir: env.dataDir, fetch: (url, init) => env.fetch(url, init ?? {}) }))]
   const database = [...(await databaseLines(env)), ...(await projectMergeLines(env))]
   const refs = [...new Set([OPENROUTER_CREDENTIAL_REF, ...observer.needs.map(({ ref }) => ref)])]
   const credentials = keyStoreLines(env, refs)

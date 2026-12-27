@@ -17,6 +17,7 @@ import { type UserMemoryHandlers, userMemoryRoute } from './user-memory-routes'
 import type { Database } from '../../resources/sqlite/types'
 import { SPOOL_DIR } from '../../resources/store/data-dir'
 import { type DataSettings, type DataSettingsChange, readDataSettings, writeDataSettings } from '../../resources/store/data-settings-store'
+import { type PauseHandlers, parsePauseChange, pauseHandlers } from './pause-route'
 import { type DisplayChange, type DisplaySettings, readDisplaySettings, writeDisplaySettings } from '../../resources/store/display-settings'
 import { type Finding, type FindingQuery, countFindings, getFinding, listFindings, pendingByRule } from '../../resources/store/findings-store'
 import type { MarkerKey } from '../../resources/redaction/redact'
@@ -33,7 +34,7 @@ export interface FindingsView {
   total: number
 }
 
-export interface DataHandlers {
+export interface DataHandlers extends PauseHandlers {
   /** Read through the reports reader and kept (size-cache.ts): on a large store dbstat takes seconds. */
   size: () => Promise<SizeReport & { measuredAt: number }>
   /** Starts the first size read in the background, so the first ask finds a report. */
@@ -102,6 +103,7 @@ export function dataHandlers(deps: DataDeps): DataHandlers {
     deps.onRemoved?.()
   }
   return {
+    ...pauseHandlers(dirname(deps.dbPath), deps.now, log),
     display: () => displayView(readDisplaySettings(db)),
     putDisplay: (change) => {
       const saved = writeDisplaySettings(db, change, deps.now())
@@ -206,6 +208,11 @@ export async function dataRoute(method: string, url: URL, readBody: ReadBody, ha
     if (method === 'GET') return { status: 200, body: handlers.display() }
     if (method !== 'PUT') return METHOD_NOT_ALLOWED
     return withBody(readBody, parseDisplayChange, (change) => ({ status: 200, body: handlers.putDisplay(change) }))
+  }
+  if (path === '/data/pause') {
+    if (method === 'GET') return { status: 200, body: handlers.pause() }
+    if (method !== 'PUT') return METHOD_NOT_ALLOWED
+    return withBody(readBody, parsePauseChange, (change) => ({ status: 200, body: handlers.putPause(change) }))
   }
   if (path === '/data/scan') return method === 'POST' ? { status: 200, body: await handlers.scan() } : METHOD_NOT_ALLOWED
   if (path === '/data/findings') {

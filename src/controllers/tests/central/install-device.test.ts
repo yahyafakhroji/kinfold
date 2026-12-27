@@ -30,3 +30,7 @@ test('a device plans no observer or embedding change, and says the hub keeps the
 test('the display switches stay on the device', () => {
   expect(isHubOnly('PUT', '/data/display')).toBe(false)
 })
+
+test('a pause stays on the device: it is this computer that stops saving', () => {
+  expect(isHubOnly('PUT', '/data/pause')).toBe(false)
+})

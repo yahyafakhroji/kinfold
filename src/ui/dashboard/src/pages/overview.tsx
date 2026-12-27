@@ -5,8 +5,9 @@
 
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { CircleAlert, CircleCheck } from 'lucide-react'
+import { CircleAlert, CircleCheck, CirclePause } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { PauseMemory, usePause } from '../components/pause-memory'
 import { AsOf, PageHeader } from '../components/page'
 import { Card, CardTitle } from '../components/ui/card'
 import { Info } from '../components/ui/info'
@@ -80,6 +81,7 @@ export function OverviewPage() {
   const backup = useQuery({ queryKey: ['/restore/status'], queryFn: () => get<RestoreStatus>('/restore/status') })
   const central = useCentral().data
   const update = useUpdate().data
+  const paused = usePause().data?.paused === true
   const { names } = useDeviceNames()
   const now = Date.now()
 
@@ -97,12 +99,13 @@ export function OverviewPage() {
         <>
           <section aria-label="Status" className="mb-6">
             <p className="flex items-center gap-2 text-xl font-semibold tracking-tight">
-              {working ? <CircleCheck aria-hidden="true" className="h-5 w-5 text-good" /> : <CircleAlert aria-hidden="true" className="h-5 w-5 text-bad" />}
-              {working ? 'Kinfold is working.' : 'Kinfold needs your attention.'}
+              {paused ? <CirclePause aria-hidden="true" className="h-5 w-5 text-warn" /> : working ? <CircleCheck aria-hidden="true" className="h-5 w-5 text-good" /> : <CircleAlert aria-hidden="true" className="h-5 w-5 text-bad" />}
+              {paused ? 'Kinfold is paused.' : working ? 'Kinfold is working.' : 'Kinfold needs your attention.'}
             </p>
             <p className="mt-2 leading-relaxed text-muted">
               {data.memories === 0 ? 'Your first memories appear after your first session with an agent Kinfold is set up for. Run kinfold install if you have not yet.' : weekSentence(data, impact.data?.value.measured ?? [])}
             </p>
+            <PauseMemory />
           </section>
 
           <div className="mb-6 grid gap-3 sm:grid-cols-3">

@@ -5,6 +5,7 @@
 // used to read daemon.json and the token twenty times and send twenty requests.
 
 import { type NudgeResult, nudgeDaemon, spoolEvent } from '../../resources/capture/record'
+import { readPause } from '../../resources/context/pause-file'
 import type { NormalizedEvent } from '../../system/contract/event'
 
 /** Events that arrive within this of each other share one nudge. Far below the daemon's own fallback interval. */
@@ -21,7 +22,7 @@ export interface PluginRecorderOptions {
 }
 
 export interface PluginRecorder {
-  /** Spools the event now and schedules the shared nudge. Throws what the spool write throws. */
+  /** Drops the event while Kinfold is paused; otherwise spools it now and schedules the shared nudge. Throws what the spool write throws. */
   record(event: NormalizedEvent): void
 }
 
@@ -46,6 +47,8 @@ export function createPluginRecorder(options: PluginRecorderOptions): PluginReco
 
   return {
     record(event) {
+      // Read for each event: the plugin outlives a pause that starts or ends in a terminal.
+      if (readPause(options.dataDir) !== null) return
       spool(event, options.dataDir)
       waiting += 1
       if (timer !== null) return

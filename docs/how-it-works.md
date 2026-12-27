@@ -54,6 +54,16 @@
 - Correct a pinned memory and your correction is pinned in its place.
 - With [central memory](central-hub.md), pin on the hub.
 
+## Pausing
+
+- `kinfold pause` stops saving and recall on this computer until you run `kinfold resume`. `kinfold pause --for 2h` ends by itself; a pause can last 30 days at most. The switch on the dashboard's Overview page does the same.
+- It takes effect at once, for every agent, in sessions that are already open and with the daemon stopped.
+- What you do while paused is never saved, even after you resume.
+- An agent keeps what it was given earlier in the same session, and can still search when you ask it to.
+- Work saved before the pause is still summarised.
+- `kinfold status` and the dashboard say when Kinfold is paused. So does the recall line, in agents that show one from a hook. OpenCode and Kilo Code show no message.
+- With [central memory](central-hub.md), each device pauses by itself.
+
 ## Data control
 
 - `kinfold retention` sets how long each kind of data is kept, `kinfold purge` removes a session, project or agent, and `kinfold scan` checks the store for secrets that slipped through.

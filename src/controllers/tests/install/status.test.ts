@@ -19,6 +19,7 @@ import { fakeService } from './test-support'
 import { writeUpdateState } from '../../update/state'
 import { BUN, type FakeWorld, YES, createWorld, profilesWithDocsAgent, snapshotTree } from './test-support'
 import { posixOnly } from '../../../../test/platform-guards'
+import { writePause } from '../../../resources/context/pause-file'
 
 let world: FakeWorld | null = null
 afterEach(async () => {
@@ -710,4 +711,16 @@ test('status names a local or OpenRouter free observer by preset and keeps the a
   await status(w.env)
   expect(w.out).toContain('  claude-code: Local model (Ollama) · qwen2.5:3b at http://127.0.0.1:11434/v1; source host')
   expect(w.out).toContain('  opencode: OpenRouter free model · z-ai/glm-5.3:free key openrouter; source host')
+})
+
+test('status says when Kinfold is paused and how to start it again, with the daemon stopped, and nothing otherwise', async () => {
+  const w = make()
+  mkdirSync(w.dataDir, { recursive: true })
+  await status(w.env)
+  expect(w.out.some((line) => line.startsWith('paused'))).toBe(false)
+  writePause(w.dataDir, null)
+  w.out.length = 0
+  await status(w.env)
+  expect(w.out).toContain('paused until you resume: agents on this computer save nothing and are given nothing (start again with kinfold resume or in the dashboard)')
+  expect(statusMark('paused until 14:30: agents')).toBe('warn')
 })

@@ -32,8 +32,8 @@ const HUB_ONLY_WRITES = new Set(['/observer/settings', '/embedding/settings'])
 export function isHubOnly(method: string, path: string): boolean {
   if (BACKUP_PATHS.has(path) || HUB_ONLY_ANY_METHOD.has(path)) return true
   const write = method !== 'GET' && method !== 'HEAD'
-  // The display switches are this device's: its hooks read them from its own display file.
-  if (path === '/data/display') return false
+  // The display switches and a pause are this device's: its hooks read them from its own files.
+  if (path === '/data/display' || path === '/data/pause') return false
   return write && (HUB_ONLY_WRITES.has(path) || path.startsWith('/data/') || path.startsWith('/memory/'))
 }
 

@@ -21,6 +21,7 @@ import { type OpenCodeContext, OPENCODE_HOST, createOpenCodeBusMapper, normalize
 import { defaultAdapterContext } from '../adapters/context'
 import { recordedHostVersion } from '../adapters/host-version'
 import { DAEMON_ONLY_TIMEOUT_MS, fetchDaemonContext } from '../../resources/context/daemon'
+import { readPause } from '../../resources/context/pause-file'
 import type { ContextRequest, ContextResult } from '../../resources/context/types'
 import { isObserverProcess } from '../../resources/observer/env'
 import { resolveDataDir } from '../../resources/store/data-dir'
@@ -143,6 +144,8 @@ export function createStartSynthesizer(): (envelope: unknown) => unknown | null 
   }
 }
 
+const isReply = (envelope: unknown): boolean => typeof envelope === 'object' && envelope !== null && 'type' in envelope && envelope.type === 'session.text.ended'
+
 /** subscribe() may take a listener or hand back a stream; both reach the same handler. */
 async function drainStream(stream: AsyncIterable<unknown>, handler: Handler): Promise<void> {
   for await (const envelope of stream) handler(envelope)
@@ -183,7 +186,8 @@ export function createOpenCodePlugin(options: OpenCodePluginOptions = {}): OpenC
 
     const fetcher: ContextFetcher = options.fetchContext
       ?? ((request) => fetchDaemonContext(dataDir, request, { timeoutMs: DAEMON_ONLY_TIMEOUT_MS, log: (line) => log(`kinfold-opencode: ${line}`) }))
-    const injector = createContextInjector({ host, cwd: ctx.location.directory, fetch: fetcher, log })
+    const isPaused = (): boolean => readPause(dataDir) !== null
+    const injector = createContextInjector({ host, cwd: ctx.location.directory, fetch: fetcher, log, isPaused })
 
     ctx.tool.hook('execute.after', guarded((input) => normalizeOpenCodeToolAfter(input, context)))
     const capturePrompt = guarded((input) => normalizeOpenCodePrompt(input, context))
@@ -200,6 +204,8 @@ export function createOpenCodePlugin(options: OpenCodePluginOptions = {}): OpenC
     const mapOne = guarded(mapBus)
     const onBus: Handler = (envelope) => {
       if (ignoreForInstance(envelope, instanceId)) return
+      // The mapper keeps a reply for the turn's end, which may come after a resume.
+      if (isReply(envelope) && isPaused()) return
       const start = startFor(envelope)
       if (start !== null) mapOne(start)
       mapOne(envelope)

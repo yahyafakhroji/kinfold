@@ -108,7 +108,7 @@ The dashboard's Impact page shows, per agent, the tokens Kinfold added to contex
   - It has two parts: a cookie, and a key the page keeps in the browser's storage for this address and sends in the `X-SAM-Request` header. Kinfold refuses the cookie without the key, so another page or program on this computer cannot use the cookie.
   - The page cannot stay signed in if the browser blocks site data for `127.0.0.1`, and says so.
   - A script that signs in with a `--print` link gets the key as `pageKey` in the answer to `POST /dashboard/session`.
-- Overview says in a sentence whether Kinfold is working and what it saved this week, and lists anything that needs you.
+- Overview says in a sentence whether Kinfold is working and what it saved this week, and lists anything that needs you. Its switch [pauses](how-it-works.md#pausing) saving and recall on this computer.
 - Sessions, Memory and Activity are tables you can sort, filter and search; a row opens its detail in a side panel, and the address keeps the page, the filters and the open row, so links and Back work.
 - Impact sets the tokens memory saved beside what it cost.
 - Settings and Backup hold the rest.
