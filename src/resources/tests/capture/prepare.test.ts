@@ -35,6 +35,15 @@ describe('prepareForSpool', () => {
     expect(prepared.redactions).toContainEqual({ field: 'tool.output', rule: 'sensitive_path', count: 1 })
   })
 
+  test('a token on its own line of a structured result is redacted, as in a plain one', () => {
+    const text = `ok\n${FAKE_SECRETS.github}\n`
+    for (const output of [text, JSON.stringify([{ type: 'text', text }]), JSON.stringify({ result: JSON.stringify({ text }) })]) {
+      const prepared = prepareForSpool(toolEvent('mcp__files__read', {}, output), options)
+      expect(prepared.tool?.output).not.toContain(FAKE_SECRETS.github)
+      expect(prepared.redactions).toContainEqual({ field: 'tool.output', rule: 'github_token', count: 1 })
+    }
+  })
+
   // A value in no known format under a name no rule calls secret: only withholding stops it.
   const PLAIN_VALUE = 'plain-value-no-rule-knows-0001'
   const withheldInput = (chars: number): string => `<withheld reason="sensitive_path" chars="${chars}"/>`

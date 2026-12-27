@@ -1,8 +1,17 @@
 import { describe, expect, test } from 'bun:test'
 import { ALL_SECRET_VALUES, FAKE_SECRETS, leakyOutput } from '../../../../test/fixtures/secrets'
 import { UNKEYED_EPOCH, formatRef, markerRefs, parseRef, redactJson, redactText, refMatches, secretRef } from '../../redaction/redact'
+import { FORMAT_RULES } from '../../redaction/rules'
 
 const options = { hmacKey: 'test-hmac-key' }
+
+const BODY = 'aB3dE6gH9j'.repeat(5)
+/** One made-up secret per format rule, put together here so no scanner takes this file for a leak. */
+const FORMAT_SAMPLES: Readonly<Record<string, string>> = {
+  anthropic_key: `sk-ant-${BODY}`, openrouter_key: `sk-or-v1-${BODY}`, openai_key: `sk-proj-${BODY}`, aws_access_key: `AKIA${'A1B2C3D4'.repeat(2)}`,
+  github_token: `ghp_${BODY}`, slack_token: `xoxb-${BODY}`, google_api_key: `AIza${BODY.slice(0, 35)}`, stripe_key: `sk_live_${BODY}`,
+  gitlab_token: `glpat-${BODY}`, npm_token: `npm_${BODY}`, jwt: `eyJ${BODY}.${BODY}.${BODY}`, key_fragment: `sk-or-v1-${BODY.slice(0, 6)}`,
+}
 
 describe('redactText', () => {
   test.each(ALL_SECRET_VALUES.map((secret, index) => [index, secret]))('removes corpus secret #%d', (_index, secret) => {
@@ -46,6 +55,43 @@ describe('redactText', () => {
     expect(value).toContain('The deploy then failed with exit code 3.')
     const mention = `the header is ${begin} and nothing follows\nnor here`
     expect(redactText(mention, 'f', options)).toEqual({ value: mention, notes: [] })
+  })
+
+  test.each(FORMAT_RULES.filter(({ name }) => FORMAT_SAMPLES[name] !== undefined).map(({ name }) => name))('%s is found at the start of a line of JSON text and after a colour code', (name) => {
+    const secret = FORMAT_SAMPLES[name]!
+    const texts = [JSON.stringify({ text: `ok\n${secret}\n` }), JSON.stringify([`ok\r\n\t${secret}`]), `\x1b[32m${secret}\x1b[0m`, JSON.stringify(`\x1b[1;32m${secret}`), JSON.stringify(`\u0007${secret}`), `?key%3D${secret}`]
+    for (const text of texts) {
+      const { value, notes } = redactText(text, 'f', options)
+      expect(value).not.toContain(secret)
+      expect(notes.map((note) => note.rule)).toContain(name)
+    }
+  })
+
+  test('a bearer token is found at the start of a line of JSON text', () => {
+    const token = 'abcDEF123456'.repeat(3)
+    expect(redactText(JSON.stringify({ text: `ok\nBearer ${token}` }), 'f', options).value).not.toContain(token)
+  })
+
+  test('a URL password is found after a colour code', () => {
+    const { value } = redactText('\x1b[32mpostgres://app:Sup3rS3cretPw@db:5432/x', 'f', options)
+    expect(value).not.toContain('Sup3rS3cretPw')
+    expect(value).toContain('postgres://app:')
+  })
+
+  test('an unnamed random string gets the same ref after an escaped line break as after a real one', () => {
+    const strict = { ...options, entropyMode: 'strict' as const }
+    for (const random of ['Qm9vT3h2Zk1xR3p4WnY5Ty8rL2Vh', '3f80838bba0e3bdacb1bd7a3e75ba97692b92ce4']) {
+      const [real] = markerRefs(redactText(`ok\n${random}`, 'f', strict).value)
+      expect(real).toBeDefined()
+      const escaped = redactText(JSON.stringify(`ok\n${random}`), 'f', strict).value
+      expect(markerRefs(escaped)).toEqual([real!])
+      expect(escaped).toStartWith('"ok\\n<redacted ')
+    }
+  })
+
+  test('a word that only ends like a key prefix is left alone', () => {
+    const text = 'the task-force-planning-meeting-notes file, risk-assessment-of-the-new-release, C:\\temp\\task-force-planning-meeting-notes'
+    expect(redactText(text, 'f', options)).toEqual({ value: text, notes: [] })
   })
 
   test('keeps ordinary text, config numbers and commit hashes', () => {
