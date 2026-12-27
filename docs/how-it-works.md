@@ -45,6 +45,15 @@
 - Secrets in your text are hidden before it is saved, as in everything Kinfold stores.
 - With [central memory](central-hub.md), do this on the hub.
 
+## Pinned memories
+
+- `kinfold pin <id>` gives agents a memory first in every session of its project, however old it is. `kinfold unpin <id>` stops that. In the dashboard, open the memory and choose **Pin this memory**.
+- A project can have 10 pins, because each one costs tokens in every session. At the limit, the command lists them so you can unpin one.
+- Retention never deletes a pinned memory. `kinfold purge` still does when you ask it to.
+- No agent can replace a pinned memory. If one tried, its version takes over when you unpin.
+- Correct a pinned memory and your correction is pinned in its place.
+- With [central memory](central-hub.md), pin on the hub.
+
 ## Data control
 
 - `kinfold retention` sets how long each kind of data is kept, `kinfold purge` removes a session, project or agent, and `kinfold scan` checks the store for secrets that slipped through.

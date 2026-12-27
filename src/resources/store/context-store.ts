@@ -86,13 +86,16 @@ export function maxObservationId(db: Database, projectKey: string): number {
   return row?.id ?? 0
 }
 
-/** All hosts, newest first. Titles only: narratives reach a host through MCP on demand. */
+/** All hosts, newest first, then the pinned ones older than those. Titles only: narratives reach a host through MCP on demand. */
 export function packObservations(db: Database, projectKey: string, limit: number): PackObservation[] {
-  return db.query<PackObservation, { projectKey: string; limit: number }>(
-    `SELECT o.id, o.host, o.title, o.evidence, o.contradicted_by AS contradictedBy, ${contradictionKindColumn('o')}, o.occurred_at AS occurredAt,
-       ${confirmationsColumn('o')}, ${codeStateColumns(db, 'o')}
-     FROM observations o WHERE o.project_key = $projectKey ORDER BY o.occurred_at DESC, o.id DESC LIMIT $limit`,
-  ).all({ projectKey, limit })
+  const select = `SELECT o.id, o.host, o.title, o.evidence, o.contradicted_by AS contradictedBy, ${contradictionKindColumn('o')}, o.occurred_at AS occurredAt,
+       ${confirmationsColumn('o')}, ${codeStateColumns(db, 'o')}, o.pinned_at IS NOT NULL AS pinned
+     FROM observations o WHERE o.project_key = $projectKey`
+  const order = 'ORDER BY o.occurred_at DESC, o.id DESC'
+  const newest = db.query<PackObservation, { projectKey: string; limit: number }>(`${select} ${order} LIMIT $limit`).all({ projectKey, limit })
+  const pinned = db.query<PackObservation, { projectKey: string }>(`${select} AND o.pinned_at IS NOT NULL AND o.contradicted_by IS NULL ${order}`).all({ projectKey })
+  const known = new Set(newest.map((row) => row.id))
+  return [...newest, ...pinned.filter((row) => !known.has(row.id))]
 }
 
 export interface LatestNextSteps {

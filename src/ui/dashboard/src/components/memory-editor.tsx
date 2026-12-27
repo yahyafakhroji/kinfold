@@ -1,6 +1,6 @@
 // The memories you write yourself: add one, correct one, take a correction
 // back. A correction is a new memory that hides the old one, so nothing here
-// destroys the old words. On a central device these are done on the hub.
+// destroys the old words. A pin puts a memory first in every session. On a central device these are done on the hub.
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useId, useState } from 'react'
@@ -102,6 +102,19 @@ export function CorrectMemory({ id, text, onSaved }: { id: number; text: string;
     <section aria-label="Correct" className="space-y-2">
       <p>Agents get your version instead of this one. You can undo it.</p>
       <Editor label="What is true?" initial={text} action="Save correction" pending={save.isPending} failed={save.error} onSave={correct} onCancel={() => setOpen(false)} />
+    </section>
+  )
+}
+
+export function PinMemory({ id, pinned }: { id: number; pinned: boolean }) {
+  const { hubOnly, hub } = useHubOnly()
+  const client = useQueryClient()
+  const change = useMutation({ mutationFn: () => api('POST', `/data/memories/${id}/${pinned ? 'unpin' : 'pin'}`, {}), onSuccess: () => recordsRemoved(client) })
+  return (
+    <section aria-label="Pin">
+      <Button size="sm" disabled={hubOnly || change.isPending} onClick={() => change.mutate()}>{pinned ? 'Unpin' : 'Pin this memory'}</Button>
+      {hubOnly ? <HubNote hub={hub} /> : <p className="mt-1 text-xs text-muted">{pinned ? 'Agents are given it first in every session of this project.' : 'Agents are then given it first in every session of this project, however old it is.'}</p>}
+      {change.error !== null ? <Notice tone="bad" className="mt-2 whitespace-pre-line">{errorText(change.error)}</Notice> : null}
     </section>
   )
 }

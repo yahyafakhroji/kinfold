@@ -61,6 +61,17 @@ test('a bad body, an unknown project and an unknown memory are refused, and noth
   expect(temp.store.db.query('SELECT count(*) AS n FROM observations').get()).toEqual({ n: 0 })
 })
 
+test('pin and unpin over HTTP: the answer counts the pins, the log has no text', async () => {
+  const { id } = (await call('POST', '/data/memories', { text: 'Never edit generated files', project: PROJECT })).body
+  expect(await call('POST', `/data/memories/${id}/pin`)).toEqual({ status: 200, body: { id, changed: true, pinned: 1, limit: 10, projectKey: PROJECT, projectName: 'repo' } })
+  expect((await call('GET', `/memory/observations/${id}`)).body.pinned).toBe(true)
+  expect(await call('POST', `/data/memories/${id}/unpin`, {})).toMatchObject({ status: 200, body: { id, changed: true, pinned: 0, replacedBy: null } })
+  expect((await call('POST', '/data/memories/999/pin')).status).toBe(404)
+  expect((await call('GET', `/data/memories/${id}/pin`)).status).toBe(405)
+  expect(logs.join('\n')).toContain(`memory pinned id=${id}`)
+  expect(logs.join('\n')).not.toContain('generated files')
+})
+
 test('a central device sends these to the hub', () => {
-  for (const path of ['/data/memories', '/data/memories/1/correct', '/data/memories/1/undo']) expect(isHubOnly('POST', path)).toBe(true)
+  for (const path of ['/data/memories', '/data/memories/1/correct', '/data/memories/1/undo', '/data/memories/1/pin', '/data/memories/1/unpin']) expect(isHubOnly('POST', path)).toBe(true)
 })

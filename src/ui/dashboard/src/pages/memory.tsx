@@ -9,7 +9,7 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { ExternalLink } from 'lucide-react'
 import { useState } from 'react'
 import { AgentFilter, DeviceFilter, ProjectFilter } from '../components/filters'
-import { AddMemory, CorrectMemory, UndoCorrection } from '../components/memory-editor'
+import { AddMemory, CorrectMemory, PinMemory, UndoCorrection } from '../components/memory-editor'
 import { type ListColumn, ListView } from '../components/list-view'
 import { PageHeader } from '../components/page'
 import { Stored } from '../components/stored'
@@ -61,7 +61,7 @@ export function MemoryPage() {
   const { names, here, central, since } = useDeviceNames()
   const onSearch = (next: ListSearch, how?: { replace: boolean }): void => void navigate({ to: '/memory', search: next, ...how })
   const columns: ListColumn<MemoryRow>[] = [
-    { id: 'title', header: 'Memory', sort: 'title', cell: (row) => <span className={row.contradicted ? 'text-muted line-through decoration-muted/50' : 'font-medium'}><Stored text={row.title} /></span> },
+    { id: 'title', header: 'Memory', sort: 'title', cell: (row) => <span className={row.contradicted ? 'text-muted line-through decoration-muted/50' : 'font-medium'}><Stored text={row.title} />{row.pinned ? <> <Badge tone="accent">Pinned</Badge></> : null}</span> },
     { id: 'project', header: 'Project', sort: 'project', cell: (row) => <Stored text={row.project} /> },
     { id: 'kind', header: 'Kind', sort: 'kind', wide: true, cell: (row) => <Badge>{kindName(row.type)}</Badge> },
     { id: 'age', header: 'Saved', sort: 'age', className: 'whitespace-nowrap', cell: (row) => ago(row.occurredAt) },
@@ -125,6 +125,7 @@ function MemoryBody({ id, onForgotten, onOpen }: { id: number; onForgotten: () =
     <div className="space-y-5 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone="accent">{kindName(m.type)}</Badge>
+        {m.pinned && m.contradictedBy === null ? <Badge tone="accent">Pinned</Badge> : null}
         <span className="text-muted">{EVIDENCE[m.evidence] ?? m.evidence}</span>
       </div>
       {m.contradictedBy !== null ? <Notice tone="warn">{m.correctedByUser ? 'You corrected this memory, so agents are given your version instead. ' : 'A newer memory replaced or contradicted this one, so agents are no longer given it. '}<Link to="/memory" search={{ open: m.contradictedBy }} className="font-medium text-accent hover:underline">See the newer one</Link>{m.correctedByUser ? <UndoCorrection key={m.id} id={m.id} onUndone={onOpen} /> : null}</Notice> : null}
@@ -158,6 +159,7 @@ function MemoryBody({ id, onForgotten, onOpen }: { id: number; onForgotten: () =
           </ul>
         </section>
       ) : null}
+      {m.contradictedBy === null ? <PinMemory key={`pin-${m.id}`} id={m.id} pinned={m.pinned} /> : null}
       {m.contradictedBy === null ? <CorrectMemory key={`correct-${m.id}`} id={m.id} text={m.narrative !== '' && m.host === 'user' ? m.narrative : m.title} onSaved={onOpen} /> : null}
       {m.contradictedBy === null && isCorrection ? <UndoCorrection key={`undo-${m.id}`} id={m.id} onUndone={onOpen} /> : null}
       <Forget key={m.id} id={m.id} onForgotten={onForgotten} />

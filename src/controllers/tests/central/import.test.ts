@@ -158,3 +158,18 @@ test('an observation cannot name another device\'s session the chunk does not li
   expect(hub.db.query("SELECT COUNT(*) AS n FROM observations WHERE title = 'ATTACHED'").get()).toEqual({ n: 0 })
   expect(hub.db.query('SELECT title, session_id AS session FROM observations ORDER BY title').all()).toEqual([{ title: 'loose', session: null }, { title: 'unknown session', session: null }])
 })
+
+test('a pin goes with the memory to the hub, and a value that is no time is refused', () => {
+  seedLocal('github.com/acme/app', 'git-remote', 's-1', 'Bun is pinned')
+  local.db.run('UPDATE observations SET pinned_at = 77')
+  const reader = openLocalStore(join(root, 'device'))!
+  const [chunk] = [...exportProject(reader, { key: 'github.com/acme/app', kind: 'git-remote', displayName: 'app' }, 'dev-a')]
+  reader.close()
+  const bad = { ...chunk!, observations: chunk!.observations.map((row) => ({ ...row, pinnedAt: 'soon' })) }
+  expect(importChunk(hub.db, bad, 'dev-a', T0, PREPARE).status).toBe(400)
+  // An older device sends no pinnedAt at all.
+  const { pinnedAt: _none, ...older } = chunk!.observations[0]!
+  expect(importChunk(hub.db, { ...chunk!, observations: [{ ...older, contentHash: 'other' }] }, 'dev-a', T0, PREPARE).status).toBe(200)
+  expect(importChunk(hub.db, chunk, 'dev-a', T0, PREPARE).status).toBe(200)
+  expect(hub.db.query('SELECT pinned_at AS pinnedAt FROM observations ORDER BY id').all()).toEqual([{ pinnedAt: null }, { pinnedAt: 77 }])
+})

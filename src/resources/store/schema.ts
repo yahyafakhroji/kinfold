@@ -709,13 +709,21 @@ ALTER TABLE injections ADD COLUMN memory_ready INTEGER CHECK (memory_ready IN (0
 ALTER TABLE turn_usage ADD COLUMN memory_ready INTEGER CHECK (memory_ready IN (0, 1));
 `
 
+// v26: when the user pinned a memory (src/resources/data-control/pins.ts);
+//   NULL for every other one. The index holds pins alone, a handful of rows,
+//   since each session-start pack asks for them.
+const V26_PINS = `
+ALTER TABLE observations ADD COLUMN pinned_at INTEGER;
+CREATE INDEX observations_pinned ON observations(project_key) WHERE pinned_at IS NOT NULL;
+`
+
 /** Index i holds the migration that takes user_version from i to i + 1. */
 export const MIGRATIONS: readonly string[] = [
   V1_CORE + V1_MEMORY + V1_DELIVERY, V2_OBSERVER, V3_CONTEXT, V4_DATA_CONTROL, V5_LINKS, V6_USAGE, V7_SHARED_SUMMARIES, V8_VECTORS, V9_RELATED_SERVED,
   V10_OBSERVER_SAFETY, V11_VECTOR_SPACE_INDEX, V12_VISIBLE, V13_LATE_AND_INDEXES,
   V14_OBSERVER_ENDPOINT, V15_EMBEDDING_SPACES, V16_PROJECT_MERGES, V17_RECALL_INDEX, V18_DASHBOARD_RECORDS, V19_SCAN_INDEXES,
   V20_SUMMARIES_BY_TIME, V21_OBSERVER_SCHEDULE, V22_OBSERVER_FALLBACK, V23_IMPORTED_ROWS, V24_CODE_STATE,
-  V25_MEMORY_READY,
+  V25_MEMORY_READY, V26_PINS,
 ]
 
 /**

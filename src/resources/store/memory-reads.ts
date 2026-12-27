@@ -46,6 +46,7 @@ export interface ObservationDetail extends FullObservation {
   device: string | null
   /** What replaced it is a correction the user wrote, which can be undone. */
   correctedByUser: boolean
+  pinned: boolean
   related: RelatedObservation[]
   /** confirms / updates / contradicts links, outgoing and incoming. */
   links: LinkedObservation[]
@@ -79,7 +80,7 @@ const pageSql = (hasLinks: boolean): string => `SELECT ${indexColumns(hasLinks)}
   ORDER BY o.occurred_at DESC, o.id DESC LIMIT $limit OFFSET $offset`
 const detailSql = (hasLinks: boolean): string => `SELECT ${indexColumns(hasLinks)}, o.session_id AS sessionId, o.prompt_number AS promptNumber, o.narrative, o.facts, o.files,
       o.source_event_ids AS sourceEventIds, o.observer_model AS observerModel, o.created_at AS createdAt, p.display_name AS projectName,
-      o.recall_count AS recallCount, (SELECT device FROM sessions WHERE id = o.session_id) AS device,
+      o.recall_count AS recallCount, (SELECT device FROM sessions WHERE id = o.session_id) AS device, o.pinned_at IS NOT NULL AS pinned,
       EXISTS (SELECT 1 FROM observations c WHERE c.id = o.contradicted_by AND ${writtenByUserSql('c')}) AS correctedByUser
     FROM observations o LEFT JOIN projects p ON p.key = o.project_key WHERE o.id = $id`
 
@@ -97,11 +98,12 @@ const SQL = {
   types: 'SELECT type AS value, type AS label, count(*) AS observations FROM observations GROUP BY type ORDER BY observations DESC, value',
 } as const
 
-type StoredDetail = Omit<ObservationDetail, 'correctedByUser' | 'facts' | 'files' | 'sourceEventIds' | 'contradicts' | 'related' | 'links'> & {
+type StoredDetail = Omit<ObservationDetail, 'correctedByUser' | 'pinned' | 'facts' | 'files' | 'sourceEventIds' | 'contradicts' | 'related' | 'links'> & {
   facts: string
   files: string
   sourceEventIds: string
   correctedByUser: number
+  pinned: number
 }
 
 function filterBindings(filters: BrowseFilters): Bindings {
@@ -125,6 +127,7 @@ export function observationDetail(db: Database, id: number): ObservationDetail |
   return {
     ...row,
     correctedByUser: row.correctedByUser === 1,
+    pinned: row.pinned === 1,
     facts: stringList(row.facts),
     files: stringList(row.files),
     sourceEventIds: stringList(row.sourceEventIds),

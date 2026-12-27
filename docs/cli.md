@@ -18,6 +18,7 @@ A bare `kinfold` runs `install`.
 | `purge <target> [--dry-run] [--yes]` | Deletes one target: `--session <id>`, `--project <key>`, `--host <agent>`, `--observation <id>`, or `--before <iso>` with an optional `--after <iso>`. |
 | `remember "<text>" [--project <key>]` | Saves [a memory of your own](how-it-works.md#memories-you-write) for this folder's project. |
 | `correct <id> "<text>" \| --undo <id>` | Replaces a wrong memory with what is true, or takes a correction back. |
+| `pin <id>`, `unpin <id>` | Gives agents [this memory first](how-it-works.md#pinned-memories) in every session of its project, or stops doing so. |
 | `project list \| merge <old> <into> [--yes] \| split <key> [--yes]` | Manages which key a repo's memory lives under. |
 | `import claude-mem [<db>] [--yes]`, `import claude-mem --undo [--yes]` | [Copies claude-mem's memory](import-claude-mem.md) into Kinfold's, or removes what was copied. |
 | `import claude-mem [<db>] --plan <file>`, `import claude-mem [<db>] --apply <file> [--yes]` | The same in two steps, to choose [where each project goes](import-claude-mem.md#change-where-a-project-goes). |

@@ -36,6 +36,8 @@ export interface ImportObservation {
   session: { host: string; hostSessionId: string } | null
   host: string; promptNumber: number | null; type: string; title: string; narrative: string; facts: string; files: string
   evidence: string; sourceEventIds: string; observerModel: string | null; contentHash: string; occurredAt: number; createdAt: number
+  /** When the user pinned it; absent when they did not, or from a device older than pins. */
+  pinnedAt?: number
 }
 export interface ImportChunk { project: ProjectKey; sessions: ImportSession[]; observations: ImportObservation[] }
 
@@ -65,10 +67,10 @@ function observationsOf(db: Database, projectKey: string, sessionId: number | nu
   const where = sessionId === null ? 'o.session_id IS NULL' : 'o.session_id = $session'
   const rows = db.query(`SELECT s.host AS sessionHost, s.host_session_id AS sessionHostId, o.host, o.prompt_number AS promptNumber, o.type, o.title, o.narrative,
       o.facts, o.files, o.evidence, o.source_event_ids AS sourceEventIds, o.observer_model AS observerModel, o.content_hash AS contentHash,
-      o.occurred_at AS occurredAt, o.created_at AS createdAt
+      o.occurred_at AS occurredAt, o.created_at AS createdAt, o.pinned_at AS pinnedAt
     FROM observations o LEFT JOIN sessions s ON s.id = o.session_id
-    WHERE o.project_key = $key AND o.contradicted_by IS NULL AND ${where} ORDER BY o.id`).all({ key: projectKey, ...(sessionId === null ? {} : { session: sessionId }) }) as (Omit<ImportObservation, 'session'> & { sessionHost: string | null; sessionHostId: string | null })[]
-  return rows.map(({ sessionHost, sessionHostId, ...rest }) => ({ ...rest, session: sessionHost === null || sessionHostId === null ? null : { host: sessionHost, hostSessionId: sessionHostId } }))
+    WHERE o.project_key = $key AND o.contradicted_by IS NULL AND ${where} ORDER BY o.id`).all({ key: projectKey, ...(sessionId === null ? {} : { session: sessionId }) }) as (Omit<ImportObservation, 'session' | 'pinnedAt'> & { pinnedAt: number | null; sessionHost: string | null; sessionHostId: string | null })[]
+  return rows.map(({ sessionHost, sessionHostId, pinnedAt, ...rest }) => ({ ...rest, ...(pinnedAt === null ? {} : { pinnedAt }), session: sessionHost === null || sessionHostId === null ? null : { host: sessionHost, hostSessionId: sessionHostId } }))
 }
 
 type Piece = { session: ImportSession | null; prompt?: ImportPrompt; summary?: ImportSummary; observation?: ImportObservation }
@@ -189,6 +191,7 @@ function validObservation(value: unknown): value is ImportObservation {
     && isText(value.type, 64) && isText(value.title, 1_000) && value.title !== '' && isText(value.narrative) && isText(value.facts) && isText(value.files)
     && typeof value.evidence === 'string' && EVIDENCE.has(value.evidence) && isText(value.sourceEventIds) && isOptionalText(value.observerModel, 256)
     && isText(value.contentHash, 128) && value.contentHash !== '' && isTime(value.occurredAt) && isTime(value.createdAt)
+    && (value.pinnedAt === undefined || isTime(value.pinnedAt))
 }
 
 function parseChunk(body: unknown, deviceId: string): ImportChunk | null {
@@ -258,9 +261,9 @@ export function importChunk(db: Database, body: unknown, deviceId: string, now: 
       const { session: _ref, ...raw } = observation
       const row = { ...raw, title: clean(raw.title, 'title'), narrative: clean(raw.narrative, 'narrative'), facts: clean(raw.facts, 'facts') }
       counts.observations += db.query(`INSERT INTO observations (project_key, session_id, host, prompt_number, type, title, narrative, facts, files, evidence,
-          source_event_ids, observer_model, content_hash, occurred_at, created_at)
-        SELECT $projectKey, $sessionId, $host, $promptNumber, $type, $title, $narrative, $facts, $files, $evidence, $sourceEventIds, $observerModel, $contentHash, $occurredAt, $createdAt
-        WHERE NOT EXISTS (SELECT 1 FROM observations WHERE project_key = $projectKey AND content_hash = $contentHash)`).run({ ...row, projectKey, sessionId: session }).changes
+          source_event_ids, observer_model, content_hash, occurred_at, created_at, pinned_at)
+        SELECT $projectKey, $sessionId, $host, $promptNumber, $type, $title, $narrative, $facts, $files, $evidence, $sourceEventIds, $observerModel, $contentHash, $occurredAt, $createdAt, $pinnedAt
+        WHERE NOT EXISTS (SELECT 1 FROM observations WHERE project_key = $projectKey AND content_hash = $contentHash)`).run({ ...row, pinnedAt: row.pinnedAt ?? null, projectKey, sessionId: session }).changes
     }
     return counts
   })()

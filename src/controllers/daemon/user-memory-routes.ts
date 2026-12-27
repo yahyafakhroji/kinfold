@@ -1,12 +1,13 @@
 // The /data/memories routes: add a memory, correct one, undo a correction
-// (src/resources/data-control/user-memory.ts). `kinfold remember|correct` and
-// the dashboard call them. They sit under /data/, so a central device refuses
+// (src/resources/data-control/user-memory.ts), pin and unpin (pins.ts).
+// `kinfold remember|correct|pin|unpin` and the dashboard call them. They sit under /data/, so a central device refuses
 // them with "run this on the hub". Logs carry ids and counts, never the text
 // or a project.
 
 import { isAbsolute } from 'node:path'
 import type { Parsed } from '../../resources/context/types'
 import { type CorrectOutcome, type Remembered, type UndoOutcome, type UserMemoryDeps, correctMemory, parseMemoryText, rememberText, undoCorrection } from '../../resources/data-control/user-memory'
+import { type PinOutcome, type UnpinOutcome, pinMemory, unpinMemory } from '../../resources/data-control/pins'
 import type { MarkerKey } from '../../resources/redaction/redact'
 import type { Database } from '../../resources/sqlite/types'
 import { projectDisplayName } from '../../resources/store/context-store'
@@ -18,7 +19,7 @@ import { isRecord } from '../../system/contract/event'
 import type { RouteAnswer } from './data-routes'
 
 export const MEMORIES_PATH = '/data/memories'
-const ONE_PATH = /^\/data\/memories\/(\d{1,15})\/(correct|undo)$/
+const ONE_PATH = /^\/data\/memories\/(\d{1,15})\/(correct|undo|pin|unpin)$/
 const MAX_CWD_CHARS = 4_096
 const MAX_KEY_CHARS = 4_200
 
@@ -30,11 +31,17 @@ export interface RememberRequest {
 
 export type RememberAnswer = Remembered & { projectKey: string; projectName: string }
 
+type Named<T> = Extract<T, { ok: false }> | (Extract<T, { ok: true }> & { projectName: string })
+export type PinAnswer = Omit<Extract<Named<PinOutcome>, { ok: true }>, 'ok'>
+export type UnpinAnswer = Omit<Extract<Named<UnpinOutcome>, { ok: true }>, 'ok'>
+
 export interface UserMemoryHandlers {
   /** Null when `project` names none. */
   remember: (request: RememberRequest) => RememberAnswer | null
   correct: (id: number, text: string) => CorrectOutcome
   undo: (id: number) => UndoOutcome
+  pin: (id: number) => Named<PinOutcome>
+  unpin: (id: number) => Named<UnpinOutcome>
 }
 
 export interface UserMemoryRouteDeps {
@@ -56,6 +63,7 @@ export function userMemoryHandlers(deps: UserMemoryRouteDeps): UserMemoryHandler
     upsertProject(db, project, deps.now())
     return canonicalKey(db, project.key)
   }
+  const nameOf = (key: string): string => projectDisplayName(db, key) ?? key
   return {
     remember: ({ text, place }) => {
       const projectKey = projectOf(place)
@@ -63,7 +71,7 @@ export function userMemoryHandlers(deps: UserMemoryRouteDeps): UserMemoryHandler
       const saved = rememberText(db, projectKey, text, writing())
       if (!saved.already) deps.onChanged()
       log(`memory remembered id=${saved.id} already=${saved.already} hidden=${saved.hidden}`)
-      return { ...saved, projectKey, projectName: projectDisplayName(db, projectKey) ?? projectKey }
+      return { ...saved, projectKey, projectName: nameOf(projectKey) }
     },
     correct: (id, text) => {
       const outcome = correctMemory(db, id, text, writing())
@@ -76,6 +84,18 @@ export function userMemoryHandlers(deps: UserMemoryRouteDeps): UserMemoryHandler
       if (outcome.ok) deps.onChanged()
       log(`memory correction undone id=${id} ${outcome.ok ? `removed=${outcome.removed}` : `refused=${outcome.status}`}`)
       return outcome
+    },
+    pin: (id) => {
+      const outcome = pinMemory(db, id, deps.now())
+      if (outcome.ok && outcome.changed) deps.onChanged()
+      log(`memory pinned id=${id} ${outcome.ok ? `changed=${outcome.changed} pins=${outcome.pinned}` : `refused=${outcome.status}`}`)
+      return outcome.ok ? { ...outcome, projectName: nameOf(outcome.projectKey) } : outcome
+    },
+    unpin: (id) => {
+      const outcome = unpinMemory(db, id, deps.now())
+      if (outcome.ok && outcome.changed) deps.onChanged()
+      log(`memory unpinned id=${id} ${outcome.ok ? `changed=${outcome.changed} pins=${outcome.pinned}` : `refused=${outcome.status}`}`)
+      return outcome.ok ? { ...outcome, projectName: nameOf(outcome.projectKey) } : outcome
     },
   }
 }
@@ -96,7 +116,7 @@ function parseCorrection(body: unknown): Parsed<string> {
   return isRecord(body) && onlyKeys(body, ['text']) ? parseMemoryText(body.text) : { ok: false, error: 'body must be {"text": string}' }
 }
 
-function outcomeAnswer(outcome: CorrectOutcome | UndoOutcome): RouteAnswer {
+function outcomeAnswer(outcome: CorrectOutcome | UndoOutcome | ReturnType<UserMemoryHandlers['pin' | 'unpin']>): RouteAnswer {
   if (!outcome.ok) return { status: outcome.status, body: { error: outcome.error } }
   const { ok: _ok, ...body } = outcome
   return { status: 200, body }
@@ -108,6 +128,7 @@ export async function userMemoryRoute(method: string, path: string, readBody: ()
   if (path !== MEMORIES_PATH && one === null) return null
   if (method !== 'POST') return { status: 405, body: { error: 'method not allowed' } }
   if (one?.[2] === 'undo') return outcomeAnswer(await exclusive(() => handlers.undo(Number(one[1]))))
+  if (one?.[2] === 'pin' || one?.[2] === 'unpin') return outcomeAnswer(handlers[one[2]](Number(one[1])))
   const raw = await readBody()
   if (!raw.ok) return { status: 400, body: { error: raw.error } }
   if (one !== null) {
