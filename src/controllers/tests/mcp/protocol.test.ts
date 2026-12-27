@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
-import { ERROR_CODES, MAX_LINE_CHARS, PROTOCOL_VERSIONS, handleLine } from '../../mcp/protocol'
+import { ERROR_CODES, MAX_LINE_CHARS, LEGACY_VERSIONS, handleLine } from '../../mcp/protocol'
 import { type ToolOutcome, callTool as localCallTool } from '../../mcp/tools'
 import { openMemoryReader } from '../../../resources/store/reader'
 import { mcpToolCallerFor } from '../../wsl/mcp-backend'
@@ -35,7 +35,7 @@ test('initialize echoes a supported protocol version and offers tools', async ()
   const reply = await send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } })
   expect(reply).toMatchObject({ jsonrpc: '2.0', id: 1, result: { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'kinfold' } } })
   const unknown = await send({ jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '1999-01-01' } })
-  expect((unknown.result as { protocolVersion: string }).protocolVersion).toBe(PROTOCOL_VERSIONS[0])
+  expect((unknown.result as { protocolVersion: string }).protocolVersion).toBe(LEGACY_VERSIONS[0])
 })
 
 test('tools/list names the three tools with schemas that tell the agent to search first', async () => {

@@ -102,3 +102,17 @@ test('end to end with no database: every tool says "no memory yet" and nothing i
   }
   expect(existsSync(dataDir)).toBe(false)
 })
+
+test('end to end on MCP 2026-07-28: discover, then a tool call, with no handshake', async () => {
+  const id = seedAndClose()
+  const _meta = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} }
+  const run = await runServer([
+    { jsonrpc: '2.0', id: 'discover-1', method: 'server/discover', params: { _meta } },
+    { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'search', arguments: { query: 'stdio search' }, _meta } },
+  ])
+  expect(run.exitCode).toBe(0)
+  expect(run.replies[0]).toMatchObject({ id: 'discover-1', result: { resultType: 'complete', supportedVersions: ['2026-07-28'] } })
+  const search = run.replies[1]!.result as { resultType: string; structuredContent: { results: { id: number }[] } }
+  expect(search.resultType).toBe('complete')
+  expect(search.structuredContent.results.map((row) => row.id)).toEqual([id])
+})
