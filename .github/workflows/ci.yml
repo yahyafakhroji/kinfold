@@ -143,6 +143,14 @@ jobs:
           fi
           bun test --timeout 20000 "${ignore[@]}" "${targets[@]}"
 
+      # Whether the right memories come back, on the public set in
+      # tools/recall-eval/. The scores do not depend on the system, so one
+      # system measures them. A share below tools/recall-eval/scores.json fails.
+      - name: Recall quality
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: bun tools/recall-eval.ts --check
+
   types:
     name: types
     runs-on: ubuntu-latest

@@ -108,4 +108,10 @@ describe('ci workflow', () => {
     expect(text).toContain("key: sqlite3mc-${{ runner.os }}-${{ hashFiles('src/resources/sqlite/release.ts', 'src/resources/sqlite/build.ts', 'tools/build-sqlite3mc.ts', 'tools/pinned-download.ts') }}")
     expect(text).toMatch(/- name: Build sqlite3mc for the test preload\n {8}if: steps\.sqlite3mc\.outputs\.cache-hit != 'true'/)
   })
+
+  test('the test job checks recall quality on Linux, on pull requests too', () => {
+    const text = workflow('ci.yml')
+    const job = text.slice(text.indexOf('\n  test:'), text.indexOf('\n  types:'))
+    expect(job).toMatch(/- name: Recall quality\n {8}if: runner\.os == 'Linux'\n {8}timeout-minutes: 5\n {8}run: bun tools\/recall-eval\.ts --check\n/)
+  })
 })

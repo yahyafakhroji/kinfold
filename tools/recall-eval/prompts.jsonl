@@ -1,0 +1,120 @@
+{"id":"same-words-1","kind":"same words","prompt":"how many pinned memories can one project have?","useful":["131.2"]}
+{"id":"same-words-2","kind":"same words","prompt":"how long is the hub pairing code valid and does it cross the wire?","useful":["39.1"]}
+{"id":"same-words-3","kind":"same words","prompt":"does restore --undo need the recovery code?","useful":["29.0","29.1"]}
+{"id":"same-words-4","kind":"same words","prompt":"what does kinfold watch --debug print for each prompt?","useful":["38.0","38.1"]}
+{"id":"same-words-5","kind":"same words","prompt":"which local model do we suggest first for summaries with Ollama?","useful":["75.1"]}
+{"id":"same-words-6","kind":"same words","prompt":"can I undo a kinfold project merge with split?","useful":["44.5"]}
+{"id":"same-words-7","kind":"same words","prompt":"which claude-mem versions can the importer read?","useful":["119.4"]}
+{"id":"same-words-8","kind":"same words","prompt":"when does the fallback model run instead of the main provider?","useful":["78.2","78.3"]}
+{"id":"same-words-9","kind":"same words","prompt":"what happens when the release signature on SHA256SUMS is missing?","useful":["95.0","95.1","95.4"]}
+{"id":"same-words-10","kind":"same words","prompt":"which turns does the impact test compare now?","useful":["125.2","125.0","125.3"]}
+{"id":"same-words-11","kind":"same words","prompt":"is the sqlite3mc build cached in CI?","useful":["60.5"]}
+{"id":"same-words-12","kind":"same words","prompt":"when does a recalled memory get a note that its files are gone from git?","useful":["124.0","124.3"]}
+{"id":"same-words-13","kind":"same words","prompt":"when does save mode summarise a session?","useful":["74.1"]}
+{"id":"same-words-14","kind":"same words","prompt":"why does the npm launcher wait for the platform packages?","useful":["127.0"]}
+{"id":"same-words-15","kind":"same words","prompt":"how does affected-tests.ts pick test folders on a pull request?","useful":["67.0","67.1"]}
+{"id":"same-words-16","kind":"same words","prompt":"does kinfold pause work when the daemon is stopped?","useful":["133.0","133.1"]}
+{"id":"same-words-17","kind":"same words","prompt":"how many rows does retention delete in one transaction?","useful":["54.10"]}
+{"id":"same-words-18","kind":"same words","prompt":"which tests folder does a new test go in when it imports from controllers and resources?","useful":["63.3"]}
+{"id":"same-words-19","kind":"same words","prompt":"how are the leak findings ranked in the list?","useful":["129.0"]}
+{"id":"same-words-20","kind":"same words","prompt":"how much can the embedding model add to the release build before it fails?","useful":["34.10"]}
+{"id":"same-words-21","kind":"same words","prompt":"which commands ask for Touch ID before they read a key?","useful":["73.4"]}
+{"id":"same-words-22","kind":"same words","prompt":"do older MCP clients still work next to the 2026-07-28 ones?","useful":["121.0","121.3"]}
+{"id":"other-words-1","kind":"other words","prompt":"my laptop is compiling something big and every hook takes seconds to answer, didn't we change how macOS schedules us?","useful":["128.0"]}
+{"id":"other-words-2","kind":"other words","prompt":"I renamed the GitHub repo and now half the history shows up under the old name, how is that supposed to work?","useful":["44.4","44.5"]}
+{"id":"other-words-3","kind":"other words","prompt":"summaries stopped yesterday because the subscription login ran out, what is the user meant to do?","useful":["43.6","43.4","43.5","53.8"]}
+{"id":"other-words-4","kind":"other words","prompt":"a colleague sits behind a corporate proxy and nothing gets saved, do we route local calls around it?","useful":["94.3"]}
+{"id":"other-words-5","kind":"other words","prompt":"saving a copy of a really big database dies after five minutes, what was the cause?","useful":["106.1","106.0"]}
+{"id":"other-words-6","kind":"other words","prompt":"can a model overwrite something the person typed in themselves?","useful":["131.4","130.3"]}
+{"id":"other-words-7","kind":"other words","prompt":"does the content of my .env file end up stored if an agent edits it?","useful":["55.2"]}
+{"id":"other-words-8","kind":"other words","prompt":"I use the same scratch folder name on two laptops, will their notes get mixed up?","useful":["39.4"]}
+{"id":"other-words-9","kind":"other words","prompt":"what did we do so a slow text lookup doesn't cost the agent the fresh notes from other sessions?","useful":["48.0","48.1"]}
+{"id":"other-words-10","kind":"other words","prompt":"why can't we take the newest ONNX runtime?","useful":["82.0"]}
+{"id":"other-words-11","kind":"other words","prompt":"why does the xAI terminal agent never get anything added by itself?","useful":["122.1"]}
+{"id":"other-words-12","kind":"other words","prompt":"the release PR description was enormous, how did we shorten it?","useful":["59.1"]}
+{"id":"other-words-13","kind":"other words","prompt":"if I stop recording on my laptop does the desktop stop too?","useful":["133.6"]}
+{"id":"other-words-14","kind":"other words","prompt":"can I stop paying for summaries on just one of my agents?","useful":["28.6","74.3","74.4"]}
+{"id":"other-words-15","kind":"other words","prompt":"why am I not told about a new version when I run from source?","useful":["37.7"]}
+{"id":"other-words-16","kind":"other words","prompt":"after upgrading, a session that was already open finds nothing when it searches","useful":["73.11"]}
+{"id":"other-words-17","kind":"other words","prompt":"is it safe to sync the whole data folder with Dropbox?","useful":["102.1"]}
+{"id":"other-words-18","kind":"other words","prompt":"will people who already pay for hosted embeddings be moved to the bundled model?","useful":["34.8"]}
+{"id":"other-words-19","kind":"other words","prompt":"what happens to memories when our answer comes back after the agent gave up waiting?","useful":["30.7","94.6","44.3"]}
+{"id":"other-words-20","kind":"other words","prompt":"one of the notes is plain wrong, how can a person fix it?","useful":["130.1","130.2"]}
+{"id":"other-words-21","kind":"other words","prompt":"a background job's report was treated as if the person had said it, how was that handled?","useful":["117.0"]}
+{"id":"other-words-22","kind":"other words","prompt":"main goes red now and then because a shared runner has a slow moment, what do we do about it?","useful":["118.0"]}
+{"id":"other-words-23","kind":"other words","prompt":"could another website open in the same browser download the backup?","useful":["55.4","94.8"]}
+{"id":"other-words-24","kind":"other words","prompt":"the plan's quota ran out mid-week, do the waiting events get thrown away?","useful":["78.0","72.0"]}
+{"id":"other-words-25","kind":"other words","prompt":"first event from a giant monorepo froze everything else, was that fixed?","useful":["97.7"]}
+{"id":"other-words-26","kind":"other words","prompt":"is there a way to try the program without touching my real data?","useful":["69.1","69.4"]}
+{"id":"file-name-1","kind":"file name","prompt":"update .github/dependabot.yml to also cover docker images","useful":["82.0","82.1"]}
+{"id":"file-name-2","kind":"file name","prompt":"I'm changing the limit in src/http/capped.ts, who uses it?","useful":["57.2"]}
+{"id":"file-name-3","kind":"file name","prompt":"assets/handoff.tape needs a new line of dialogue","useful":["85.4","85.7"]}
+{"id":"file-name-4","kind":"file name","prompt":"add the new folder to tools/check-layers.ts","useful":["65.0"]}
+{"id":"file-name-5","kind":"file name","prompt":"edit version.yml so that beta also tags","useful":["31.2","31.3"]}
+{"id":"file-name-6","kind":"file name","prompt":"tools/plugin-listing.ts should stamp one more file","useful":["109.3"]}
+{"id":"file-name-7","kind":"file name","prompt":"change the banner colour in tools/readme-art.ts","useful":["89.1"]}
+{"id":"file-name-8","kind":"file name","prompt":"does tools/third-party-notices.ts need a rerun after bumping react?","useful":["84.2","84.3"]}
+{"id":"file-name-9","kind":"file name","prompt":"add a new action to the list in workflow-pins.test.ts","useful":["127.2","57.3"]}
+{"id":"file-name-10","kind":"file name","prompt":"walk me through tools/release-key.ts","useful":["95.3","95.0"]}
+{"id":"file-name-11","kind":"file name","prompt":"compare-page.test.ts is failing after I added a row","useful":["111.2"]}
+{"id":"file-name-12","kind":"file name","prompt":"what writes pause.json and what if it is broken?","useful":["133.3","133.0"]}
+{"id":"file-name-13","kind":"file name","prompt":"can I delete src/resources/install-plan/legacy-checkout-paths.ts?","useful":["63.6"]}
+{"id":"file-name-14","kind":"file name","prompt":"move the cleanup from test/preload.ts somewhere else","useful":["112.0","107.3"]}
+{"id":"error-message-1","kind":"error message","prompt":"cannot ask about the claude-code observer without a TTY","useful":["109.2"]}
+{"id":"error-message-2","kind":"error message","prompt":"the hub prints \"the tailscale command failed\" on my Mac and won't start","useful":["43.1","43.0"]}
+{"id":"error-message-3","kind":"error message","prompt":"the sqlite3mc library does not match this Kinfold","useful":["73.9","55.19"]}
+{"id":"error-message-4","kind":"error message","prompt":"observer run refused with config_invalid for opencode","useful":["97.5","98.3"]}
+{"id":"error-message-5","kind":"error message","prompt":"claude --version says the native binary is not installed on the windows smoke runner","useful":["52.2"]}
+{"id":"error-message-6","kind":"error message","prompt":"getting a 503 with Retry-After: 1 from the daemon","useful":["30.13","48.5"]}
+{"id":"error-message-7","kind":"error message","prompt":"the device shows \"is busy and didn't answer in time\"","useful":["53.6"]}
+{"id":"error-message-8","kind":"error message","prompt":"client gets -32022 from our MCP server","useful":["121.1"]}
+{"id":"error-message-9","kind":"error message","prompt":"daemon log says keychain: needs approval","useful":["73.7","73.3"]}
+{"id":"error-message-10","kind":"error message","prompt":"claude says \"You've hit your weekly limit\", how is this classed?","useful":["72.0","78.0"]}
+{"id":"error-message-11","kind":"error message","prompt":"demo daemon refuses the test SQLite library","useful":["85.7","55.19"]}
+{"id":"error-message-12","kind":"error message","prompt":"log line says a checkpoint took 4.5 s, is that expected?","useful":["58.3","53.3","58.2"]}
+{"id":"error-message-13","kind":"error message","prompt":"search tool answers \"npx kinfold install\" and nothing else","useful":["115.2"]}
+{"id":"error-message-14","kind":"error message","prompt":"mock.module is ignored the second time and two tests fail in the full run","useful":["104.4"]}
+{"id":"error-message-15","kind":"error message","prompt":"the wizard says Ollama has no chat models","useful":["75.2"]}
+{"id":"error-message-16","kind":"error message","prompt":"joining fails because the hub and laptop run different versions","useful":["39.6"]}
+{"id":"replaced-fact-1","kind":"replaced fact","prompt":"which update level do new installs get by default?","useful":["55.8"]}
+{"id":"replaced-fact-2","kind":"replaced fact","prompt":"does the WSL smoke run on pull requests?","useful":["60.1"]}
+{"id":"replaced-fact-3","kind":"replaced fact","prompt":"how many times will macOS ask for the password during kinfold update?","useful":["107.0"]}
+{"id":"replaced-fact-4","kind":"replaced fact","prompt":"which Bun version do we build with?","useful":["104.0"]}
+{"id":"replaced-fact-5","kind":"replaced fact","prompt":"what is the current redaction rules version and what did it trigger?","useful":["123.2"]}
+{"id":"replaced-fact-6","kind":"replaced fact","prompt":"how does the dashboard work out tokens saved?","useful":["125.2","125.3"]}
+{"id":"replaced-fact-7","kind":"replaced fact","prompt":"how do the prompt recall reads run, one worker or two?","useful":["48.0"]}
+{"id":"replaced-fact-8","kind":"replaced fact","prompt":"how long do we wait when closing the checkpoint worker?","useful":["58.2"]}
+{"id":"replaced-fact-9","kind":"replaced fact","prompt":"what onnxruntime-web version is pinned?","useful":["77.2","82.0"]}
+{"id":"replaced-fact-10","kind":"replaced fact","prompt":"which MCP protocol version do we offer to an unknown client?","useful":["121.3"]}
+{"id":"replaced-fact-11","kind":"replaced fact","prompt":"what is the time limit of the npm publish job?","useful":["127.1"]}
+{"id":"replaced-fact-12","kind":"replaced fact","prompt":"is it called tool-verified or tool-backed?","useful":["98.0","98.2"]}
+{"id":"nothing-useful-1","kind":"nothing useful","prompt":"yes, go ahead","useful":[]}
+{"id":"nothing-useful-2","kind":"nothing useful","prompt":"ok thanks, looks good to me","useful":[]}
+{"id":"nothing-useful-3","kind":"nothing useful","prompt":"continue","useful":[]}
+{"id":"nothing-useful-4","kind":"nothing useful","prompt":"write a regex that matches US phone numbers","useful":[]}
+{"id":"nothing-useful-5","kind":"nothing useful","prompt":"what's a good name for a cat?","useful":[]}
+{"id":"nothing-useful-6","kind":"nothing useful","prompt":"run the tests again and tell me which ones fail","useful":[]}
+{"id":"nothing-useful-7","kind":"nothing useful","prompt":"review the diff on this branch before I push","useful":[]}
+{"id":"nothing-useful-8","kind":"nothing useful","prompt":"make the error message in that last function clearer","useful":[]}
+{"id":"nothing-useful-9","kind":"nothing useful","prompt":"the build is red, take a look","useful":[]}
+{"id":"nothing-useful-10","kind":"nothing useful","prompt":"summarise the text I pasted in two sentences","useful":[]}
+{"id":"nothing-useful-11","kind":"nothing useful","prompt":"write a haiku about autumn rain","useful":[]}
+{"id":"nothing-useful-12","kind":"nothing useful","prompt":"add a kubernetes liveness probe to the payments deployment","useful":[]}
+{"id":"nothing-useful-13","kind":"nothing useful","prompt":"why does my postgres query use a sequential scan?","useful":[]}
+{"id":"nothing-useful-14","kind":"nothing useful","prompt":"restart the daemon and check it is up","useful":[]}
+{"id":"nothing-useful-15","kind":"nothing useful","prompt":"fix the typo in the third line","useful":[]}
+{"id":"nothing-useful-16","kind":"nothing useful","prompt":"rename the variable foo to total and run it again","useful":[]}
+{"id":"nothing-useful-17","kind":"nothing useful","prompt":"show me the last five lines of that output","useful":[]}
+{"id":"nothing-useful-18","kind":"nothing useful","prompt":"can you make the function shorter and easier to read?","useful":[]}
+{"id":"nothing-useful-19","kind":"nothing useful","prompt":"split this commit into two smaller ones","useful":[]}
+{"id":"nothing-useful-20","kind":"nothing useful","prompt":"rebase this branch on main and fix the conflicts","useful":[]}
+{"id":"nothing-useful-21","kind":"nothing useful","prompt":"add a docstring to every public method in this python class","useful":[]}
+{"id":"nothing-useful-22","kind":"nothing useful","prompt":"why is the settings page slow to load on my phone?","useful":[]}
+{"id":"nothing-useful-23","kind":"nothing useful","prompt":"draft an email asking the landlord about the heating","useful":[]}
+{"id":"nothing-useful-24","kind":"nothing useful","prompt":"print the session id in the log line you added","useful":[]}
+{"id":"nothing-useful-25","kind":"nothing useful","prompt":"open the file again and undo the last edit you made","useful":[]}
+{"id":"nothing-useful-26","kind":"nothing useful","prompt":"compare the two versions of this query and keep the faster one","useful":[]}
+{"id":"nothing-useful-27","kind":"nothing useful","prompt":"what did we finish today?","useful":[]}
+{"id":"nothing-useful-28","kind":"nothing useful","prompt":"does the shopping cart keep its items when the user signs out?","useful":[]}
+{"id":"nothing-useful-29","kind":"nothing useful","prompt":"delete the old worktree and make a new one for the next task","useful":[]}
+{"id":"nothing-useful-30","kind":"nothing useful","prompt":"train a small image classifier in pytorch","useful":[]}
