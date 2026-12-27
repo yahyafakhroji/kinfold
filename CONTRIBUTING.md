@@ -26,6 +26,18 @@ bun run typecheck
 - A source run reports version `0.0.0-dev` and skips the release checksum check.
 - It wires your real agents and service the same way a release does, so try changes with `--dry-run` first, or give the run a throwaway home: `HOME=$(mktemp -d) bun src/controllers/cli/kinfold.ts install --dry-run`.
 
+Check that the right memories still come back after a change to search, the cutoffs or the embedding model:
+
+```sh
+bun tools/recall-eval.ts           # the scores on the public test set
+bun tools/recall-eval.ts --show    # and what each prompt was given and missed
+bun tools/recall-eval.ts --write   # store new scores
+```
+
+- The set in `tools/recall-eval/` has 314 memories taken from Kinfold's pull requests and 120 prompts, each labelled with the memories that would help. The run uses a throwaway store, never yours.
+- CI fails when any of the three shares falls below `scores.json`. If the trade is worth it, commit the new scores and say why in the pull request.
+- Label a prompt by what would help the person asking, whatever the ranking returns.
+
 Parts of the README are generated, and a test fails when they are out of date:
 
 ```sh
