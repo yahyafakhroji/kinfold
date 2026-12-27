@@ -16,6 +16,8 @@ A bare `kinfold` runs `install`.
 | `scan` | Checks the store for secrets that slipped through. |
 | `findings [--type <type>] [--all] [--redact <id> \| --purge <id> [--yes]]` | Lists what `scan` found, the most serious types first, and redacts or deletes one. |
 | `purge <target> [--dry-run] [--yes]` | Deletes one target: `--session <id>`, `--project <key>`, `--host <agent>`, `--observation <id>`, or `--before <iso>` with an optional `--after <iso>`. |
+| `remember "<text>" [--project <key>]` | Saves [a memory of your own](how-it-works.md#memories-you-write) for this folder's project. |
+| `correct <id> "<text>" \| --undo <id>` | Replaces a wrong memory with what is true, or takes a correction back. |
 | `project list \| merge <old> <into> [--yes] \| split <key> [--yes]` | Manages which key a repo's memory lives under. |
 | `import claude-mem [<db>] [--yes]`, `import claude-mem --undo [--yes]` | [Copies claude-mem's memory](import-claude-mem.md) into Kinfold's, or removes what was copied. |
 | `import claude-mem [<db>] --plan <file>`, `import claude-mem [<db>] --apply <file> [--yes]` | The same in two steps, to choose [where each project goes](import-claude-mem.md#change-where-a-project-goes). |

@@ -9,6 +9,7 @@
 // lost. Same frame and line format as the pack (data, not instructions; each
 // line names its host and age). An empty delta is empty text.
 
+import { USER_HOST } from '../../system/user-author'
 import type { Database } from '../sqlite/types'
 import { deltaCandidates, projectDisplayName, sessionDeliveries, sessionStartFor } from '../store/context-store'
 import { confirmBoost } from '../store/observation-links'
@@ -38,12 +39,12 @@ function header(projectName: string): string {
 }
 
 /**
- * Delta order: more confirmed first (the capped boost of confirmBoost), then
+ * Delta order: what the user wrote, then more confirmed first (the capped boost of confirmBoost), then
  * newest. Only matters when the budget cuts; the sort is stable on the
  * newest-first input.
  */
 export function deltaOrder(observations: readonly PackObservation[]): PackObservation[] {
-  return [...observations].sort((a, b) => confirmBoost(b.confirmedBy) - confirmBoost(a.confirmedBy))
+  return [...observations].sort((a, b) => Number(b.host === USER_HOST) - Number(a.host === USER_HOST) || confirmBoost(b.confirmedBy) - confirmBoost(a.confirmedBy))
 }
 
 /** Pure: fills in deltaOrder until the next line would pass the budget. */

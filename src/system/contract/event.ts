@@ -2,6 +2,7 @@
 // so adding a host means writing an adapter, never touching the daemon.
 
 import { isAbsolute } from 'node:path'
+import { USER_HOST } from '../user-author'
 import { ULID_PATTERN } from './ulid'
 
 export const SCHEMA_VERSION = 1
@@ -112,6 +113,7 @@ export function validateEvent(value: unknown): ValidationResult {
   if (value.schemaVersion !== SCHEMA_VERSION) errors.push(`schemaVersion must be ${SCHEMA_VERSION}`)
   if (typeof value.eventId !== 'string' || !ULID_PATTERN.test(value.eventId)) errors.push('eventId must be a ULID')
   if (typeof value.host !== 'string' || !HOST_PATTERN.test(value.host)) errors.push('host must be a lowercase id')
+  else if (value.host === USER_HOST) errors.push(`host "${USER_HOST}" is kept for the user's own memories`)
   if (typeof value.hostSessionId !== 'string' || value.hostSessionId.trim() === '') errors.push('hostSessionId is required')
   if (!EVENT_KINDS.includes(value.kind as EventKind)) errors.push(`kind must be one of ${EVENT_KINDS.join(', ')}`)
   if (!Number.isSafeInteger(value.occurredAt) || (value.occurredAt as number) <= 0) {

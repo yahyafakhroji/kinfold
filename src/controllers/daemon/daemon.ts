@@ -71,7 +71,8 @@ import { sessionRoute } from './session-routes'
 import { countEmbeddingCall } from '../../resources/store/impact-reads'
 import { type DisplaySettings, readDisplaySettings } from '../../resources/store/display-settings'
 import { HOLDOUT_HOSTS, contextHandler, withOwnNotice } from './context-route'
-import { dataHandlers } from './data-routes'
+import { type DataHandlers, dataHandlers } from './data-routes'
+import { userMemoryHandlers } from './user-memory-routes'
 import { mcpReadHandler } from './mcp-read-route'
 import { memoryHandlers } from './memory-routes'
 import { listDevices } from '../central/devices'
@@ -873,7 +874,11 @@ export function startDaemon(options: DaemonOptions): RunningDaemon {
     })
     const deviceContext = (target: Relay) => withOwnNotice({ dataDir, version, envVars, canAutoUpdate, ...stagePlace }, (request) => target.context(request))
     sizeChanged = () => data.sizeChanged?.()
-    const data = dataHandlers({ db: store.db, dbPath: store.path, markerKey: hmacKeys.marker, now: Date.now, log, holdoutHosts: HOLDOUT_HOSTS, onDisplay: publishDisplay, reports: readers.reports, onRemoved: () => routes.memory.views?.invalidate() })
+    const memoryChanged = (): void => routes.memory.views?.invalidate()
+    const data: DataHandlers = {
+      ...dataHandlers({ db: store.db, dbPath: store.path, markerKey: hmacKeys.marker, now: Date.now, log, holdoutHosts: HOLDOUT_HOSTS, onDisplay: publishDisplay, reports: readers.reports, onRemoved: memoryChanged }),
+      memories: userMemoryHandlers({ db: store.db, projectKeyFor, markerKey: hmacKeys.marker, now: Date.now, log, onChanged: memoryChanged }),
+    }
     // Measured once the start has settled, so `kinfold size` and the Data page find a report instead of waiting on dbstat.
     // The dashboard's kept reports are measured then too, so its first page finds them ready.
     const sizeWarm = relay !== null ? null : setTimeout(() => watch.step('size warm', () => {

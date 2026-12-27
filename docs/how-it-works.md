@@ -35,6 +35,16 @@
 - You see both; the model sees neither.
 - See [Seeing what Kinfold does](recall-and-dashboard.md).
 
+## Memories you write
+
+- `kinfold remember "<text>"` saves a memory of your own for the project of the folder you are in. **Add a memory** on the dashboard's Memory page does the same.
+- `kinfold correct <id> "<what is true>"` replaces a wrong memory with your version. The id is the number after `#` in the recall line. In the dashboard, open the memory and choose **Correct this memory**.
+- A correction hides the old memory and keeps its text. `kinfold correct --undo <id>` brings it back.
+- At session start, agents are given your memories before their own.
+- Nothing an agent saves later can replace a memory you wrote. Only you can correct it.
+- Secrets in your text are hidden before it is saved, as in everything Kinfold stores.
+- With [central memory](central-hub.md), do this on the hub.
+
 ## Data control
 
 - `kinfold retention` sets how long each kind of data is kept, `kinfold purge` removes a session, project or agent, and `kinfold scan` checks the store for secrets that slipped through.

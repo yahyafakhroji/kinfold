@@ -118,7 +118,7 @@ export const BOOLEAN_FLAGS: Readonly<Record<string, { key: BooleanFlag; commands
 export const VALUE_FLAGS: readonly string[] = ['--hosts', '--observer-endpoint', '--observer-mode', '--observer-fallback-endpoint', '--observer-fallback', '--observer', '--port', '--embeddings', '--updates', '--staged', '--central-code', '--central']
 
 export const USAGE = [
-  'usage: kinfold <install|uninstall|status|update|size|retention|scan|findings|purge|dashboard|watch|backup|restore|encrypt|decrypt|rekey|key|project|import|central|hook|mcp|daemon|observe> [--data-dir <path>] [--version] [flags]',
+  'usage: kinfold <install|uninstall|status|update|size|retention|scan|findings|purge|remember|correct|dashboard|watch|backup|restore|encrypt|decrypt|rekey|key|project|import|central|hook|mcp|daemon|observe> [--data-dir <path>] [--version] [flags]',
   '  install    [--dry-run] [--yes] [--hosts <host>,<host>,...] [--observer <host>=<provider>:<model>|local:<model>|openrouter-free:<id>|off]...',
   '             [--observer-mode <host>=default|save|off]... (default: memories after every turn; save: one summary when the session ends;',
   '             off: capture only, no summaries)',
@@ -153,6 +153,8 @@ export const USAGE = [
   '             --purge shows the finding and asks before it deletes the row; --yes skips the question, and is needed where there is no terminal',
   '  purge      --session <id> | --project <key> | --host <host> | --observation <id> | --before <iso> [--after <iso>] [--dry-run] [--yes]',
   '             shows what it would delete and asks before deleting; --yes skips the question, and is needed where there is no terminal',
+  '  remember   <text> [--project <key>]   save a memory of your own for this folder\'s project; agents are given yours before theirs',
+  '  correct    <id> <text> | --undo <id>   replace a wrong memory with what is true, or take a correction back; the id is the number after #',
   '  project    list | merge <old> <into> [--yes] | split <key> [--yes]   which key a repo\'s memory lives under; one repo under two keys merges on its own',
   '  import     claude-mem [<db>] [--yes]   add the memory claude-mem has on this computer; shows what goes where and asks first, and backs up yours',
   '             claude-mem [<db>] --plan <file> | --apply <file> [--yes]   the same in two steps, to change where each project goes',

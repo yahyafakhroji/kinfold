@@ -9,6 +9,7 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { ExternalLink } from 'lucide-react'
 import { useState } from 'react'
 import { AgentFilter, DeviceFilter, ProjectFilter } from '../components/filters'
+import { AddMemory, CorrectMemory, UndoCorrection } from '../components/memory-editor'
 import { type ListColumn, ListView } from '../components/list-view'
 import { PageHeader } from '../components/page'
 import { Stored } from '../components/stored'
@@ -69,7 +70,7 @@ export function MemoryPage() {
   ]
   return (
     <>
-      <PageHeader title="Memory">What your agents learned and Kinfold kept. Recalled shows how often a memory was handed to an agent.</PageHeader>
+      <PageHeader title="Memory" aside={<AddMemory project={search.project} onSaved={(id) => onSearch({ ...search, open: id })} />}>What your agents learned and Kinfold kept. Recalled shows how often a memory was handed to an agent.</PageHeader>
       <ListView
         noun="memories"
         endpoint="/memory/list/memories"
@@ -85,7 +86,7 @@ export function MemoryPage() {
         panel={(id) => ({
           title: <MemoryTitle id={id} />,
           actions: <Button asChild variant="ghost" size="sm"><Link to="/memory/$id" params={{ id }}>Open full page<ExternalLink aria-hidden="true" className="h-3.5 w-3.5" /></Link></Button>,
-          body: <MemoryBody id={id} onForgotten={() => onSearch({ ...search, open: undefined })} />,
+          body: <MemoryBody id={id} onForgotten={() => onSearch({ ...search, open: undefined })} onOpen={(next) => onSearch({ ...search, open: next })} />,
         })}
       />
     </>
@@ -108,24 +109,25 @@ export function MemoryFullPage() {
     <div className="mx-auto max-w-3xl">
       <p className="mb-3 text-sm"><Link to="/memory" className="text-accent hover:underline">← All memory</Link></p>
       <PageHeader title={<MemoryTitle id={id} />} />
-      <MemoryBody id={id} onForgotten={() => void navigate({ to: '/memory' })} />
+      <MemoryBody id={id} onForgotten={() => void navigate({ to: '/memory' })} onOpen={(next) => void navigate({ to: '/memory/$id', params: { id: next } } as never)} />
     </div>
   )
 }
 
-function MemoryBody({ id, onForgotten }: { id: number; onForgotten: () => void }) {
+function MemoryBody({ id, onForgotten, onOpen }: { id: number; onForgotten: () => void; onOpen: (id: number) => void }) {
   const memory = useMemory(id)
   const { names, here, central, since } = useDeviceNames()
   if (memory.isError) return <Notice tone="bad">{errorText(memory.error)}</Notice>
   if (memory.data === undefined) return <div className="space-y-3"><Skeleton className="h-5 w-1/2" /><Skeleton className="h-28 w-full" /></div>
   const m = memory.data
+  const isCorrection = m.host === 'user' && m.links.some((link) => link.kind === 'contradicts' && link.direction === 'outgoing' && link.applied)
   return (
     <div className="space-y-5 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone="accent">{kindName(m.type)}</Badge>
         <span className="text-muted">{EVIDENCE[m.evidence] ?? m.evidence}</span>
       </div>
-      {m.contradictedBy !== null ? <Notice tone="warn">A newer memory replaced or contradicted this one, so agents are no longer given it. <Link to="/memory" search={{ open: m.contradictedBy }} className="font-medium text-accent hover:underline">See the newer one</Link></Notice> : null}
+      {m.contradictedBy !== null ? <Notice tone="warn">{m.correctedByUser ? 'You corrected this memory, so agents are given your version instead. ' : 'A newer memory replaced or contradicted this one, so agents are no longer given it. '}<Link to="/memory" search={{ open: m.contradictedBy }} className="font-medium text-accent hover:underline">See the newer one</Link>{m.correctedByUser ? <UndoCorrection key={m.id} id={m.id} onUndone={onOpen} /> : null}</Notice> : null}
       {m.narrative !== '' ? <p className="leading-relaxed whitespace-pre-wrap break-words"><Stored text={m.narrative} /></p> : null}
       {m.facts.length > 0 ? (
         <section aria-label="Facts"><h3 className="mb-1 text-xs font-medium text-muted">Facts</h3><ul className="list-disc space-y-1 pl-5">{m.facts.map((fact, index) => <li key={index} className="break-words"><Stored text={fact} /></li>)}</ul></section>
@@ -156,6 +158,8 @@ function MemoryBody({ id, onForgotten }: { id: number; onForgotten: () => void }
           </ul>
         </section>
       ) : null}
+      {m.contradictedBy === null ? <CorrectMemory key={`correct-${m.id}`} id={m.id} text={m.narrative !== '' && m.host === 'user' ? m.narrative : m.title} onSaved={onOpen} /> : null}
+      {m.contradictedBy === null && isCorrection ? <UndoCorrection key={`undo-${m.id}`} id={m.id} onUndone={onOpen} /> : null}
       <Forget key={m.id} id={m.id} onForgotten={onForgotten} />
     </div>
   )

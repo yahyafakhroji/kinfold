@@ -48,7 +48,7 @@ export function activitySentence(row: ActivityRow, names: ReadonlyMap<string, st
   const n = row.count ?? 0
   switch (row.kind) {
     case 'recall': return `${agent}${where(row)} was given ${plural(n, 'memory', 'memories')}`
-    case 'save': return `${agent}${where(row)}: ${plural(n, 'new memory', 'new memories')} saved`
+    case 'save': return row.host === 'user' ? `You saved a memory${where(row)}` : `${agent}${where(row)}: ${plural(n, 'new memory', 'new memories')} saved`
     case 'summary': return `${agent}${where(row)}: a turn was summarized`
     case 'observer-failed': return `Summaries for ${agent}${where(row)} failed: ${problemText(row.detail)}`
     case 'backup': return 'A backup was downloaded'
