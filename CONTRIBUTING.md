@@ -38,6 +38,18 @@ bun tools/recall-eval.ts --write   # store new scores
 - CI fails when any of the three shares falls below `scores.json`. If the trade is worth it, commit the new scores and say why in the pull request.
 - Label a prompt by what would help the person asking, whatever the ranking returns.
 
+Measure recall on your own memory. Run this yourself, in a terminal:
+
+```sh
+kinfold backup ~/recall.kfb
+bun tools/recall-private.ts ~/recall.kfb
+```
+
+- It asks for your recovery code, then replays 200 of your prompts on a copy of the backup, each against the memory that existed when you asked it. It never opens the store Kinfold uses, and it removes the copy when it ends or stops.
+- Before anything is sent it says how many prompts and memories go to Anthropic through your `claude` command, and about how many tokens. It leaves out text the secret rules flag, but those rules can miss a secret.
+- You then mark up to 200 memories over 40 prompts, one key each. The scores appear only when you and the judge agree on at least 80%.
+- Run the same command again to go on after a stop. `~/recall.kfb-recall/run.json` keeps ids, marks and counts, and no text.
+
 Parts of the README are generated, and a test fails when they are out of date:
 
 ```sh

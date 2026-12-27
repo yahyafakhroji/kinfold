@@ -3,6 +3,9 @@ node_modules/
 *.db-wal
 *.db-shm
 .data/
+# A backup, and what tools/recall-private.ts keeps beside it.
+*.kfb
+*.kfb-recall/
 # Local agent wiring for working on this repo.
 .claude/settings.local.json
 .opencode/

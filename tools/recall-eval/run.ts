@@ -6,7 +6,7 @@
 // of its session. A meaning search that does not answer ends the run: scoring
 // words alone in its place would look like a drop in quality.
 
-import { copyFileSync, mkdirSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { createLateMatches } from '../../src/resources/context/late-matches'
 import { preparePromptContext } from '../../src/resources/context/prompt-context'
@@ -31,7 +31,7 @@ const ASKING_SESSION = 'asking'
 const MINUTE_MS = 60_000
 const DAY_MS = 86_400_000
 /** Far past any embed: time is reported, never scored. */
-const DEADLINE_MS = 60_000
+export const DEADLINE_MS = 60_000
 const EMBED_BATCH = 32
 
 export const VEC0_FILE = join(import.meta.dir, '..', '..', '.cache', 'vec0', vec0FileName(process.platform) ?? 'none')
@@ -91,20 +91,24 @@ function seed(db: Database, memories: readonly EvalMemory[]): Map<number, string
   return new Map([...idOf].map(([ref, id]) => [id, ref]))
 }
 
-async function indexAll(db: Database, embedder: Embedder): Promise<void> {
+/** Makes the vectors a store has none of; `onBatch` hears how many each batch made. */
+export async function indexAll(db: Database, embedder: Embedder, onBatch: (made: number) => void = () => {}): Promise<void> {
   const space = { model: embedder.model, dims: embedder.dims }
   for (let inputs = embeddingInputs(db, space, EMBED_BATCH); inputs.length > 0; inputs = embeddingInputs(db, space, EMBED_BATCH)) {
     const vectors = await embedder.embed(inputs.map((input) => input.text))
     if (upsertVectors(db, embedder.model, inputs.map((input, index) => ({ ...input, vector: vectors[index]! })), 0) === 0) throw new Error('no vector was stored')
+    onBatch(inputs.length)
   }
 }
 
-async function searchBy(db: Database, dataDir: string, meaning: Meaning): Promise<ReturnType<typeof createSemanticSearch>> {
-  mkdirSync(dirname(vec0Path(dataDir)), { recursive: true })
-  copyFileSync(meaning.vec0, vec0Path(dataDir))
+/** Meaning search over the vectors the store holds; `dataDir` gets its own copy of sqlite-vec, checked before it loads. */
+export function searchBy(db: Database, dataDir: string, meaning: Meaning): ReturnType<typeof createSemanticSearch> {
+  if (!existsSync(vec0Path(dataDir))) {
+    mkdirSync(dirname(vec0Path(dataDir)), { recursive: true })
+    copyFileSync(meaning.vec0, vec0Path(dataDir))
+  }
   const support = loadVec0(db, dataDir)
   if (!support.ok) throw new Error(support.reason)
-  await indexAll(db, meaning.embedder)
   return createSemanticSearch({ db, embedder: meaning.embedder, support })
 }
 
@@ -113,7 +117,8 @@ export async function runEval(set: EvalSet, options: RunOptions): Promise<EvalRu
   const { db } = openStore(options.dataDir)
   try {
     const refOf = seed(db, set.memories)
-    const semantic = options.meaning === null ? null : await searchBy(db, options.dataDir, options.meaning)
+    const semantic = options.meaning === null ? null : searchBy(db, options.dataDir, options.meaning)
+    if (options.meaning !== null) await indexAll(db, options.meaning.embedder)
     const expected = semantic === null ? 'off' : 'ok'
     // The asking session starts after every memory was made, so nothing is new to it and only the match decides.
     const now = Math.max(...set.memories.map((memory) => Date.parse(memory.at))) + 2 * DAY_MS
