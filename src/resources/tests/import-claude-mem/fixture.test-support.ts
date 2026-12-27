@@ -114,8 +114,9 @@ export function fixtureObservation(row: Row): Row {
   return obs(row)
 }
 
+/** In one transaction: a commit per row takes over 20 s for a few thousand rows on a Windows runner. */
 export function insertRows(db: Database, table: string, rows: readonly Row[]): void {
-  insert(db, table, rows)
+  db.transaction(() => insert(db, table, rows))()
 }
 
 /** Writes the fixture to `path` in WAL mode, as claude-mem keeps its file; `omit` leaves one table out. */
