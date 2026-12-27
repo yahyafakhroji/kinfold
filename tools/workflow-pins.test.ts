@@ -18,7 +18,26 @@ function files(): { name: string; text: string }[] {
 /** The workflows whose jobs push with git, so their checkout keeps the token. */
 const PUSHING = new Set([join('workflows', 'version.yml')])
 
+/**
+ * The actions this repository's settings allow besides GitHub's own: Settings >
+ * Actions > General > "Allow or block specified actions". GitHub refuses to
+ * start a workflow that names any other, and says so only when it runs, which
+ * for release.yml is after the tag is pushed. CI cannot read that setting, so
+ * change the setting first, then this list.
+ */
+const ALLOWED = ['oven-sh/setup-bun@*', 'sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6']
+const isAllowed = (target: string): boolean =>
+  /^(?:actions|github)\//.test(target) || ALLOWED.some((pattern) => (pattern.endsWith('@*') ? target.startsWith(pattern.slice(0, -1)) : target === pattern))
+
 describe('workflow pins', () => {
+  test("every action is one the repository's settings allow", () => {
+    const remote = files().flatMap((file) => [...file.text.matchAll(/^\s*(?:- )?uses: (\S+)/gm)].map((match) => match[1]!)).filter((target) => !target.startsWith('./'))
+    expect(remote.filter((target) => !isAllowed(target))).toEqual([])
+    // An action allowed at one commit is refused at the next, so an update to it needs the setting changed too.
+    expect(isAllowed(`sigstore/cosign-installer@${'0'.repeat(40)}`)).toBe(false)
+    expect(isAllowed(`someone/else@${'0'.repeat(40)}`)).toBe(false)
+  })
+
   test('every action is pinned to a full commit SHA with its version in a comment', () => {
     const uses = files().flatMap((file) => [...file.text.matchAll(/^\s*(?:- )?uses: (\S+)(.*)$/gm)].map((match) => ({ file: file.name, target: match[1]!, rest: match[2]! })))
     const remote = uses.filter((use) => !use.target.startsWith('./'))

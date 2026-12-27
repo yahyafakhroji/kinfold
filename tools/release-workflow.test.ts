@@ -4,6 +4,7 @@
 import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { WAIT_LIMIT_MS } from './npm-ready'
 import { NPM_TARGETS } from './pack-npm'
 
 const WORKFLOWS = join(import.meta.dir, '..', '.github', 'workflows')
@@ -123,6 +124,16 @@ describe('release workflow', () => {
     const order = [...npm.matchAll(/dist\/npm\/([\w-]+)/g)].map((match) => match[1])
     expect(order).toEqual([...NPM_TARGETS.map((target) => target.dir), 'kinfold'])
     expect([...npm.matchAll(/npm publish --provenance --access public/g)].length).toBeGreaterThan(0)
+  })
+
+  test('release.yml publishes the launcher only once npm serves every program', () => {
+    // npm takes minutes to serve an upload. In 0.8.0 the launcher was there first, and an install had no program for its platform.
+    const npm = job(release(), 'npm-publish')
+    const wait = npm.indexOf('bun tools/npm-ready.ts "$VERSION"')
+    expect(wait).toBeGreaterThan(npm.indexOf('publish dist/npm/cli-windows-x64'))
+    expect(wait).toBeLessThan(npm.indexOf('publish dist/npm/kinfold'))
+    // The step's shell stops at the first failure, and the job outlasts the wait.
+    expect(Number(/timeout-minutes: (\d+)/.exec(npm)![1])).toBeGreaterThan(WAIT_LIMIT_MS / 60_000 + 10)
   })
 
   test('release.yml publishes to npm only the programs the GitHub Release lists', () => {

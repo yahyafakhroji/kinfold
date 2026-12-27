@@ -64,6 +64,7 @@ Releases come from those files:
 - Nothing is published without the maintainer's approval.
 - The jobs that create the GitHub Release, promote it and publish to npm run in the `release` environment, which has the maintainer as its required reviewer.
 - A release pauses at each of those jobs until the maintainer clicks "Approve and deploy" on the run; the builds and the smoke run without waiting. npm's trusted publisher for each package is pinned to the `release` environment, so a publish from outside it is refused.
+- npm takes minutes to serve what it accepted, so the npm job publishes the platform packages, waits up to 30 minutes until npm serves all of them, and only then publishes `kinfold`. If it gives up, use "Re-run failed jobs" once npm has caught up: what is already published is skipped.
 - The MCP Registry job waits for no approval, because it only runs after the npm publish you approved. If it fails, the release itself is complete: use "Re-run failed jobs" to finish the listing.
 - A version in the MCP Registry cannot be changed. To warn people off a bad one, sign in with `mcp-publisher login github` and run `mcp-publisher status --status deprecated --message "<why>" io.github.yahyafakhroji/kinfold <version>`.
 - The job that creates the GitHub Release signs `SHA256SUMS` with `KINFOLD_RELEASE_SIGNING_KEY`, a secret of the `release` environment. Installed programs refuse an update that none of the keys in `src/system/release-key.ts` signed.
@@ -79,6 +80,7 @@ Releases come from those files:
 
 If a release never started after its tag was pushed, the next push to main starts it, or you can start it yourself with `gh workflow run release.yml --ref v<version>`.
 
+- GitHub refuses to start a workflow that names an action the repository does not allow (Settings, Actions, General). Allow a new action there first, then add it to the list in `tools/workflow-pins.test.ts`. An action allowed at one commit, such as `sigstore/cosign-installer`, needs both changed for each update.
 - The version workflow uses the workflow's own token, so the repository needs "Allow GitHub Actions to create and approve pull requests" turned on (Settings, Actions, General).
 - A pull request opened by that token gets no CI run of its own.
 - The version pull request changes only `package.json`, `CHANGELOG.md`, `.changeset/` and the version that the Claude Code plugin names (`claude-plugin/skills/setup/SKILL.md` and `claude-plugin/.claude-plugin/plugin.json`), and it needs the maintainer's merge.
