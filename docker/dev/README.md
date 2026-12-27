@@ -51,7 +51,15 @@ bun run sandbox kinfold dashboard --print   # a one-time login link for http://1
 bun run sandbox shell                       # bash in the container
 bun run sandbox shell -c 'ls ~/.kinfold'
 bun run sandbox logs -f
+bun run sandbox kinfold-offline <args>      # the same with the daemon stopped, then started again
 ```
+
+The entrypoint restarts the daemon whenever it exits, except while
+`/tmp/kinfold-daemon-hold` exists in the container. `kinfold-offline`
+creates that file, stops the daemon, runs the command, removes the file and
+waits for `/health`, so a command that needs the store to itself (an
+import) runs with the container and `/imports` still up. After changing
+`entrypoint.sh`, rebuild with `bun run sandbox up --build`.
 
 ## Import a file
 
@@ -65,6 +73,10 @@ bun run sandbox import-file /tmp/claude-mem.db
 copy's size against the source. A size mismatch means the file changed while
 it was copied; run it again, or copy from a quiet copy. `/imports` is inside
 the container, so `down` empties it.
+
+```sh
+bun run sandbox kinfold-offline import claude-mem /imports/claude-mem.db --yes
+```
 
 ## Stop and wipe
 

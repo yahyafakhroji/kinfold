@@ -171,6 +171,7 @@ kinfold uninstall
 | --- | --- |
 | [How it works](docs/how-it-works.md) | Capture, observations, context, search, data control, projects |
 | [Installing](docs/install.md) | What the installer does and how `kinfold` gets on your `PATH` |
+| [Coming from claude-mem](docs/import-claude-mem.md) | Copying claude-mem's memory into Kinfold, and undoing it |
 | [Observers and embeddings](docs/observers.md) | Picking the summary model, fallbacks, summary modes, semantic search |
 | [Recall and dashboard](docs/recall-and-dashboard.md) | The recall line, `kinfold watch`, the impact test, tokens saved |
 | [Security and backups](docs/security-and-backups.md) | Encryption, redaction, what leaves your machine, backup and restore |

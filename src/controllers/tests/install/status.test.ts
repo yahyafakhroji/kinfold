@@ -614,6 +614,20 @@ test('with no observer chosen the section says so in one row', async () => {
   expect(lines.slice(lines.indexOf('Observers') + 1, lines.indexOf('Updates'))).toEqual(['  every agent is on its built-in default'])
 })
 
+test('a daemon a killed command left stopped is named, and one whose command still runs is not', async () => {
+  const w = make({})
+  const paused = join(w.dataDir, 'daemon-paused')
+  const warning = 'warning: a kinfold command that was cut short left the daemon stopped, so new sessions wait to be stored; kinfold install starts it again'
+  mkdirSync(w.dataDir, { recursive: true })
+  writeFileSync(paused, '999999999\n')
+  await status(w.env)
+  expect(w.out).toContain(warning)
+  w.out.length = 0
+  writeFileSync(paused, `${process.ppid}\n`)
+  await status(w.env)
+  expect(w.out).not.toContain(warning)
+})
+
 test('each kind of status line gets the mark its words call for', () => {
   const marks = (line: string): string => statusMark(line)
   expect(marks('daemon /health: up on 127.0.0.1:37811 version 0.3.0')).toBe('ok')

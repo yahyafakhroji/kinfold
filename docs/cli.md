@@ -17,6 +17,8 @@ A bare `kinfold` runs `install`.
 | `findings [--all] [--redact <id> \| --purge <id> [--yes]]` | Lists what `scan` found, and redacts or deletes one. |
 | `purge <target> [--dry-run] [--yes]` | Deletes one target: `--session <id>`, `--project <key>`, `--host <agent>`, `--observation <id>`, or `--before <iso>` with an optional `--after <iso>`. |
 | `project list \| merge <old> <into> [--yes] \| split <key> [--yes]` | Manages which key a repo's memory lives under. |
+| `import claude-mem [<db>] [--yes]`, `import claude-mem --undo [--yes]` | [Copies claude-mem's memory](import-claude-mem.md) into Kinfold's, or removes what was copied. |
+| `import claude-mem [<db>] --plan <file>`, `import claude-mem [<db>] --apply <file> [--yes]` | The same in two steps, to choose [where each project goes](import-claude-mem.md#change-where-a-project-goes). |
 | `backup <file>`, `restore <file>`, `restore --undo` | [Backup and restore](security-and-backups.md#backup-and-restore). |
 | `encrypt`, `decrypt`, `rekey` | Converts the store or changes its key. |
 | `key show-recovery`, `key recover`, `key resume` | Handles the recovery code, or finishes a command that was cut short. |
@@ -81,7 +83,7 @@ Two more tune when the observer runs. The daemon reads them from its own environ
 
 ## Output
 
-- On a terminal, each command draws a short frame: `status` groups its lines into sections with a mark on each row, the commands that ask (`encrypt`, `decrypt`, `rekey`, `restore`, `key recover`, `purge`) ask inside it and mask a recovery code as you type, and the ones that take a while (`backup`, `restore`, `rekey`, `update`) show a spinner and end on one result line.
+- On a terminal, each command draws a short frame: `status` groups its lines into sections with a mark on each row, the commands that ask (`encrypt`, `decrypt`, `rekey`, `restore`, `key recover`, `purge`, `import`) ask inside it and mask a recovery code as you type, and the ones that take a while (`backup`, `restore`, `rekey`, `update`, `import`) show a spinner and end on one result line.
 - Ctrl+C at a question stops the command with nothing changed.
 - Paths under your home folder are shown as `~/...`.
 

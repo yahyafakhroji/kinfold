@@ -22,6 +22,7 @@ import { type InstallEnv, errorMessage, installPaths, platformOf } from '../../r
 import { keyStoreStatusLine, noStoreWord, readKeyStore } from './key-store-choice'
 import { type DaemonSituation, EXIT_OK, daemonSituation } from './install'
 import { managedServiceOf, serviceOf } from './service/control'
+import { leftStopped } from './service/pause'
 import { hmacStatusLines } from './hmac-migration'
 import { keychainAccounts, keychainLockStatusLines, programChangedLines } from './keychain-lock'
 import { mcpStatusLines } from '../../resources/install-plan/mcp-wiring'
@@ -90,7 +91,8 @@ function daemonLines(env: InstallEnv, situation: DaemonSituation): string[] {
   const health = situation.health.up
     ? `up on 127.0.0.1:${situation.port} version ${situation.health.version} schema ${situation.health.schemaVersion}${pid}${owner}`
     : `down (${situation.health.reason})`
-  return [`service (${label}): config ${config}; running: ${situation.loaded ? 'yes' : 'no'}`, `daemon /health: ${health}`, vectorStatusLine(env, situation.health)]
+  const stopped = !situation.health.up && leftStopped(env.dataDir) ? ['warning: a kinfold command that was cut short left the daemon stopped, so new sessions wait to be stored; kinfold install starts it again'] : []
+  return [`service (${label}): config ${config}; running: ${situation.loaded ? 'yes' : 'no'}`, `daemon /health: ${health}`, ...stopped, vectorStatusLine(env, situation.health)]
 }
 
 function effectiveLine(entry: EffectiveSettings): string {

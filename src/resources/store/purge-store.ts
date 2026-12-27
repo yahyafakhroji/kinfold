@@ -31,6 +31,8 @@ export type PurgeTarget =
   | { kind: 'event'; eventId: string }
   | { kind: 'prompt'; id: number }
   | { kind: 'summary'; id: number }
+  /** Undoing an import: the rows it wrote (imported_rows). A session or project that holds anything else by now stays. */
+  | { kind: 'import'; source: string }
   /**
    * Retention: rows of one table older than a cutoff (summaries by last use, see EXPIRE_WHERE). A range stays on occurred_at.
    * With `limit`, only that many of them, oldest first: retention deletes a long history in batches, not in one transaction.
@@ -94,6 +96,28 @@ function rangeScope(): Record<PurgeTable, string> {
   })
 }
 
+const imported = (kind: string): string => `SELECT row_id FROM imported_rows WHERE source = $source AND kind = '${kind}' AND row_id IS NOT NULL`
+
+/**
+ * What an import wrote. Its sessions and projects go only when nothing else
+ * is in them; the clauses read the same before and after the rows under them
+ * are deleted, which deleteScope relies on.
+ */
+function importScope(): Record<PurgeTable, string> {
+  const others = (table: string, kind: string): string => `NOT EXISTS (SELECT 1 FROM ${table} x WHERE x.session_id = sessions.id AND x.id NOT IN (${imported(kind)}))`
+  const emptied = `SELECT id FROM sessions WHERE id IN (${imported('session')}) AND NOT EXISTS (SELECT 1 FROM events x WHERE x.session_id = sessions.id)
+    AND ${others('prompts', 'prompt')} AND ${others('observations', 'observation')} AND ${others('summaries', 'summary')}`
+  return bySessions(emptied, {
+    prompts: `id IN (${imported('prompt')})`,
+    observations: `id IN (${imported('observation')})`,
+    summaries: `id IN (${imported('summary')})`,
+    projects: `key IN (SELECT source_id FROM imported_rows WHERE source = $source AND kind = 'project')
+      AND NOT EXISTS (SELECT 1 FROM sessions x WHERE x.project_key = projects.key AND x.id NOT IN (${emptied}))
+      AND NOT EXISTS (SELECT 1 FROM observations x WHERE x.project_key = projects.key AND x.id NOT IN (${imported('observation')}))
+      AND NOT EXISTS (SELECT 1 FROM projects x WHERE x.merged_into = projects.key)`,
+  })
+}
+
 /** A prompt pointing at summaries.id that the scope's prompts clause purges (or, with survives, keeps). */
 function pointer(prompts: string, survives: boolean): string {
   return `EXISTS (SELECT 1 FROM prompts WHERE prompts.summary_id = summaries.id AND ${survives ? 'NOT ' : ''}(${prompts}))`
@@ -144,6 +168,8 @@ function baseScope(target: PurgeTarget): { where: Record<PurgeTable, string>; pa
       }
       return { where: bySessions('SELECT id FROM sessions WHERE project_key = $key', extra), params: { key: target.key } }
     }
+    case 'import':
+      return { where: importScope(), params: { source: target.source } }
     case 'range':
       return { where: rangeScope(), params: { after: target.after ?? Number.MIN_SAFE_INTEGER, before: target.before } }
   }
