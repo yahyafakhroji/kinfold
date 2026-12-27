@@ -359,7 +359,7 @@ const rowsOf = (lines: readonly string[]): Row[] => lines.map((line) => {
 })
 
 /**
- * The observers someone chose. The plain lines list all 22 agents, most on
+ * The observers someone chose. The plain lines list all 23 agents, most on
  * the built-in default and not wired; on a terminal those say nothing new.
  */
 function observerRows(lines: readonly string[]): Row[] {

@@ -5,7 +5,7 @@ import { type AgentProfile, type Capabilities, capabilityLine, verificationNote 
 const IDS = [
   'claude-code', 'opencode', 'codex', 'cursor', 'gemini-cli', 'qwen-code', 'factory-droid', 'devin',
   'kilo-code', 'cline', 'copilot', 'antigravity', 'junie', 'kiro', 'amp', 'kimi-code', 'auggie',
-  'goose', 'crush', 'zed', 'continue', 'warp',
+  'goose', 'crush', 'zed', 'continue', 'warp', 'grok',
 ]
 
 function profile(name: string, caps: Capabilities, limit: string | null = null): AgentProfile {
@@ -24,7 +24,7 @@ function profile(name: string, caps: Capabilities, limit: string | null = null):
 }
 
 describe('agent ids', () => {
-  test('KNOWN_HOSTS lists the 22 agent ids in the plan order', () => {
+  test('KNOWN_HOSTS lists the 23 agent ids in the plan order', () => {
     expect([...KNOWN_HOSTS] as string[]).toEqual(IDS)
   })
 })

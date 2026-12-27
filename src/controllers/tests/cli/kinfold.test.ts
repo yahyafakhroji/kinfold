@@ -188,6 +188,22 @@ test('a bare kinfold installs, and --help prints usage without installing', asyn
   expect(world.out).not.toContain('installed. Check it with: bun src/controllers/cli/kinfold.ts status')
 })
 
+test('a bare kinfold that Grok starts as a hook does nothing: Grok drops the args of Claude Code hooks', async () => {
+  world = createWorld({ claudeVersion: '2.1.310 (Claude Code)', interactive: true })
+  const before = process.env.GROK_HOOK_EVENT
+  process.env.GROK_HOOK_EVENT = 'user_prompt_submit'
+  try {
+    expect(await runKinfold([], world.env)).toBe(0)
+    expect(world.out).toEqual([])
+    // A command someone names still runs.
+    expect(await runKinfold(['--version'], world.env)).toBe(0)
+    expect(world.out).toEqual([VERSION])
+  } finally {
+    if (before === undefined) delete process.env.GROK_HOOK_EVENT
+    else process.env.GROK_HOOK_EVENT = before
+  }
+})
+
 /** The commands the first usage line lists. */
 const LISTED = (USAGE.match(/<([a-z|]+)>/)?.[1] ?? '').split('|')
 

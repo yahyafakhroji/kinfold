@@ -52,7 +52,7 @@ Keys go in the system key store (Keychain, Credential Manager or libsecret, or a
   - Goose providers that run another agent's CLI, such as `claude-code` or `codex`, are refused, because that agent's tools would run where Goose cannot show them.
 - Auggie is listed and cannot be picked. Its docs describe the switches a safe run needs, but a live check needs an Augment account and the docs do not describe its JSON output.
 
-The wizard says why an agent's own CLI is not offered. Most agent CLIs have no switch that turns every tool off, so they could act on what a session tells them; Cline, Grok Build (Cursor), Kimi Code and Factory Droid run tools on their own in headless mode.
+The wizard says why an agent's own CLI is not offered. Most agent CLIs have no switch that turns every tool off, so they could act on what a session tells them; Cline, Grok Build (Cursor), Kimi Code and Factory Droid run tools on their own in headless mode. Grok CLI has switches for this, but no live run has tested them yet.
 
 ## When the main model is out of usage
 

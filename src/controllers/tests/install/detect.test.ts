@@ -158,7 +158,7 @@ test('Cursor counts under its new app name, Grok Build.app, and under its old on
   world = null
 })
 
-test('the grok terminal program alone does not count as the app: it keeps its hooks elsewhere', async () => {
+test('the grok terminal program counts as itself, not as the app of the same name', async () => {
   world = createWorld({ versionResults: { grok: { exitCode: 0, stdout: 'grok 2.0.25\n' } } })
-  expect(selectedHosts(await detectHosts(world.env, null))).toEqual([])
+  expect(selectedHosts(await detectHosts(world.env, null))).toEqual(['grok'])
 })

@@ -21,6 +21,7 @@ import { DEVIN_ARGS_CAVEAT, DEVIN_PROFILE } from './profiles/devin'
 import { FACTORY_DROID_PROFILE } from './profiles/factory-droid'
 import { GEMINI_CLI_PROFILE } from './profiles/gemini-cli'
 import { GOOSE_PROFILE } from './profiles/goose'
+import { GROK_PROFILE } from './profiles/grok'
 import { JUNIE_PROFILE } from './profiles/junie'
 import { KILO_CODE_PROFILE } from './profiles/kilo-code'
 import { KIMI_CODE_PROFILE } from './profiles/kimi-code'
@@ -60,6 +61,7 @@ const RAW_PROFILES: ProfileTable = {
   zed: ZED_PROFILE,
   continue: CONTINUE_PROFILE,
   warp: WARP_PROFILE,
+  grok: GROK_PROFILE,
 }
 
 export const INSTALL_PROFILES: ProfileTable = Object.fromEntries(Object.entries(RAW_PROFILES).map(([id, profile]) => [id, withUpdateNews(profile)])) as ProfileTable

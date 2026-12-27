@@ -6,7 +6,7 @@
   <picture><source media="(prefers-color-scheme: dark)" srcset="assets/readme/banner-dark.svg"><img alt="Tell one agent. The next one already knows." src="assets/readme/banner-light.svg" width="840"></picture>
 </p>
 
-<p align="center">One shared memory for 22 coding agents, encrypted on your own machines.</p>
+<p align="center">One shared memory for 23 coding agents, encrypted on your own machines.</p>
 
 ```sh
 npx kinfold install
@@ -96,14 +96,14 @@ Found a security problem? [Report it privately](SECURITY.md).
 <!-- agents-summary:start -->
 | Memory arrives by itself | Memory when it searches | No recall yet |
 | --- | --- | --- |
-| Claude Code, Codex, Grok Build (Cursor), Gemini CLI, Qwen Code, Factory Droid, Devin, Kilo Code, Cline, GitHub Copilot, Antigravity, Junie, Amp, Kimi Code | OpenCode, Kiro, Auggie, Crush, Zed, Warp | Goose, Continue |
+| Claude Code, Codex, Grok Build (Cursor), Gemini CLI, Qwen Code, Factory Droid, Devin, Kilo Code, Cline, GitHub Copilot, Antigravity, Junie, Amp, Kimi Code | OpenCode, Kiro, Auggie, Crush, Zed, Warp, Grok CLI | Goose, Continue |
 <!-- agents-summary:end -->
 
 What each agent gets depends on its hooks, and Windows can differ. `kinfold status` shows what is wired on your machine.
 
 Two agents have new names:
 
-- Cursor is now the Grok Build app. Kinfold finds it under either name, and `--hosts` still calls it `cursor`. The separate `grok` terminal program is not supported yet.
+- Cursor is now the Grok Build app. Kinfold finds it under either name, and `--hosts` still calls it `cursor`. The `grok` terminal program is a separate agent, Grok CLI, and `--hosts` calls it `grok`.
 - Google moved personal Gemini CLI plans to Antigravity CLI in June 2026. Gemini CLI still works with paid API keys and business plans, and Kinfold supports both.
 
 <details>
@@ -136,6 +136,7 @@ What Kinfold wires for each agent on macOS and Linux. **Observer** is `yes` when
 | Zed <sup>14</sup> | no | no | yes | no | docs | same <sup>15</sup> |
 | Continue <sup>16</sup> | no | no | no | no | docs | same |
 | Warp <sup>14</sup> | no | no | yes | no | docs | same |
+| Grok CLI <sup>17</sup> | yes | no | yes | no | docs | search only <sup>1</sup> |
 
 1. Hooks stay off on Windows until the hook command is checked against the shell the agent runs them in.
 2. Runs Claude Code's hooks when Claude Code is wired; not yet checked on a live run.
@@ -153,6 +154,7 @@ What Kinfold wires for each agent on macOS and Linux. **Observer** is `yes` when
 14. The agent has no hooks.
 15. The agent has no hooks; add the MCP entry by hand, no Windows settings path is documented.
 16. The agent has no hooks; search needs the MCP block added to ~/.continue/config.yaml by hand.
+17. Hook output never reaches the agent, and a subagent's work is not recorded.
 <!-- agents:end -->
 
 </details>

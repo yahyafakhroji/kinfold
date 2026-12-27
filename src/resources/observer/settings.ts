@@ -113,6 +113,7 @@ const BUILT_IN: Readonly<Record<string, BuiltIn>> = {
   zed: OPENROUTER_AUTO,
   continue: OPENROUTER_AUTO,
   warp: OPENROUTER_AUTO,
+  grok: OPENROUTER_AUTO,
 }
 
 /** One model as stored, the main one or the fallback, before any check. */

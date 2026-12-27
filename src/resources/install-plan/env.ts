@@ -107,6 +107,8 @@ export interface InstallEnv {
   geminiCliHomeEnv?: string
   /** KIMI_CODE_HOME as the installer sees it; unset or empty means ~/.kimi-code (agents/profiles/kimi-code.ts). */
   kimiCodeHomeEnv?: string
+  /** GROK_HOME as the installer sees it; unset or empty means ~/.grok (agents/profiles/grok.ts). */
+  grokHomeEnv?: string
   /** XDG_CONFIG_HOME as the installer sees it; it moves ~/.config for the agents that follow it (xdgConfigDir below). */
   xdgConfigHomeEnv?: string
   /** OPENCODE_CONFIG_DIR as the installer sees it; it names OpenCode's config folder outright (opencodeConfigDir below). */

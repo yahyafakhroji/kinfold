@@ -6,7 +6,7 @@
 // their agent. Its bundle is now "Grok Build.app", with `cursor` and
 // `grok-build` commands (Homebrew cask grok-build-app, renamed from cursor).
 // The `grok` terminal program shares the name but is another program with its
-// own hooks folder (~/.grok/hooks), so finding it does not count here. Built
+// own hooks folder (~/.grok/hooks) and its own profile (grok.ts). Built
 // from the Cursor hooks docs (cursor.com/docs/agent/hooks, read 2026-10-25,
 // rechecked 2026-10-26) and public captures; see src/plugins/adapters/cursor.ts.
 // The server's file and its fields (mcpServers, type "stdio", command, args,

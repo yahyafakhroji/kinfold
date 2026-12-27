@@ -6,7 +6,7 @@
 - The curl and PowerShell installers download the program for your machine and check it against the release's `SHA256SUMS` before they run it.
 - A program installed through npm checks its own bytes against the same list before `install` changes anything.
 - The setup wizard asks where to keep the memory, which agents to wire, which model observes each one, whether to encrypt the store, which port the daemon uses, how to handle updates (off, tell you, or install patch releases and download larger ones for your yes) and whether to offer betas, what makes the vectors for semantic search, and whether to put `kinfold` on your `PATH`.
-- The agent list shows all 22 supported agents: you can tick the ones it found, and it shows the rest as not installed.
+- The agent list shows all 23 supported agents: you can tick the ones it found, and it shows the rest as not installed.
 - Add `--dry-run` to see every change first, or `--yes` to take the defaults.
 
 - On a terminal the install runs behind one progress bar and ends with a short summary.
@@ -31,6 +31,7 @@
 ## Your agents' config files
 
 - Kinfold adds its own entries and keeps every other key. Before its first change it saves a copy beside the file, named `<file>.kinfold-backup-<date>`.
+- With `GROK_HOME` set, Grok CLI is set up under that folder instead of `~/.grok`. Uninstall clears both.
 - With `XDG_CONFIG_HOME` set, OpenCode, Kilo Code, Devin (macOS and Linux) and Zed (Linux) are set up under that folder, where they read their config. Uninstall clears both that folder and `~/.config`.
 - With `OPENCODE_CONFIG_DIR` set, OpenCode is set up in that folder itself, since it then reads no other one. A relative path does not count. Uninstall clears the usual folders too.
 - A config that is a link, as in a dotfiles folder, stays a link: Kinfold changes the file it leads to.

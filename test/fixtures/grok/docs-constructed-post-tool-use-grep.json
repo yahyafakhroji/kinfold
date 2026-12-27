@@ -1,0 +1,45 @@
+{
+  "hookEventName": "post_tool_use",
+  "sessionId": "0199f0aa-1111-7222-8333-444455556666",
+  "cwd": "/path/to/project",
+  "workspaceRoot": "/path/to/project",
+  "timestamp": "2026-12-27T03:00:00Z",
+  "transcriptPath": "/home/dev/.grok/sessions/project/0199f0aa/updates.jsonl",
+  "promptId": "prompt-1",
+  "permissionMode": "default",
+  "toolName": "grep",
+  "toolUseId": "call-1",
+  "toolInput": {
+    "pattern": "x",
+    "path": "src"
+  },
+  "toolInputTruncated": false,
+  "toolResult": {
+    "type": "GrepSearch",
+    "stdout": [115, 114, 99, 47, 112, 97, 114, 115, 101, 114, 46, 116, 115, 58, 49, 58, 120, 32, 226, 128, 148, 32, 104, 101, 114, 101],
+    "stderr": [],
+    "exit_code": 0,
+    "match_count": 1,
+    "file_matches": []
+  },
+  "toolResultTruncated": false,
+  "isBackgrounded": false,
+  "hook_event_name": "PostToolUse",
+  "session_id": "0199f0aa-1111-7222-8333-444455556666",
+  "transcript_path": "/home/dev/.grok/sessions/project/0199f0aa/updates.jsonl",
+  "permission_mode": "default",
+  "tool_name": "grep",
+  "tool_input": {
+    "pattern": "x",
+    "path": "src"
+  },
+  "tool_use_id": "call-1",
+  "tool_response": {
+    "type": "GrepSearch",
+    "stdout": [115, 114, 99, 47, 112, 97, 114, 115, 101, 114, 46, 116, 115, 58, 49, 58, 120, 32, 226, 128, 148, 32, 104, 101, 114, 101],
+    "stderr": [],
+    "exit_code": 0,
+    "match_count": 1,
+    "file_matches": []
+  }
+}
