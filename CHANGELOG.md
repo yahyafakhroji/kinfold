@@ -1,5 +1,47 @@
 # kinfold
 
+## 0.8.0
+
+### Minor Changes
+
+- 92f1500: Bring your claude-mem memory with you: `kinfold import claude-mem` copies it into Kinfold, next to the memory you already have.
+  
+  It finds claude-mem's database, shows which project each part goes into, and asks before it changes anything. It backs up your memory first, takes secrets out of the text before storing it, and never changes claude-mem's database. When both tools recorded a session, Kinfold's memory of it stays.
+  
+  - Run it again to add what claude-mem has recorded since. Nothing is added twice.
+  - `kinfold import claude-mem --undo` removes what was imported, and only that.
+  - `--plan <file>` and `--apply <file>` let you choose where each project goes.
+  
+  Imported memories name claude-mem as their writer and carry the weakest evidence level, so they never replace what Kinfold saw for itself. `docs/import-claude-mem.md` has the details.
+  
+  Also: when a `kinfold encrypt`, `decrypt`, `rekey` or import is killed and leaves the daemon stopped, `kinfold status` says so.
+- 99d058b: Kinfold now supports Grok CLI, the `grok` terminal program, as its 23rd agent. `kinfold install` finds it, records its sessions and adds memory search. Grok drops what hooks print, so memory reaches it when it searches, not by itself.
+  
+  Subagents' own work is not recorded, and on Windows Grok CLI gets search only. This is built from Grok's docs and public source, and not yet checked against a live run.
+  
+  Grok also runs the hooks you set up for Claude Code, but without their arguments, so each of Kinfold's started the installer. Under Grok they now do nothing.
+- fc91b1e: Agents that have moved to MCP 2026-07-28 can search Kinfold's memory without falling back to an older version. That version drops the opening handshake, and `kinfold mcp` spoke only versions that need one.
+  
+  Older agents keep working as before. `kinfold mcp` answers both kinds, and now also accepts MCP 2025-11-25. Before, 2025-06-18 was the newest.
+- 24b5fd8: Recalled memory now says when the code has moved on. A memory whose files were all deleted since reads `(its files were deleted)` and ranks below your other lasting memory at session start. A memory that names a function, constant, flag or type that has left the code reads `(no longer in the code: oldName)`.
+  
+  Kinfold checks this against the project's git history in the background. Renamed files are followed, and nothing is hidden or deleted. The search tools show the same notes, and `get_observations` lists the files that were renamed or deleted.
+
+### Patch Changes
+
+- 05e0c67: Kinfold's search server is now listed in the MCP Registry as `io.github.yahyafakhroji/kinfold`, and each release updates the entry. It adds the search tools only, so run `npx kinfold install` first. An agent that already has Kinfold's search tools from `kinfold install` does not need it.
+  
+  `npx kinfold mcp` now starts the installed program when there is one. Before, on a Mac with an encrypted store, it could not read the store and answered "No memory yet".
+  
+  Also: on a machine without Kinfold, or where the installed program is damaged and the memory cannot be read, the search tools say so and give the install command instead of "No memory yet".
+- 2d457d4: `kinfold install` finds Cursor under its new name, the Grok Build app. It looked for `Cursor.app` only, so on a Mac with the renamed app and no `cursor` command it reported Cursor as not found.
+  
+  Your memory and settings carry over, and `--hosts` still calls the agent `cursor`. `kinfold status`, the install wizard and the dashboard now show it as Grok Build (Cursor).
+- 7a1d42f: API keys and tokens at the start of a line are now redacted in structured tool results too, such as those from MCP tools. Kinfold missed them there and stored them as they were. Plain text results were not affected.
+  
+  Keys right after a terminal colour code are caught as well. After the update, Kinfold rechecks the memory you already have. Run `kinfold findings` to see what it found, and redact or purge it there. If a real key shows up, replace it with a new one.
+- 8c67a65: A memory is labelled "user-stated" only when you typed the prompt behind it. Claude Code hands a finished background task's report to Kinfold as if it were a prompt, so a memory citing that report could carry the label. It is now labelled "interpretation". Memories already stored keep their label.
+
 ## 0.7.4
 
 ### Patch Changes
