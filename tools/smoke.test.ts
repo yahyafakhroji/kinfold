@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { OWNER_REFUSAL, SmokeError, childEnvironment, descendantsOf, ensurePortFree, homeForSmoke, smoke } from './smoke'
 import type { SmokeDeps } from './smoke'
-import { smokePlatform as macos } from './smoke/macos'
+import { backgroundPriority, launchdPid, smokePlatform as macos } from './smoke/macos'
 import { loadSmokePlatform } from './smoke/platform'
 import type { SmokePlatform, SmokeResult, SmokeWorld } from './smoke/platform'
 
@@ -330,6 +330,25 @@ describe('the kinfold command', () => {
     expect(macos.childEnv?.('/Users/smoke')).toEqual({ SHELL: '/bin/zsh' })
     expect(typeof macos.commandInNewShell).toBe('function')
     expect(typeof macos.commandLeftovers).toBe('function')
+  })
+})
+
+describe('the service priority', () => {
+  test('a daemon the system holds back fails the smoke after status, saying how', async () => {
+    const recorder = newRecorder()
+    const error = await rejection(runSmoke(fakePlatform({ servicePriorityProblem: () => 'the daemon runs at background priority 4' }), recordingDeps(recorder)))
+    expect(error).toBeInstanceOf(SmokeError)
+    expect((error as SmokeError).step).toBe('service priority')
+    expect((error as SmokeError).message).toContain('background priority 4')
+    expect(recorder.calls).toContain('uninstall')
+  })
+
+  test('macOS reads the daemon pid from launchctl and calls priority 4 background', () => {
+    expect(launchdPid('gui/501/dev.kinfold.daemon = {\n\tstate = running\n\tpid = 812\n}')).toBe(812)
+    expect(launchdPid('gui/501/dev.kinfold.daemon = {\n\tstate = not running\n}')).toBeNull()
+    expect(backgroundPriority(' 4\n')).toContain('priority 4')
+    expect(backgroundPriority('31\n')).toBeNull()
+    expect(backgroundPriority('')).toContain('could not be read')
   })
 })
 

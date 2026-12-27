@@ -64,6 +64,13 @@ test('stop fails when launchd still has the job after the wait', async () => {
   await expect(new LaunchAgentService(env).stop()).rejects.toThrow('still loaded after bootout (exit 1)')
 })
 
+test('launchd runs the daemon at an app\'s priority, since a hook on every prompt waits for it', () => {
+  world = createWorld({ withLibrary: false })
+  const plist = plistContent(world.env, DEFAULT_PORT)
+  expect(plist).toContain('<key>ProcessType</key><string>Interactive</string>')
+  expect(plist).not.toContain('Background')
+})
+
 test('configuredDataDir and configuredPort read the plist', () => {
   world = createWorld({ withLibrary: false })
   const w = world
