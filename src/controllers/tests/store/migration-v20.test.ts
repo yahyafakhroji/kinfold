@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { codeStateColumns, movedFilesColumn } from '../../../resources/store/code-state-store'
 import { sqlFor } from '../../../resources/store/reader'
 import { openTestDatabase, runMigrations } from '../../../resources/tests/sqlite/test-support'
 import type { Database } from '../../../resources/sqlite/types'
@@ -44,7 +45,7 @@ test('the timeline reads the summaries around a moment through the index: no sca
   const store = openStore(join(root, 'data'))
   try {
     for (const features of [{ hasLinks: true, hasSharing: true }, { hasLinks: false, hasSharing: false }]) {
-      const sql = sqlFor(features)
+      const sql = sqlFor({ ...features, codeState: codeStateColumns(store.db, 'o'), movedFiles: movedFilesColumn(store.db, 'o') })
       for (const [name, project] of [['summariesBefore', null], ['summariesAfter', null], ['summariesBefore', '/p'], ['summariesAfter', '/p']] as const) {
         const detail = plan(store.db, sql[name], { at: 100, project, limit: 10 })
         expect(detail).toContain(SUMMARIES_TIME_INDEX)

@@ -7,6 +7,7 @@ import type { FirstScreen } from '../context/recall-line'
 import type { ContextChannel, HostProfile, PackObservation } from '../context/types'
 import type { Database } from '../sqlite/types'
 import { recordActivity } from './activity-store'
+import { codeStateColumns } from './code-state-store'
 import { confirmationsColumn, contradictionKindColumn, hasLinksTable } from './observation-links'
 import { parseIds } from './ids'
 
@@ -87,7 +88,7 @@ export function maxObservationId(db: Database, projectKey: string): number {
 export function packObservations(db: Database, projectKey: string, limit: number): PackObservation[] {
   return db.query<PackObservation, { projectKey: string; limit: number }>(
     `SELECT o.id, o.host, o.title, o.evidence, o.contradicted_by AS contradictedBy, ${contradictionKindColumn('o')}, o.occurred_at AS occurredAt,
-       ${confirmationsColumn('o')}
+       ${confirmationsColumn('o')}, ${codeStateColumns(db, 'o')}
      FROM observations o WHERE o.project_key = $projectKey ORDER BY o.occurred_at DESC, o.id DESC LIMIT $limit`,
   ).all({ projectKey, limit })
 }
@@ -297,7 +298,7 @@ export function deltaCandidates(db: Database, query: DeltaQuery): PackObservatio
   const confirmed = hasLinksTable(db) ? confirmationsColumn('o') : '0 AS confirmedBy'
   return db.query<PackObservation, Record<string, string | number>>(
     `SELECT o.id, o.host, o.title, o.evidence, o.contradicted_by AS contradictedBy, NULL AS contradictionKind, o.occurred_at AS occurredAt,
-       ${confirmed}
+       ${confirmed}, ${codeStateColumns(db, 'o')}
      FROM observations o
      WHERE o.project_key = $projectKey AND o.created_at > $since AND o.contradicted_by IS NULL
        AND (o.session_id IS NULL OR o.session_id <> $exclude)

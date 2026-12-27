@@ -11,7 +11,9 @@ import {
 import { type FtsMode, ftsMatch, parseSearchQuery } from '../../resources/search/fts'
 import { MAX_FACT_CHARS, MAX_NARRATIVE_CHARS, MAX_SUMMARY_FIELD_CHARS, MAX_TITLE_CHARS, block, framed, indexLine, observationBlock, summaryLine } from './format'
 import { type VectorRow, fuseRanks } from '../../resources/search/fusion'
+import { hasGoneFiles } from '../../resources/context/code-notes'
 import { oneLine } from '../../resources/context/pack'
+import { stringList } from '../../resources/store/json-list'
 import type { FullObservation, IndexRow, MemoryReader, SearchFilters, SummaryItem } from '../../resources/store/reader'
 import type { SemanticClient } from './semantic-client'
 import { MAX_K, type SemanticAnswer } from '../../resources/vectors/search'
@@ -89,7 +91,7 @@ function prepare<T extends { project: ProjectArg }>(parsed: Parsed<T>, ctx: Tool
 }
 
 function indexJson(row: IndexRow, now: number): Record<string, unknown> {
-  return { ...row, evidence: evidenceLabel(row.evidence), title: oneLine(row.title, MAX_TITLE_CHARS), ageMs: Math.max(0, now - row.occurredAt) }
+  return { ...row, filesGone: hasGoneFiles(row), namesGone: stringList(row.namesGone ?? '[]'), evidence: evidenceLabel(row.evidence), title: oneLine(row.title, MAX_TITLE_CHARS), ageMs: Math.max(0, now - row.occurredAt) }
 }
 
 function summaryJson(row: SummaryItem): Record<string, unknown> {

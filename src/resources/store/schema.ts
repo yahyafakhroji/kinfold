@@ -678,12 +678,30 @@ CREATE TRIGGER imported_rows_project AFTER DELETE ON projects BEGIN
 END;
 `
 
+// v24: what became of the files and names a memory cites, as the checkout says
+//   it now (src/resources/code-state). Only a memory with something to say has
+//   a row, so most have none. A table of its own: an older build or a hub
+//   ignores it, and it can be emptied and worked out again. A memory whose
+//   text is rewritten (a redacted finding) loses its row until the next check,
+//   so a name taken out of the text does not stay here.
+const V24_CODE_STATE = `
+CREATE TABLE observation_code_state (
+  observation_id INTEGER PRIMARY KEY REFERENCES observations(id) ON DELETE CASCADE,
+  files_gone INTEGER NOT NULL CHECK (files_gone IN (0, 1)),
+  names_gone TEXT NOT NULL,
+  files TEXT NOT NULL
+);
+CREATE TRIGGER observation_code_state_rewritten AFTER UPDATE OF title, facts, files ON observations BEGIN
+  DELETE FROM observation_code_state WHERE observation_id = old.id;
+END;
+`
+
 /** Index i holds the migration that takes user_version from i to i + 1. */
 export const MIGRATIONS: readonly string[] = [
   V1_CORE + V1_MEMORY + V1_DELIVERY, V2_OBSERVER, V3_CONTEXT, V4_DATA_CONTROL, V5_LINKS, V6_USAGE, V7_SHARED_SUMMARIES, V8_VECTORS, V9_RELATED_SERVED,
   V10_OBSERVER_SAFETY, V11_VECTOR_SPACE_INDEX, V12_VISIBLE, V13_LATE_AND_INDEXES,
   V14_OBSERVER_ENDPOINT, V15_EMBEDDING_SPACES, V16_PROJECT_MERGES, V17_RECALL_INDEX, V18_DASHBOARD_RECORDS, V19_SCAN_INDEXES,
-  V20_SUMMARIES_BY_TIME, V21_OBSERVER_SCHEDULE, V22_OBSERVER_FALLBACK, V23_IMPORTED_ROWS,
+  V20_SUMMARIES_BY_TIME, V21_OBSERVER_SCHEDULE, V22_OBSERVER_FALLBACK, V23_IMPORTED_ROWS, V24_CODE_STATE,
 ]
 
 /**

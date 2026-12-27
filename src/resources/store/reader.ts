@@ -12,6 +12,8 @@ import { join } from 'node:path'
 import { openReadOnly } from '../context/fallback'
 import type { Database, Statement } from '../sqlite/types'
 import { DB_FILE } from './data-dir'
+import { type MovedFile, codeStateColumns, movedFileList, movedFilesColumn } from './code-state-store'
+import { stringList } from './json-list'
 import { confirmBoostSql, confirmationsColumn, contradictionKindColumn, hasLinksTable } from './observation-links'
 
 export interface IndexRow {
@@ -27,6 +29,9 @@ export interface IndexRow {
   occurredAt: number
   /** Current observations that confirm this one; 0 on a pre-v5 store. */
   confirmedBy: number
+  /** What the code check found (v24): 1 when every cited file was deleted since, and a JSON list of names that left the code; null without a mark, absent where a read does not ask. */
+  filesGone?: number | null
+  namesGone?: string | null
 }
 
 export interface FullObservation extends IndexRow {
@@ -39,6 +44,8 @@ export interface FullObservation extends IndexRow {
   observerModel: string | null
   /** Older observations this one disproves. */
   contradicts: number[]
+  /** Cited files renamed or deleted since (v24). */
+  movedFiles?: MovedFile[]
 }
 
 export interface SummaryItem {
@@ -103,6 +110,9 @@ type Bindings = Record<string, string | number | null>
 
 /** What the store the reader opened has: links (v5) and shared summaries (v7). */
 interface StoreFeatures {
+  /** codeStateColumns' select list, and the column with the moved files. */
+  codeState: string
+  movedFiles: string
   hasLinks: boolean
   hasSharing: boolean
 }
@@ -112,10 +122,10 @@ interface StoreFeatures {
  * migrated to v5 yet; without observation_links the kind reads as NULL and
  * the confirmation count as 0.
  */
-function indexColumns(hasLinks: boolean): string {
+function indexColumns(hasLinks: boolean, codeState: string): string {
   return `o.id, o.project_key AS projectKey, o.host, o.type, o.evidence, o.title,
   o.contradicted_by AS contradictedBy, ${hasLinks ? contradictionKindColumn('o') : 'NULL AS contradictionKind'}, o.occurred_at AS occurredAt,
-  ${hasLinks ? confirmationsColumn('o') : '0 AS confirmedBy'}`
+  ${hasLinks ? confirmationsColumn('o') : '0 AS confirmedBy'}, ${codeState}`
 }
 
 /** Before v7 every summary stands alone: count 1, last seen when it happened. */
@@ -144,8 +154,8 @@ const AFTER = '(o.occurred_at > $at OR (o.occurred_at = $at AND o.id > $id))'
 
 /** Every statement the reader prepares, shaped by what the store has. */
 /** Exported for the query-plan tests. */
-export function sqlFor({ hasLinks, hasSharing }: StoreFeatures) {
-  const INDEX_COLUMNS = indexColumns(hasLinks)
+export function sqlFor({ hasLinks, hasSharing, codeState, movedFiles }: StoreFeatures) {
+  const INDEX_COLUMNS = indexColumns(hasLinks, codeState)
   const SUMMARY_COLUMNS = summaryColumns(hasSharing)
   const SESSION_SUMMARIES = sessionSummaryScope(hasSharing)
   return {
@@ -173,7 +183,7 @@ export function sqlFor({ hasLinks, hasSharing }: StoreFeatures) {
     sessionCounts: `SELECT (SELECT count(*) FROM observations WHERE session_id = $sessionId) AS observations,
       (SELECT count(*) FROM summaries m WHERE ${SESSION_SUMMARIES}) AS summaries`,
     full: `SELECT ${INDEX_COLUMNS}, o.session_id AS sessionId, o.prompt_number AS promptNumber, o.narrative, o.facts, o.files,
-        o.source_event_ids AS sourceEventIds, o.observer_model AS observerModel
+        o.source_event_ids AS sourceEventIds, o.observer_model AS observerModel, ${movedFiles}
       FROM observations o WHERE o.id IN (SELECT value FROM json_each($ids)) AND ${IN_SCOPE}`,
     contradicts: `SELECT id, contradicted_by AS contradictedBy FROM observations
       WHERE contradicted_by IN (SELECT value FROM json_each($ids)) ORDER BY id`,
@@ -182,20 +192,11 @@ export function sqlFor({ hasLinks, hasSharing }: StoreFeatures) {
 
 type SqlName = keyof ReturnType<typeof sqlFor>
 
-type StoredFull = Omit<FullObservation, 'facts' | 'files' | 'sourceEventIds' | 'contradicts'> & {
+type StoredFull = Omit<FullObservation, 'facts' | 'files' | 'sourceEventIds' | 'contradicts' | 'movedFiles'> & {
+  movedFiles: string | null
   facts: string
   files: string
   sourceEventIds: string
-}
-
-/** A JSON list of strings from a stored column; anything else reads as empty rather than failing the read. */
-export function stringList(json: string): string[] {
-  try {
-    const value: unknown = JSON.parse(json)
-    return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
-  } catch {
-    return []
-  }
 }
 
 function hasSharedSummaries(db: Database): boolean {
@@ -203,7 +204,7 @@ function hasSharedSummaries(db: Database): boolean {
 }
 
 function prepareAll(db: Database): Record<SqlName, Statement> {
-  const entries = Object.entries(sqlFor({ hasLinks: hasLinksTable(db), hasSharing: hasSharedSummaries(db) })).map(([name, sql]) => [name, db.prepare(sql)] as const)
+  const entries = Object.entries(sqlFor({ hasLinks: hasLinksTable(db), hasSharing: hasSharedSummaries(db), codeState: codeStateColumns(db, 'o'), movedFiles: movedFilesColumn(db, 'o') })).map(([name, sql]) => [name, db.prepare(sql)] as const)
   return Object.fromEntries(entries) as Record<SqlName, Statement>
 }
 
@@ -217,6 +218,7 @@ function toFull(row: StoredFull, contradicts: readonly { id: number; contradicte
     facts: stringList(row.facts),
     files: stringList(row.files),
     sourceEventIds: stringList(row.sourceEventIds),
+    movedFiles: movedFileList(row.movedFiles),
     contradicts: contradicts.filter((other) => other.contradictedBy === row.id).map((other) => other.id),
   }
 }
