@@ -1,0 +1,47 @@
+{
+  "hookEventName": "post_tool_use",
+  "sessionId": "0199f0aa-1111-7222-8333-444455556666",
+  "cwd": "/path/to/project",
+  "workspaceRoot": "/path/to/project",
+  "timestamp": "2026-12-27T03:00:00Z",
+  "transcriptPath": "/home/dev/.grok/sessions/project/0199f0aa/updates.jsonl",
+  "promptId": "prompt-1",
+  "permissionMode": "default",
+  "toolName": "read_file",
+  "toolUseId": "call-1",
+  "toolInput": {
+    "target_file": "/path/to/project/src/parser.ts"
+  },
+  "toolInputTruncated": false,
+  "toolResult": {
+    "type": "ReadFile",
+    "FileContent": {
+      "content": "1→export const x = 1",
+      "absolute_path": "/path/to/project/src/parser.ts",
+      "offset": null,
+      "raw_output": "export const x = 1",
+      "total_lines": 1
+    }
+  },
+  "toolResultTruncated": false,
+  "isBackgrounded": false,
+  "hook_event_name": "PostToolUse",
+  "session_id": "0199f0aa-1111-7222-8333-444455556666",
+  "transcript_path": "/home/dev/.grok/sessions/project/0199f0aa/updates.jsonl",
+  "permission_mode": "default",
+  "tool_name": "read_file",
+  "tool_input": {
+    "target_file": "/path/to/project/src/parser.ts"
+  },
+  "tool_use_id": "call-1",
+  "tool_response": {
+    "type": "ReadFile",
+    "FileContent": {
+      "content": "1→export const x = 1",
+      "absolute_path": "/path/to/project/src/parser.ts",
+      "offset": null,
+      "raw_output": "export const x = 1",
+      "total_lines": 1
+    }
+  }
+}

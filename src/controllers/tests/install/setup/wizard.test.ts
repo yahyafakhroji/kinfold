@@ -481,7 +481,7 @@ test('--yes installs detected live agents and leaves detected docs agents out un
   expect(named.hosts).toEqual(['claude-code', 'gemini-cli'])
 })
 
-const ABSENT_BESIDE_CLAUDE = ['OpenCode', 'Codex', 'Grok Build (Cursor)', 'Gemini CLI', 'Qwen Code', 'Factory Droid', 'Devin', 'Kilo Code', 'Cline', 'GitHub Copilot', 'Antigravity', 'Junie', 'Kiro', 'Amp', 'Kimi Code', 'Auggie', 'Goose', 'Crush', 'Zed', 'Warp']
+const ABSENT_BESIDE_CLAUDE = ['OpenCode', 'Codex', 'Grok Build (Cursor)', 'Gemini CLI', 'Qwen Code', 'Factory Droid', 'Devin', 'Kilo Code', 'Cline', 'GitHub Copilot', 'Antigravity', 'Junie', 'Kiro', 'Amp', 'Kimi Code', 'Auggie', 'Goose', 'Crush', 'Zed', 'Warp', 'Grok CLI']
 
 /** The rows of the agent question as last drawn, without colour. */
 function agentRows(output: string): string[] {
@@ -496,7 +496,7 @@ test('every supported agent is a row: found ones can be ticked, the rest are sho
   expect(answers.hosts).toEqual(['claude-code'])
   const rows = agentRows(term.output())
   expect(rows).toHaveLength(INSTALL_HOSTS.length)
-  expect(rows).toHaveLength(22)
+  expect(rows).toHaveLength(23)
   expect(rows[0]).toBe('> [x] Claude Code  2.1.311 · capture, context, search')
   for (const name of ABSENT_BESIDE_CLAUDE) expect(rows).toContain(`[ ] ${name} (${NOT_INSTALLED_HINT})`)
   expect(rows).toContain(`[ ] Continue  ${UNDETECTABLE_HINT}`)

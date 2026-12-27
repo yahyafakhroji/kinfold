@@ -6,6 +6,7 @@ import { normalizeCodex } from '../adapters/codex'
 import { ampMessageOutput, normalizeAmp } from '../adapters/amp'
 import { normalizeAuggie } from '../adapters/auggie'
 import { normalizeCrush } from '../adapters/crush'
+import { isGrokPayload, normalizeGrok } from '../adapters/grok'
 import { normalizeGoose } from '../adapters/goose'
 import { injectStepsOutput, normalizeAntigravity } from '../adapters/antigravity'
 import { contextModificationOutput, normalizeCline } from '../adapters/cline'
@@ -47,7 +48,8 @@ const claudeCaller = (payload: unknown, env: NodeJS.ProcessEnv): AgentId | null 
 }
 
 const CLAUDE_CODE_SPEC: HookHostSpec = {
-  normalize: normalizeClaudeCode,
+  // Grok runs Claude Code's hooks beside its own (profiles/grok.ts); its own record the event.
+  normalize: (payload, context) => (isGrokPayload(payload) ? null : normalizeClaudeCode(payload, context)),
   sessionContext: hookSpecific,
   promptContext: userPromptContextOutput,
   userMessage: withSystemMessage,
@@ -165,7 +167,7 @@ const KIMI_CODE_SPEC: HookHostSpec = {
   promptContext: (text) => text,
 }
 
-// Auggie, Goose and Crush document no hook output reaching the model at
+// Auggie, Goose, Crush and Grok document no hook output reaching the model at
 // session start or on a prompt (see each profile), so their hook captures
 // and hands the model nothing. Auggie does show the user a systemMessage, so
 // it alone prints one.
@@ -199,6 +201,7 @@ export const HOOK_SPECS: Readonly<Record<AgentId, HookHostSpec | null>> = {
   zed: null,
   continue: null,
   warp: null,
+  grok: captureOnlySpec(normalizeGrok),
 }
 
 export function hookSpecFor(id: AgentId): HookHostSpec | null {

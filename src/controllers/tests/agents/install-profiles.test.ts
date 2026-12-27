@@ -18,7 +18,7 @@ afterEach(async () => {
 
 const LIVE = ['claude-code', 'opencode', 'codex', 'cursor'] as const
 // In KNOWN_HOSTS order, which is the order detection lists them in.
-const BUILT = [...LIVE, 'gemini-cli', 'qwen-code', 'factory-droid', 'devin', 'kilo-code', 'cline', 'copilot', 'antigravity', 'junie', 'kiro', 'amp', 'kimi-code', 'auggie', 'goose', 'crush', 'zed', 'continue', 'warp'] as const
+const BUILT = [...LIVE, 'gemini-cli', 'qwen-code', 'factory-droid', 'devin', 'kilo-code', 'cline', 'copilot', 'antigravity', 'junie', 'kiro', 'amp', 'kimi-code', 'auggie', 'goose', 'crush', 'zed', 'continue', 'warp', 'grok'] as const
 
 describe('INSTALL_PROFILES', () => {
   test('INSTALL_PROFILES has exactly the KNOWN_HOSTS ids', () => {
@@ -124,6 +124,7 @@ describe('observerLogin', () => {
     for (const id of ['gemini-cli', 'qwen-code', 'copilot', 'devin', 'kilo-code', 'kiro', 'amp', 'junie', 'antigravity', 'continue', 'warp', 'crush']) expect(reasons[id]).toBe(NO_TOOLS_OFF)
     for (const id of ['cline', 'cursor', 'kimi-code', 'factory-droid']) expect(reasons[id]).toBe(ACTS_HEADLESS)
     expect(reasons.zed).toBe(NO_HEADLESS)
+    expect(reasons.grok).toContain('not been tested')
     expect(reasons.auggie).toBe(UNPROVEN_CLI_PROVIDERS['auggie-cli'])
   })
 })

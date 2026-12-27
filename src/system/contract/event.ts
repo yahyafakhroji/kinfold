@@ -33,6 +33,7 @@ export const KNOWN_HOSTS = [
   'zed',
   'continue',
   'warp',
+  'grok',
 ] as const
 export type KnownHost = (typeof KNOWN_HOSTS)[number]
 export type HostId = KnownHost | (string & {})

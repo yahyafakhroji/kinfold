@@ -390,7 +390,7 @@ function clackSession(script: readonly (readonly [string, readonly string[]])[])
   return { prompts: createClackPrompts({ input, output }), text: () => stripVTControlCharacters(written), asked: () => next }
 }
 
-posixOnly('POSIX paths')('the whole wizard runs on clack: 22 agent rows, the bar, the summary box and the outro', async () => {
+posixOnly('POSIX paths')('the whole wizard runs on clack: 23 agent rows, the bar, the summary box and the outro', async () => {
   const made = program()
   const session = clackSession([
     ['Memory folder:', [ENTER]],

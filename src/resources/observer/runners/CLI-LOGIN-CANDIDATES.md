@@ -67,6 +67,7 @@ Agents with no CLI fit for the observer can still use any API provider
 | Factory Droid | yes | no | not stated | login reuse, all tools off |
 | Qwen Code | yes | no | no | login reuse, all tools off |
 | Kimi Code | yes | not documented | not stated | all tools off, login reuse |
+| Grok CLI | yes | `--tools` and `--disallowed-tools` take names | not checked | not run: checked in its source only, 2026-12-27 |
 
 Checked on 2026-11-16 from the docs, each also failing **all tools off**:
 Devin, Kilo Code, Junie, Antigravity, Continue, Warp and Crush (whose

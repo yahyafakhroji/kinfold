@@ -6,7 +6,7 @@ This page sets Kinfold beside three memory tools and the memory built into three
 
 | Tool | Shared between agents | Where memory is kept | Encrypted at rest | Who writes a memory | Price |
 | --- | --- | --- | --- | --- | --- |
-| Kinfold | Yes, [22 agents](../README.md#supported-agents) | A SQLite file in `~/.kinfold` on your machine. [One of your machines can be the hub](central-hub.md) for the others | [Yes, by default](security-and-backups.md) | [An observer model you choose](observers.md), from finished turns | Free, Apache-2.0 |
+| Kinfold | Yes, [23 agents](../README.md#supported-agents) | A SQLite file in `~/.kinfold` on your machine. [One of your machines can be the hub](central-hub.md) for the others | [Yes, by default](security-and-backups.md) | [An observer model you choose](observers.md), from finished turns | Free, Apache-2.0 |
 | claude-mem | Yes. It names Claude Code, Codex, Cursor, OpenCode and 11 more agents<sup>1</sup> | `~/.claude-mem` on your machine, in SQLite. Cloud Sync to cmem.ai is opt-in<sup>1</sup> <sup>3</sup> | Not stated<sup>1</sup> <sup>3</sup> | A second agent that takes notes while the first one works<sup>1</sup> | Free on your machine. Cloud Sync is $12 a month and TeamBrain $49 a seat a month<sup>2</sup> |
 | basic-memory | Yes, through MCP. It names Claude, Codex, Cursor and ChatGPT<sup>4</sup> | Markdown files on your disk. A cloud workspace is optional<sup>4</sup> | Local files are plain text<sup>4</sup>. The cloud is encrypted at rest<sup>15</sup> | You and your AI write the same files<sup>4</sup> | Free on your machine. Cloud plans start at $19 a month<sup>5</sup> |
 | mem0 | Not stated. It has integrations for Claude Code and Codex<sup>9</sup> <sup>10</sup> | The Claude Code and Codex integrations use Mem0's cloud and need a platform API key. The open-source library stores on your machine<sup>8</sup> <sup>9</sup> <sup>10</sup> | Not stated<sup>8</sup> <sup>9</sup> | An LLM that pulls key facts, decisions and preferences out of the messages<sup>11</sup> | A free plan, and a custom plan for higher limits or a contract<sup>7</sup>. The library is Apache-2.0<sup>6</sup> |
@@ -25,7 +25,7 @@ This page sets Kinfold beside three memory tools and the memory built into three
 
 ## What Kinfold does
 
-- **One memory for every agent.** What one agent learns reaches the next one you open, across the [22 agents Kinfold supports](../README.md#supported-agents).
+- **One memory for every agent.** What one agent learns reaches the next one you open, across the [23 agents Kinfold supports](../README.md#supported-agents).
 - **Encrypted by default.** The store is encrypted at rest and its key sits in your system key store. See [Security and backups](security-and-backups.md).
 - **Secrets removed before storage.** API keys, tokens and private keys become markers before an event is written, by the rules in [Security and backups](security-and-backups.md). Codex, Copilot and Mem0's Claude Code integration also filter secrets<sup>9</sup> <sup>13</sup> <sup>14</sup>.
 - **Takes your claude-mem memory along.** `kinfold import claude-mem` copies it in, and can undo it. See [Bring your claude-mem memory](import-claude-mem.md).

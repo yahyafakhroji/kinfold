@@ -24,6 +24,9 @@ import { DAEMON_INFO_FILE, DB_FILE, resolveDataDir, resolveInstallDataDir } from
 import { VERSION } from '../../system/version'
 import { envForDataDir } from './data-dir-env'
 
+/** Grok CLI sets it for every hook it runs, and only there (docs.grok.com, user guide "Hooks", read 2026-12-27). */
+const GROK_HOOK_ENV = 'GROK_HOOK_EVENT'
+
 /** Repeated rather than imported from the installer, which the hook path must not load. */
 const EXIT_FAILED = 1
 const EXIT_USAGE = 2
@@ -124,6 +127,8 @@ export async function runKinfold(argv: readonly string[], env?: InstallEnv, runn
     write(VERSION)
     return 0
   }
+  // Grok runs Claude Code's hooks without their args, so ours arrive as a bare `kinfold` on every event: not a person asking for the installer.
+  if (global.value.argv.length === 0 && (process.env[GROK_HOOK_ENV] ?? '') !== '') return 0
   // A bare `kinfold`, and so `npx kinfold`, opens the installer.
   const args = global.value.argv.length === 0 ? ['install'] : global.value.argv
   const name = args[0]
@@ -430,6 +435,7 @@ async function systemEnv(args: readonly string[], configuredDataDir: string | nu
     junieHomeEnv: process.env.JUNIE_HOME,
     geminiCliHomeEnv: process.env.GEMINI_CLI_HOME,
     kimiCodeHomeEnv: process.env.KIMI_CODE_HOME,
+    grokHomeEnv: process.env.GROK_HOME,
     xdgConfigHomeEnv: process.env.XDG_CONFIG_HOME,
     opencodeConfigDirEnv: process.env.OPENCODE_CONFIG_DIR,
     clineMcpSettingsPathEnv: process.env.CLINE_MCP_SETTINGS_PATH,

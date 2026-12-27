@@ -42,7 +42,7 @@ test('before install: hosts detected but not wired, daemon down, nothing created
     `  claude-code: detected 2.1.310 (Claude Code); wired: no (no settings.json) in ${paths.claudeSettings}; captures, context at start and on each prompt, search`,
     `  opencode: detected 2.1.4; wired: no in ${paths.opencodePlugin}; captures, search`,
     `  continue: not detected (no safe signal for an IDE extension; name it with --hosts continue); wired: MCP not written (YAML config); run \`kinfold install --hosts continue --dry-run\` to print the block to add; Continue has no hooks; search needs the MCP block added to ~/.continue/config.yaml by hand; built from the docs, not yet checked against a real run`,
-    `  not found: codex, cursor, gemini-cli, qwen-code, factory-droid, devin, kilo-code, cline, copilot, antigravity, junie, kiro, amp, kimi-code, auggie, goose, crush, zed, warp`,
+    `  not found: codex, cursor, gemini-cli, qwen-code, factory-droid, devin, kilo-code, cline, copilot, antigravity, junie, kiro, amp, kimi-code, auggie, goose, crush, zed, warp, grok`,
     `mcp server ${entryIdentity(w.env.mode, 'mcp', w.env.dataDir)}:`,
     `  claude-code: no in ${mcpPaths(w.env).claudeUserConfig}`,
     `  opencode: no in ${mcpPaths(w.env).opencodeConfig}`,
@@ -537,7 +537,7 @@ test('on a terminal status is sections of marked rows, and ends on the command t
   // Found and not wired is worth a look; not installed is only stated.
   expect(lines).toContain('  ! Claude Code: 2.1.310, not wired · capture, context, search')
   expect(lines).toContain('  ! OpenCode: 2.1.4, not wired · capture, search')
-  expect(lines).toContain('  Not installed: 19 other supported agents')
+  expect(lines).toContain('  Not installed: 20 other supported agents')
   expect(lines).toContain('  x daemon /health: down (nothing answers on 127.0.0.1:37811 (TypeError))')
   expect(lines).toContain('  + keychain openrouter: present')
   expect(lines).toContain('  + duplicate wiring: none in this directory')

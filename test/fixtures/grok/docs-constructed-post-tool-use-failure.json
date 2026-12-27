@@ -1,0 +1,27 @@
+{
+  "hookEventName": "post_tool_use_failure",
+  "sessionId": "0199f0aa-1111-7222-8333-444455556666",
+  "cwd": "/path/to/project",
+  "workspaceRoot": "/path/to/project",
+  "timestamp": "2026-12-27T03:00:00Z",
+  "transcriptPath": "/home/dev/.grok/sessions/project/0199f0aa/updates.jsonl",
+  "promptId": "prompt-1",
+  "permissionMode": "default",
+  "toolName": "linear__get_issue",
+  "toolUseId": "call-1",
+  "toolInput": {
+    "id": "A-1"
+  },
+  "toolInputTruncated": false,
+  "error": "server is not connected",
+  "isInterrupt": false,
+  "hook_event_name": "PostToolUseFailure",
+  "session_id": "0199f0aa-1111-7222-8333-444455556666",
+  "transcript_path": "/home/dev/.grok/sessions/project/0199f0aa/updates.jsonl",
+  "permission_mode": "default",
+  "tool_name": "linear__get_issue",
+  "tool_input": {
+    "id": "A-1"
+  },
+  "tool_use_id": "call-1"
+}

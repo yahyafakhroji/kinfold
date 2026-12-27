@@ -1,0 +1,16 @@
+{
+  "hookEventName": "user_prompt_submit",
+  "sessionId": "0199f0aa-1111-7222-8333-444455556666",
+  "cwd": "/path/to/project",
+  "workspaceRoot": "/path/to/project",
+  "timestamp": "2026-12-27T03:00:00Z",
+  "transcriptPath": "/home/dev/.grok/sessions/project/0199f0aa/updates.jsonl",
+  "promptId": "prompt-1",
+  "permissionMode": "default",
+  "prompt": "Find every caller of parse()",
+  "subagentType": "explore",
+  "hook_event_name": "UserPromptSubmit",
+  "session_id": "0199f0aa-1111-7222-8333-444455556666",
+  "transcript_path": "/home/dev/.grok/sessions/project/0199f0aa/updates.jsonl",
+  "permission_mode": "default"
+}
