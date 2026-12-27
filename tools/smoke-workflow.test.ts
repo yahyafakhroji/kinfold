@@ -57,6 +57,10 @@ describe('ci workflow', () => {
     expect(bench).toContain("if: github.event_name == 'push'")
     expect(bench).toContain('bun test --timeout 900000 .bench.test.ts')
     expect(bench).not.toContain('continue-on-error')
+    // A slow moment on a shared runner misses a budget once; slower code misses it twice. The first miss stays visible.
+    expect(bench).toContain('bench || {')
+    expect(bench).toContain('::warning title=Bench missed a budget::')
+    expect(bench.match(/^ +bench$/gm)).toHaveLength(1)
     for (const os of ['macos-latest', 'ubuntu-latest', 'windows-latest']) expect(bench).toContain(`- ${os}`)
   })
 

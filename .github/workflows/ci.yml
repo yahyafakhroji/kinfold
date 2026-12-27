@@ -247,7 +247,14 @@ jobs:
 
       # Without ./ Bun reads the argument as a filter on file paths, so every
       # file ending in .bench.test.ts runs and no list needs keeping.
+      # A shared runner has slow moments: the same commit has missed a budget
+      # and then passed. A miss runs once more, with a warning; two fail the job.
       - name: Bench
         timeout-minutes: 20
         shell: bash
-        run: bun test --timeout 900000 .bench.test.ts
+        run: |
+          bench() { bun test --timeout 900000 .bench.test.ts; }
+          bench || {
+            echo "::warning title=Bench missed a budget::The first run on $RUNNER_OS failed; running it once more."
+            bench
+          }
