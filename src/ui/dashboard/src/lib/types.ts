@@ -17,7 +17,7 @@ export interface ListPage<T> {
 export type Saved =
   | { kind: 'measured'; status: 'saving' | 'cost' | 'no-difference'; tokens: number | null; turnsCompared: number }
   | { kind: 'estimate'; tokens: number; partial: boolean }
-  | { kind: 'none' }
+  | { kind: 'none'; reason?: 'agent-folder' | 'no-prompt-memory' }
 
 export interface SessionRow {
   id: number
@@ -165,6 +165,16 @@ export type Measured =
   | { status: 'not-enough'; heldOut: number; normal: number; minSample: number }
   | { status: 'saving' | 'cost' | 'no-difference'; perTurn: number; low: number; high: number; heldOut: number; normal: number }
 
+export interface Comparison {
+  minSample: number
+  /** Every turn, or only those whose prompt Kinfold had memory for. */
+  basis: 'all' | 'memory-ready'
+  /** Turns whose prompt Kinfold had memory for. */
+  ready: { heldOut: number; normal: number }
+  /** Turns left out because they ran in an agent's own folder. */
+  leftOut: number
+}
+
 export interface Impact {
   window: string
   since: number
@@ -172,8 +182,10 @@ export interface Impact {
   context: { host: string; sessions: number; prompts: number; startTokens: number; promptTokens: number; tokens: number; heldOut: number; tokensPerSession: number | null; tokensPerPrompt: number | null }[]
   observer: { host: string; runs: number; reported: number; inputTokens: number; outputTokens: number }[]
   embedding: { calls: number; texts: number }
-  holdout: { on: boolean; hosts: string[] }
+  /** comparison: absent from a hub older than 0.8.1, as its fields and measuredProjects are. */
+  holdout: { on: boolean; hosts: string[]; comparison?: Partial<Comparison> }
   measured: [string, Measured][]
+  measuredProjects?: { projects: { host: string; projectKey: string; project: string; result: Exclude<Measured, { status: 'not-enough' }> }[]; tooFew: number }
   saved: SavedTotals
 }
 

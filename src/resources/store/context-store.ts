@@ -37,6 +37,8 @@ export interface InjectionRow {
   promptNumber?: number | null
   /** Recall was skipped for the impact test (v12); such a row carries no ids. */
   heldOut?: boolean
+  /** On a held-out row (v25): whether recall had memory to give in time; null or absent when not known. */
+  memoryReady?: boolean | null
   /** The answer came after the host stopped waiting (v13): recorded so it can be shown, but not as delivered. */
   late?: boolean
   /** How many of the ids are related memory (v12); they are the last ones. */
@@ -122,14 +124,15 @@ export function sessionIdFor(db: Database, host: string, hostSessionId: string):
 export function recordInjection(db: Database, injection: InjectionRow): number {
   const row = db.query<{ id: number }, Record<string, string | number | null>>(
     `INSERT INTO injections (session_id, host, host_session_id, project_key, observation_ids, channel, tokens, occurred_at, duration_ms,
-       prompt_number, held_out, related_count, late)
+       prompt_number, held_out, related_count, late, memory_ready)
      VALUES ($sessionId, $host, $hostSessionId, $projectKey, $observationIds, $channel, $tokens, $occurredAt, $durationMs,
-       $promptNumber, $heldOut, $relatedCount, $late) RETURNING id`,
+       $promptNumber, $heldOut, $relatedCount, $late, $memoryReady) RETURNING id`,
   ).get({
     sessionId: injection.sessionId, host: injection.host, hostSessionId: injection.hostSessionId, projectKey: injection.projectKey,
     observationIds: JSON.stringify(injection.observationIds), channel: injection.channel, tokens: injection.tokens, occurredAt: injection.occurredAt,
     durationMs: injection.durationMs ?? null, promptNumber: injection.promptNumber ?? null, heldOut: injection.heldOut === true ? 1 : 0,
     relatedCount: injection.relatedCount ?? 0, late: injection.late === true ? 1 : 0,
+    memoryReady: injection.memoryReady === undefined || injection.memoryReady === null ? null : Number(injection.memoryReady),
   })
   if (row === null) throw new Error('injection insert returned no row')
   countRecall(db, injection)

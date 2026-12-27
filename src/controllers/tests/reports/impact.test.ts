@@ -9,7 +9,7 @@ import { processSessionBatch } from '../../../resources/observer/process'
 import type { ObserverPrompt, ObserverRunner } from '../../../resources/observer/types'
 import { recordInjection } from '../../../resources/store/context-store'
 import { writeDisplaySettings } from '../../../resources/store/display-settings'
-import { DAY_MS, contextCosts, countEmbeddingCall, embeddingCalls, observerCosts, turnUsageRows } from '../../../resources/store/impact-reads'
+import { DAY_MS, contextCosts, countEmbeddingCall, embeddingCalls, isAgentFolder, observerCosts, turnUsageRows } from '../../../resources/store/impact-reads'
 import { insertPrompt, upsertProject, upsertSession } from '../../../resources/store/writes'
 import { MIN_HOLDOUT_SAMPLE, type TurnSample, holdoutComparison, impactSummary, spread } from '../../../resources/reports/impact'
 import { metricsSummary } from '../../../resources/reports/metrics'
@@ -109,7 +109,7 @@ test('every embedding call the daemon makes is counted when it is made, and a co
 // --- the holdout comparison ---
 
 const sample = (heldOut: boolean, tokens: number, toolCalls = 2, durationMs: number | null = 10_000, projectKey = 'org/repo'): TurnSample =>
-  ({ host: 'claude-code', heldOut, projectKey, tokens, outputTokens: Math.round(tokens / 10), toolCalls, durationMs })
+  ({ host: 'claude-code', heldOut, memoryReady: null, projectKey, tokens, outputTokens: Math.round(tokens / 10), toolCalls, durationMs })
 
 test('spread is the median and the quartiles, in plain numbers', () => {
   expect(spread([])).toEqual({ n: 0, median: null, low: null, high: null })
@@ -121,8 +121,8 @@ test('spread is the median and the quartiles, in plain numbers', () => {
 test('below thirty turns in either group the comparison says "not enough turns yet" and gives no numbers to compare', () => {
   expect(MIN_HOLDOUT_SAMPLE).toBe(30)
   const few = holdoutComparison([...Array.from({ length: 200 }, () => sample(false, 1000)), ...Array.from({ length: 29 }, () => sample(true, 5000))])
-  expect(few).toEqual({ enough: false, minSample: 30, heldOut: 29, normal: 200, recorded: { heldOut: 29, normal: 200 }, metrics: [] })
-  expect(holdoutComparison([])).toEqual({ enough: false, minSample: 30, heldOut: 0, normal: 0, recorded: { heldOut: 0, normal: 0 }, metrics: [] })
+  expect(few).toEqual({ enough: false, minSample: 30, heldOut: 29, normal: 200, recorded: { heldOut: 29, normal: 200 }, basis: 'all', ready: { heldOut: 0, normal: 0 }, leftOut: 0, metrics: [] })
+  expect(holdoutComparison([])).toEqual({ enough: false, minSample: 30, heldOut: 0, normal: 0, recorded: { heldOut: 0, normal: 0 }, basis: 'all', ready: { heldOut: 0, normal: 0 }, leftOut: 0, metrics: [] })
 })
 
 test('with enough turns each measure is reported for both groups, with its sample size, and no verdict', () => {
@@ -152,6 +152,35 @@ test('only projects that have turns of both kinds are compared', () => {
   expect(result.metrics[0]!.normal.median).toBe(1000)
 })
 
+test('turns in an agent\'s own folder are left out: a plugin runs there, not a person', () => {
+  const plugin = '/Users/someone/.claude/a-plugin'
+  const rows = [
+    ...Array.from({ length: 30 }, () => sample(false, 1000)), ...Array.from({ length: 30 }, () => sample(true, 3000)),
+    ...Array.from({ length: 900 }, () => sample(false, 9, 1, 1, plugin)), ...Array.from({ length: 100 }, () => sample(true, 9, 1, 1, plugin)),
+  ]
+  const result = holdoutComparison(rows)
+  expect(result).toMatchObject({ enough: true, heldOut: 30, normal: 30, leftOut: 1000, recorded: { heldOut: 130, normal: 930 } })
+  expect(result.metrics[0]!.normal.median).toBe(1000)
+})
+
+test('an agent\'s own folder is one inside its settings folder in a home, on any system', () => {
+  const own = ['/Users/a/.claude/plugin', '/home/a/.claude/plugin/deep', '/root/.claude/x', 'C:\\Users\\a\\.claude\\x', 'c:/Users/a/.claude/x']
+  const projects = ['/Users/a/.claude', '/Users/a/code/app', '/Users/a/code/app/.claude/worktrees/x', '/Users/a/.claude-notes/x', 'github.com/a/.claude/x', 'org/repo']
+  expect(own.filter((key) => !isAgentFolder(key))).toEqual([])
+  expect(projects.filter(isAgentFolder)).toEqual([])
+})
+
+test('once each group has enough prompts Kinfold had memory for, only those are compared', () => {
+  const ready = (heldOut: boolean, tokens: number): TurnSample => ({ ...sample(heldOut, tokens), memoryReady: true })
+  const none = (heldOut: boolean): TurnSample => ({ ...sample(heldOut, 9), memoryReady: false })
+  const others = [...Array.from({ length: 300 }, () => none(false)), ...Array.from({ length: 60 }, () => none(true)), ...Array.from({ length: 50 }, () => sample(false, 9))]
+  const few = holdoutComparison([...others, ...Array.from({ length: 40 }, () => ready(false, 1000)), ...Array.from({ length: 29 }, () => ready(true, 3000))])
+  expect(few).toMatchObject({ basis: 'all', heldOut: 89, normal: 390, ready: { heldOut: 29, normal: 40 } })
+  const enough = holdoutComparison([...others, ...Array.from({ length: 40 }, () => ready(false, 1000)), ...Array.from({ length: 30 }, () => ready(true, 3000))])
+  expect(enough).toMatchObject({ basis: 'memory-ready', heldOut: 30, normal: 40, ready: { heldOut: 30, normal: 40 } })
+  expect(enough.metrics[0]!.normal.median).toBe(1000)
+})
+
 test('the metrics summary carries the impact block: costs over the window, the date they count from, and the comparison', () => {
   const db = temp.store.db
   const a = session('claude-code', 'a')
@@ -160,7 +189,7 @@ test('the metrics summary carries the impact block: costs over the window, the d
   countEmbeddingCall(db, 3, T0 + 3)
   db.run(`INSERT INTO turn_usage (session_id, prompt_number, host, project_key, held_out, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, tool_calls, duration_ms, occurred_at)
     VALUES (${a}, 1, 'claude-code', 'org/repo', 1, 10, 20, 300, 40, 3, 5000, ${T0 + 4})`)
-  expect(turnUsageRows(db)).toEqual([{ host: 'claude-code', heldOut: true, projectKey: 'org/repo', tokens: 370, outputTokens: 20, toolCalls: 3, durationMs: 5000 }])
+  expect(turnUsageRows(db)).toEqual([{ host: 'claude-code', heldOut: true, memoryReady: null, projectKey: 'org/repo', tokens: 370, outputTokens: 20, toolCalls: 3, durationMs: 5000 }])
 
   const impact = impactSummary(db, T0, '24h')
   expect(impact.context).toEqual([{ host: 'claude-code', sessions: 1, prompts: 1, startTokens: 700, promptTokens: 0, tokens: 700, heldOut: 0, tokensPerSession: 700, tokensPerPrompt: 0 }])

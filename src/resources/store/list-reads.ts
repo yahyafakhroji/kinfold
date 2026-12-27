@@ -60,10 +60,12 @@ export interface SessionListRow {
 const SESSION_FROM = 'FROM sessions s LEFT JOIN projects p ON p.key = s.project_key'
 const SESSION_WHERE = `WHERE ($host IS NULL OR s.host = $host) AND ($project IS NULL OR s.project_key = $project) AND ($device IS NULL OR s.device = $device)
   AND ($q IS NULL OR coalesce(p.display_name, s.project_key) LIKE $q ESCAPE '\\' OR s.cwd LIKE $q ESCAPE '\\')`
+/** Prompts of session `s` that were given memory; for a query whose sessions table is named s. */
+export const PROMPTS_WITH_MEMORY = `(SELECT count(DISTINCT i.prompt_number) FROM injections i WHERE i.host = s.host AND i.host_session_id = s.host_session_id AND i.channel = 'prompt'
+     AND i.late = 0 AND i.held_out = 0 AND i.prompt_number IS NOT NULL AND i.observation_ids <> '[]')`
 const SESSION_COLUMNS = `s.id, s.started_at AS startedAt, s.last_event_at AS lastEventAt, s.ended_at AS endedAt, s.host, s.project_key AS projectKey,
   coalesce(p.display_name, s.project_key) AS project, s.device, (SELECT count(*) FROM prompts WHERE session_id = s.id) AS prompts,
-  (SELECT count(DISTINCT i.prompt_number) FROM injections i WHERE i.host = s.host AND i.host_session_id = s.host_session_id AND i.channel = 'prompt'
-     AND i.late = 0 AND i.held_out = 0 AND i.prompt_number IS NOT NULL AND i.observation_ids <> '[]') AS promptsWithMemory`
+  ${PROMPTS_WITH_MEMORY} AS promptsWithMemory`
 
 function sessionBindings(query: SessionsQuery): Bindings {
   return { host: query.host, project: query.project, device: query.device, q: query.q === null ? null : likePattern(query.q) }

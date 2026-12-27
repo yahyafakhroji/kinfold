@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { createLateMatches, lateSessionKey } from '../../context/late-matches'
+import { createLateMatches, lateSessionKey, lookOnly } from '../../context/late-matches'
 
 const hit = (id: number) => ({ id, distance: 0.3, matchedTerms: 1, promptTerms: 2 })
 
@@ -47,4 +47,15 @@ test('add merges what one prompt parks from two reads, keeping the hit that has 
   late.put('b', [hit(3)], 20, 9)
   late.add('b', [hit(4)], 21, 5)
   expect(late.take('b', 22)).toEqual([hit(3)])
+})
+
+test('looking at parked hits neither takes them nor parks more', () => {
+  const late = createLateMatches()
+  const hit = { id: 1, distance: 0.2, matchedTerms: 1, promptTerms: 2 }
+  late.put('s', [hit], 0)
+  const look = lookOnly(late)
+  look.put('s', [], 5)
+  look.add('s', [{ ...hit, id: 2 }], 5, 5)
+  expect(look.take('s', 10)).toEqual([hit])
+  expect(late.take('s', 10)).toEqual([hit])
 })

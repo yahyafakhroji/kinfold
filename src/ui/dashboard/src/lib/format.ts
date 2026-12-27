@@ -2,7 +2,7 @@
 // sentence a page shows about tokens saved comes from savedLabel(), so the
 // measured and estimated figures are worded the same way everywhere.
 
-import type { Measured, Saved } from './types'
+import type { Comparison, Measured, Saved } from './types'
 
 const AGENTS: Readonly<Record<string, string>> = {
   'claude-code': 'Claude Code', codex: 'Codex', opencode: 'OpenCode', cursor: 'Grok Build (Cursor)', 'kilo-code': 'Kilo Code', 'gemini-cli': 'Gemini CLI',
@@ -97,10 +97,12 @@ export interface SavedLabel {
   explain: string
 }
 
-const MEASURED_EXPLAIN = 'Measured: Kinfold compared your turns that had memory with turns where the impact test held it back, and multiplied the typical difference by this session\'s prompts.'
+const MEASURED_EXPLAIN = 'Measured: Kinfold compared turns where the impact test held memory back with your other turns, and multiplied the typical difference by the prompts of this session it applies to.'
 const ESTIMATE_EXPLAIN = 'Estimate: what it cost to write the memories this session was given, less what it cost to read them. It is an upper bound until the impact test has measured your own turns.'
 
 export function savedLabel(saved: Saved): SavedLabel {
+  if (saved.kind === 'none' && saved.reason === 'agent-folder') return { text: '—', source: 'left out', tone: 'quiet', explain: 'This session ran in the agent\'s own folder, where a plugin works rather than you, so Kinfold does not count it.' }
+  if (saved.kind === 'none' && saved.reason === 'no-prompt-memory') return { text: '—', source: 'no memory used', tone: 'quiet', explain: 'No prompt of this session was given memory, so the measured figure does not apply to it.' }
   if (saved.kind === 'none') return { text: '—', source: 'no memory used', tone: 'quiet', explain: 'This session was not given any memory, so nothing could be saved.' }
   if (saved.kind === 'estimate') {
     return { text: `up to ~${tokens(saved.tokens)}`, source: saved.partial ? 'estimate, partial' : 'estimate', tone: 'quiet', explain: `${ESTIMATE_EXPLAIN}${saved.partial ? ' Some of the memories were written before Kinfold recorded what they cost, so they are left out.' : ''}` }
@@ -115,12 +117,20 @@ export function savedLabel(saved: Saved): SavedLabel {
 export function measuredSentence(host: string, result: Measured): string {
   const agent = agentName(host)
   if (result.status === 'not-enough') {
-    return `${agent}: not enough turns yet. The test needs ${result.minSample} turns with memory and ${result.minSample} without; it has ${count(result.normal)} and ${count(result.heldOut)}.`
+    return `${agent}: not enough turns yet. The test needs ${result.minSample} normal turns and ${result.minSample} with memory held back; it has ${count(result.normal)} and ${count(result.heldOut)}.`
   }
   const compared = `${count(result.heldOut + result.normal)} turns compared`
   if (result.status === 'no-difference') return `${agent}: no measurable saving yet (${compared}; the difference is within normal variation).`
   if (result.status === 'cost') return `${agent}: memory cost about ${tokens(-result.perTurn)} more tokens per turn (measured, ${compared}).`
   return `${agent}: memory saved about ${tokens(result.perTurn)} tokens per turn (measured, ${compared}).`
+}
+
+/** Which turns the impact test compares, in a sentence or two; null when the answer does not say (an older hub). */
+export function comparisonNote(comparison: Partial<Comparison> | undefined): string | null {
+  if (comparison?.basis === undefined || comparison.ready === undefined || comparison.minSample === undefined) return null
+  if (comparison.basis === 'memory-ready') return 'The test compares only turns where Kinfold had memory to give.'
+  const { ready, minSample } = comparison
+  return `The test compares every turn for now, also those where Kinfold had no memory to give, and they blur the result. It will compare only turns with memory to give once there are enough: Kinfold has ${count(ready.normal)} normal ${ready.normal === 1 ? 'turn' : 'turns'} and ${count(ready.heldOut)} held back so far, and needs ${minSample} of each.`
 }
 
 const DEVICE_LOCAL = 'local'

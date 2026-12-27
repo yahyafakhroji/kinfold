@@ -96,6 +96,8 @@ export interface TurnUsageRow {
   /** The agent the turn ran in. */
   host: string
   heldOut: boolean
+  /** Kinfold had memory for the prompt, given or held back (schema v25); null when that was not recorded. */
+  memoryReady: boolean | null
   projectKey: string
   /** Every token the turn's model calls processed: input, output, cache reads and cache writes. */
   tokens: number
@@ -110,8 +112,7 @@ export const TURN_USAGE_LIMIT = 20_000
 /**
  * The turns of projects that have both kinds, held out and normal. A project
  * with turns of only one kind is left out: its turns would shift one group by
- * what that project is like, not by what memory does. The one rule behind the
- * Impact page's comparison and the "tokens saved" figure.
+ * what that project is like, not by what memory does.
  */
 export function comparableTurns<Turn extends { heldOut: boolean; projectKey: string }>(rows: readonly Turn[]): Turn[] {
   const withHeld = new Set(rows.filter((row) => row.heldOut).map((row) => row.projectKey))
@@ -119,11 +120,51 @@ export function comparableTurns<Turn extends { heldOut: boolean; projectKey: str
   return rows.filter((row) => withHeld.has(row.projectKey) && withNormal.has(row.projectKey))
 }
 
+/** A folder inside an agent's own settings folder in a home (~/.claude/some-plugin). A project's own .claude folder is not one. */
+const AGENT_FOLDER = /^(?:\/(?:Users|home)\/[^/]+|\/root|[A-Za-z]:\/Users\/[^/]+)\/\.claude\/./
+
+/**
+ * Whether a project is an agent's own folder, where a plugin works rather than
+ * a person. One such plugin, which starts a second session each time the first
+ * one stops, made half of all prompts in a real store: short turns that memory
+ * has no part in, and enough of them to hide what it does everywhere else.
+ */
+export function isAgentFolder(projectKey: string): boolean {
+  return AGENT_FOLDER.test(projectKey.replaceAll('\\', '/'))
+}
+
+/** Which turns a result compares: every one, or only those whose prompt Kinfold had memory for. */
+export type TurnBasis = 'all' | 'memory-ready'
+
+export interface TurnSelection<Turn> {
+  turns: Turn[]
+  basis: TurnBasis
+  /** Comparable turns whose prompt Kinfold had memory for, whichever basis is used. */
+  ready: { heldOut: number; normal: number }
+  /** Turns left out because they ran in an agent's own folder. */
+  leftOut: number
+}
+
+/**
+ * The turns the impact test compares; the one rule behind every measured
+ * figure. Most prompts have no memory to give, held out or not, and those
+ * turns can only blur the difference. So once each group has `minSample` turns
+ * whose prompt had memory, only those are compared; until then, all are.
+ */
+export function selectTurns<Turn extends Pick<TurnUsageRow, 'heldOut' | 'memoryReady' | 'projectKey'>>(rows: readonly Turn[], minSample: number): TurnSelection<Turn> {
+  const own = rows.filter((row) => !isAgentFolder(row.projectKey))
+  const withMemory = comparableTurns(own.filter((row) => row.memoryReady === true))
+  const heldOut = withMemory.filter((row) => row.heldOut).length
+  const ready = { heldOut, normal: withMemory.length - heldOut }
+  const enough = ready.heldOut >= minSample && ready.normal >= minSample
+  return { turns: enough ? withMemory : comparableTurns(own), basis: enough ? 'memory-ready' : 'all', ready, leftOut: rows.length - own.length }
+}
+
 export function turnUsageRows(db: Database, limit: number = TURN_USAGE_LIMIT): TurnUsageRow[] {
-  return db.query<Omit<TurnUsageRow, 'heldOut'> & { heldOut: number }, { limit: number }>(
-    `SELECT host, held_out AS heldOut, project_key AS projectKey,
+  return db.query<Omit<TurnUsageRow, 'heldOut' | 'memoryReady'> & { heldOut: number; memoryReady: number | null }, { limit: number }>(
+    `SELECT host, held_out AS heldOut, memory_ready AS memoryReady, project_key AS projectKey,
        input_tokens + output_tokens + cache_read_tokens + cache_creation_tokens AS tokens, output_tokens AS outputTokens,
        tool_calls AS toolCalls, duration_ms AS durationMs
      FROM turn_usage ORDER BY occurred_at DESC LIMIT $limit`,
-  ).all({ limit }).map((row) => ({ ...row, heldOut: row.heldOut !== 0 }))
+  ).all({ limit }).map((row) => ({ ...row, heldOut: row.heldOut !== 0, memoryReady: row.memoryReady === null ? null : row.memoryReady !== 0 }))
 }

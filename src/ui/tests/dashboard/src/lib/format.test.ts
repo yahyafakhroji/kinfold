@@ -16,6 +16,9 @@ test('an estimate reads as an upper bound and says when it is partial', () => {
   expect(savedLabel({ kind: 'estimate', tokens: 3_215, partial: false })).toMatchObject({ text: 'up to ~3,220', source: 'estimate' })
   expect(savedLabel({ kind: 'estimate', tokens: 3_215, partial: true }).source).toBe('estimate, partial')
   expect(savedLabel({ kind: 'none' }).text).toBe('—')
+  expect(savedLabel({ kind: 'none' }).explain).toContain('not given any memory')
+  expect(savedLabel({ kind: 'none', reason: 'agent-folder' }).explain).toContain('a plugin works')
+  expect(savedLabel({ kind: 'none', reason: 'no-prompt-memory' }).explain).toContain('No prompt of this session was given memory')
 })
 
 test('every saved label explains itself without internal terms', () => {
@@ -25,7 +28,7 @@ test('every saved label explains itself without internal terms', () => {
 })
 
 test('the impact sentence names the agent and the sample', () => {
-  expect(measuredSentence('claude-code', { status: 'not-enough', heldOut: 4, normal: 50, minSample: 30 })).toBe('Claude Code: not enough turns yet. The test needs 30 turns with memory and 30 without; it has 50 and 4.')
+  expect(measuredSentence('claude-code', { status: 'not-enough', heldOut: 4, normal: 50, minSample: 30 })).toBe('Claude Code: not enough turns yet. The test needs 30 normal turns and 30 with memory held back; it has 50 and 4.')
   expect(measuredSentence('claude-code', { status: 'no-difference', perTurn: 12, low: -40, high: 60, heldOut: 40, normal: 400 })).toBe('Claude Code: no measurable saving yet (440 turns compared; the difference is within normal variation).')
 })
 

@@ -79,8 +79,13 @@ The dashboard's Impact page shows, per agent, the tokens Kinfold added to contex
 - `kinfold install` asks about it when you pick Claude Code, and the answer is no unless you saved a yes before.
 - `--holdout`, `--no-holdout` or the switch on the dashboard's Impact page turn it on or off.
 - The test measures what memory changes: about 1 prompt in 10 on Claude Code goes without recalled memory, and the line says `kinfold · recall held out for this prompt (impact test)`.
+- For a held-out prompt Kinfold still looks for memory, but only notes whether there was any to give. New memory from other sessions arrives with the next prompt that is not held out, and related memory is matched again to what that prompt says.
 - Kinfold then reads that turn's token counts from Claude Code's transcript, and nothing else from it.
 - The Impact page compares held-out turns with normal turns of the same projects, per agent, once each group has 30 turns.
+- Most prompts have no memory to give, and those turns only blur the result. Once each group has 30 turns where Kinfold had memory, only those are compared. The page says which turns it uses.
+- Turns recorded before Kinfold noted this count only in the comparison of every turn.
+- Turns in Claude Code's own settings folder (`~/.claude/<folder>`) are left out: a plugin works there, not you. A folder that is a git checkout counts as its own project and stays in.
+- A table shows the same comparison for each project that has 30 turns of each kind on its own.
 - The figure is the difference of the median tokens per turn, with a 95% bootstrap interval: above zero is a saving, below zero a cost, and an interval that crosses zero reads "No measurable saving yet".
 - Other agents keep full recall.
 - `kinfold status` says when the test is on.
@@ -88,7 +93,8 @@ The dashboard's Impact page shows, per agent, the tokens Kinfold added to contex
 ## Tokens saved
 
 - Each session and each total shows one figure with its source on the label, and the two kinds are never added together.
-- A measured figure applies the impact test's result for that agent to the session's prompts, whatever the result is.
+- A measured figure applies the impact test's result for that agent to the session's prompts, whatever the result is. When the test compares only turns with memory, that is the prompts that were given memory, and a session with none shows no figure.
+- A session in Claude Code's own settings folder shows no figure.
 - Where an agent has no measured result yet, the figure is an estimate, shown as "up to": the tokens the observer spent writing the memories the session was given, less the tokens it took to read them.
 - Memories written before Kinfold linked them to the run that wrote them are left out, and the estimate says it is partial.
 

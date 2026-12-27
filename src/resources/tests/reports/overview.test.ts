@@ -63,6 +63,29 @@ test('impact holds the measured result per agent beside the estimate totals, and
   expect(Array.isArray(report.context)).toBe(true)
 })
 
+test('impact names each project that has a result of its own, and counts the ones that do not', () => {
+  upsertProject(store.db, { key: '/w/small', kind: 'path', displayName: 'small' }, 1)
+  const add = (session: number, projectKey: string, turns: number, held: number, normal: number) => {
+    for (let n = 1; n <= turns * 2; n += 1) {
+      store.db.query(`INSERT INTO turn_usage (session_id, prompt_number, host, project_key, held_out, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, tool_calls, duration_ms, occurred_at)
+        VALUES (?, ?, 'claude-code', ?, ?, ?, 0, 0, 0, 1, 1, ?)`).run(session, n, projectKey, n % 2, (n % 2 === 1 ? held : normal) + n, NOW)
+    }
+  }
+  add(upsertSession(store.db, { host: 'claude-code', hostSessionId: 'a', projectKey: 'org/repo', cwd: '/w', occurredAt: 1 }), 'org/repo', 30, 5_000, 1_000)
+  add(upsertSession(store.db, { host: 'claude-code', hostSessionId: 'b', projectKey: '/w/small', cwd: '/w', occurredAt: 1 }), '/w/small', 5, 5_000, 1_000)
+  const { measuredProjects } = impactReport(store.db, NOW, '7d', [])
+  expect(measuredProjects).toMatchObject({ tooFew: 1, projects: [{ host: 'claude-code', projectKey: 'org/repo', project: 'repo', result: { status: 'saving', heldOut: 30, normal: 30 } }] })
+})
+
+test('a result from prompts that had memory is applied to those prompts of the week only', () => {
+  const recent = upsertSession(store.db, { host: 'claude-code', hostSessionId: 'new', projectKey: 'org/repo', cwd: '/w', occurredAt: NOW - DAY })
+  for (const n of [1, 2, 3]) insertPrompt(store.db, { sessionId: recent, promptNumber: n, text: 'p', occurredAt: NOW - DAY + n })
+  recordInjection(store.db, { sessionId: recent, host: 'claude-code', hostSessionId: 'new', projectKey: 'org/repo', observationIds: [1], channel: 'prompt', tokens: 40, occurredAt: NOW - DAY + 1, promptNumber: 1 })
+  const result = { status: 'saving' as const, perTurn: 500, low: 1, high: 900, heldOut: 30, normal: 30 }
+  expect(overviewReport(store.db, NOW, [['claude-code', { ...result, basis: 'memory-ready' }]]).saved.measured).toEqual({ tokens: 500, sessions: 1 })
+  expect(overviewReport(store.db, NOW, [['claude-code', { ...result, basis: 'all' }]]).saved.measured).toEqual({ tokens: 1_500, sessions: 1 })
+})
+
 test('a stored error with no colon keeps its whole class name: "timeout" is timeout, not a name cut one letter short', () => {
   upsertSession(store.db, { host: 'codex', hostSessionId: 's', projectKey: 'org/repo', cwd: '/w', occurredAt: 1 })
   upsertSession(store.db, { host: 'cursor', hostSessionId: 'c', projectKey: 'org/repo', cwd: '/w', occurredAt: 1 })

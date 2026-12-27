@@ -197,6 +197,24 @@ test('a held-out prompt is marked on its turn, from the injection the holdout le
   expect((usageRows() as { promptNumber: number; heldOut: number }[]).map((row) => [row.promptNumber, row.heldOut])).toEqual([[1, 0], [2, 1]])
 })
 
+test('each turn says whether Kinfold had memory for its prompt, held back or not', () => {
+  const path = transcript('t.jsonl', TWO_TURNS)
+  const turns = [1, 2, 3, 4, 5, 6].flatMap(() => [event({ kind: 'user_prompt', promptText: 'p' }), event({ kind: 'turn_end', transcriptPath: path })])
+  spool(event(), ...turns)
+  const drained = drain()
+  const served = { sessionId: 1, host: 'claude-code', hostSessionId: 'session-1', projectKey: 'org/repo', channel: 'prompt' as const, tokens: 0, occurredAt: clock }
+  recordInjection(store.db, { ...served, observationIds: [7], promptNumber: 1 })
+  recordInjection(store.db, { ...served, observationIds: [7], promptNumber: 2, late: true })
+  recordInjection(store.db, { ...served, observationIds: [], promptNumber: 3, heldOut: true, memoryReady: true })
+  recordInjection(store.db, { ...served, observationIds: [], promptNumber: 4, heldOut: true, memoryReady: false })
+  // Held back, but the look for memory failed: not known.
+  recordInjection(store.db, { ...served, observationIds: [], promptNumber: 5, heldOut: true })
+  recordTurnUsage(store.db, drained.turnEnds, () => {})
+  expect(store.db.query('SELECT prompt_number AS n, held_out AS held, memory_ready AS ready FROM turn_usage ORDER BY prompt_number').all()).toEqual([
+    { n: 1, held: 0, ready: 1 }, { n: 2, held: 0, ready: 0 }, { n: 3, held: 1, ready: 1 }, { n: 4, held: 1, ready: 0 }, { n: 5, held: 1, ready: null }, { n: 6, held: 0, ready: 0 },
+  ])
+})
+
 test('other agents, a turn_end with no transcript or no prompt, a duplicate and an unreadable transcript record nothing', () => {
   const path = transcript('t.jsonl', TWO_TURNS)
   const before = [
