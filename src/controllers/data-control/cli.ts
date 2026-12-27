@@ -115,8 +115,15 @@ function findingLine(finding: Finding): string {
   return `#${finding.id} ${finding.table} ${finding.rowId} ${finding.field ?? '-'} ${finding.rule} v${finding.ruleVersion} x${finding.matches} ${finding.action}`
 }
 
-function findingsLines(view: FindingsView): string[] {
-  return [`pending by rule: ${rulesOf(view.pendingByRule)}`, ...(view.findings.length === 0 ? ['  no findings'] : view.findings.map((finding) => `  ${findingLine(finding)}`))]
+/** `total` is absent from a daemon older than it. */
+function findingsLines(view: Omit<FindingsView, 'total'> & { total?: number }, type: string | null): string[] {
+  const listed = view.findings.length
+  const rest = view.total !== undefined && view.total > listed ? [`showing ${listed} of ${view.total}${type === null ? '; list one type with: kinfold findings --type <type>' : ''}`] : []
+  return [
+    `pending by rule: ${rulesOf(view.pendingByRule)}`,
+    ...(listed === 0 ? [`  no findings${type === null ? '' : ` of type ${type}`}`] : view.findings.map((finding) => `  ${findingLine(finding)}`)),
+    ...rest,
+  ]
 }
 
 /** What a purge cannot touch: files outside the open store. */
@@ -166,9 +173,9 @@ function findingsPlan(args: Extract<DataArgs, { command: 'findings' }>): Planned
   if (args.resolve === null) {
     return {
       method: 'GET',
-      path: `/data/findings?action=${args.all ? 'all' : 'pending'}`,
+      path: `/data/findings?action=${args.all ? 'all' : 'pending'}${args.type === null ? '' : `&type=${args.type}`}`,
       title: 'Findings',
-      lines: (body) => findingsLines(body as FindingsView),
+      lines: (body) => findingsLines(body as FindingsView, args.type),
       next: (body) => (Object.keys((body as FindingsView).pendingByRule).length > 0 ? 'Resolve one with: kinfold findings --redact <id> or --purge <id>' : null),
     }
   }

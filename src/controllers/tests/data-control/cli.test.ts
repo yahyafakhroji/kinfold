@@ -43,6 +43,7 @@ test('each data subcommand parses and maps to its route', () => {
   expect(routes(['retention', '--set', 'events=7', '--yes'])).toEqual(['PUT', '/data/retention', { retention: { events: 7 } }])
   expect(routes(['findings'])).toEqual(['GET', '/data/findings?action=pending', undefined])
   expect(routes(['findings', '--all'])).toEqual(['GET', '/data/findings?action=all', undefined])
+  expect(routes(['findings', '--type', 'github_token'])).toEqual(['GET', '/data/findings?action=pending&type=github_token', undefined])
   expect(routes(['findings', '--redact', '4'])).toEqual(['POST', '/data/findings/4/resolve', { action: 'redact' }])
   expect(routes(['findings', '--purge=5'])).toEqual(['POST', '/data/findings/5/resolve', { action: 'purge' }])
   expect(routes(['purge', '--session', '3', '--dry-run'])).toEqual(['POST', '/data/purge', { session: 3, dryRun: true }])
@@ -67,6 +68,8 @@ test('bad data flags are usage errors, and install/uninstall/status still parse 
   expect(errorOf(['findings', '--redact', '1', '--purge', '2'])).toBe('resolve one finding at a time')
   expect(errorOf(['size', '--all'])).toBe('size takes no flags')
   expect(errorOf(['scan', 'now'])).toBe('scan takes no flags')
+  expect(errorOf(['findings', '--type', 'a b'])).toBe('findings --type needs a type as the list names it, such as github_token')
+  expect(errorOf(['findings', '--type', 'jwt', '--redact', '1'])).toBe('findings --type goes with the list, not with --redact or --purge')
   expect(errorOf(['findings', 'all'])).toStartWith('unknown argument "all"')
   expect(errorOf(['status'])).toBe('not a data command')
   expect(parseArgs(['status']).ok).toBe(true)
@@ -275,6 +278,17 @@ test('--dry-run asks nothing on a terminal and deletes nothing', async () => {
   expect(sent).toEqual([{ host: 'opencode', dryRun: true }])
 })
 
+test('the findings list says how many it left out, and what to do when a type has none', () => {
+  const list = planFor(parsed(['findings']))
+  expect(list.lines({ pendingByRule: { jwt: 1, high_entropy: 4242 }, findings: [FINDING], total: 4243 }).at(-1)).toBe('showing 1 of 4243; list one type with: kinfold findings --type <type>')
+  expect(list.lines({ pendingByRule: { jwt: 1 }, findings: [FINDING], total: 1 })).toHaveLength(2)
+  // A daemon from before the count answers without it until it restarts.
+  expect(list.lines({ pendingByRule: { jwt: 1 }, findings: [FINDING] })).toHaveLength(2)
+  const typed = planFor(parsed(['findings', '--type', 'jwt']))
+  expect(typed.lines({ pendingByRule: { high_entropy: 2 }, findings: [], total: 0 })).toEqual(['pending by rule: high_entropy=2', '  no findings of type jwt'])
+  expect(typed.lines({ pendingByRule: { jwt: 300 }, findings: [FINDING], total: 300 }).at(-1)).toBe('showing 1 of 300')
+})
+
 // ---- findings --purge asks before it deletes -------------------------------------
 
 const FINDING = { id: 4, table: 'events', rowId: 12, field: 'payload', rule: 'aws-key', ruleVersion: 2, matches: 1, foundAt: 1, action: 'pending', resolvedAt: null }
@@ -307,8 +321,8 @@ const LIST = 'GET /data/findings?action=pending'
 const ONE = 'GET /data/findings/4'
 
 test('--yes is a findings flag for --purge', () => {
-  expect(parsed(['findings', '--purge', '4', '--yes'])).toEqual({ command: 'findings', all: false, resolve: { id: 4, action: 'purge' }, yes: true })
-  expect(parsed(['findings', '--purge', '4'])).toEqual({ command: 'findings', all: false, resolve: { id: 4, action: 'purge' }, yes: false })
+  expect(parsed(['findings', '--purge', '4', '--yes'])).toEqual({ command: 'findings', all: false, type: null, resolve: { id: 4, action: 'purge' }, yes: true })
+  expect(parsed(['findings', '--purge', '4'])).toEqual({ command: 'findings', all: false, type: null, resolve: { id: 4, action: 'purge' }, yes: false })
 })
 
 test('with no terminal and no --yes, findings --purge refuses, names --yes, and sends nothing', async () => {

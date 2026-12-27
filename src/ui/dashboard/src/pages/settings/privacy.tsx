@@ -2,9 +2,10 @@
 // stored text that today's secret rules would hide. A finding's value is
 // never shown; it can be hidden in place or its row removed.
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type MouseEvent, useState } from 'react'
 import { Button } from '../../components/ui/button'
+import { Select } from '../../components/ui/input'
 import { Notice } from '../../components/ui/notice'
 import { Skeleton } from '../../components/ui/skeleton'
 import { Switch } from '../../components/ui/switch'
@@ -30,6 +31,13 @@ interface Finding {
   action: string
 }
 
+interface FindingsView {
+  findings: Finding[]
+  /** Most serious type first. */
+  pendingByRule: Record<string, number>
+  total: number
+}
+
 const WHERE: Readonly<Record<string, string>> = { events: 'a captured event', prompts: 'a prompt', observations: 'a memory', summaries: 'a summary' }
 
 function RecallLine() {
@@ -50,7 +58,8 @@ function RecallLine() {
 
 function Findings({ disabled }: { disabled: boolean }) {
   const client = useQueryClient()
-  const findings = useQuery({ queryKey: ['/data/findings'], queryFn: () => get<{ findings: Finding[]; pendingByRule: Record<string, number> }>('/data/findings?action=pending') })
+  const [type, setType] = useState('')
+  const findings = useQuery({ queryKey: ['/data/findings', type], queryFn: () => get<FindingsView>(`/data/findings?action=pending${type === '' ? '' : `&type=${encodeURIComponent(type)}`}`), placeholderData: keepPreviousData })
   const reload = (): void => void client.invalidateQueries({ queryKey: ['/data/findings'] })
   const scan = useMutation({ mutationFn: () => api('POST', '/data/scan', {}), onSuccess: reload })
   const [armed, setArmed] = useState<number | null>(null)
@@ -60,6 +69,7 @@ function Findings({ disabled }: { disabled: boolean }) {
     if (event.detail <= 1) resolve.mutate({ id, action: 'purge' })
   }
   const rows = findings.data?.findings ?? []
+  const types = Object.entries(findings.data?.pendingByRule ?? {})
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -68,7 +78,18 @@ function Findings({ disabled }: { disabled: boolean }) {
       </div>
       <p className="text-xs leading-relaxed text-muted">Kinfold hides secrets before it stores anything. When its rules improve, it checks older text again and lists anything the new rules would hide. The value itself is never shown here.</p>
       {findings.isError ? <Notice tone="bad">{errorText(findings.error)}</Notice> : null}
-      {findings.data === undefined ? <Skeleton className="h-12 w-full" /> : rows.length === 0 ? <p className="text-sm text-good">Nothing found. Stored text passes today's rules.</p> : (
+      {types.length > 1 || type !== '' ? (
+        <div className="flex flex-wrap items-center gap-3 text-xs text-muted">
+          <label htmlFor="finding-type">Type</label>
+          <Select id="finding-type" value={type} onChange={(event) => { setType(event.target.value); setArmed(null) }}>
+            <option value="">All types, most serious first</option>
+            {types.map(([rule, n]) => <option key={rule} value={rule}>{rule} ({count(n)})</option>)}
+            {type !== '' && !types.some(([rule]) => rule === type) ? <option value={type}>{type} (0)</option> : null}
+          </Select>
+          {findings.data !== undefined && findings.data.total > rows.length ? <span>Showing {count(rows.length)} of {count(findings.data.total)}</span> : null}
+        </div>
+      ) : null}
+      {findings.data === undefined ? <Skeleton className="h-12 w-full" /> : rows.length === 0 && type !== '' ? <p className="text-sm text-good">No {type} findings left.</p> : rows.length === 0 ? <p className="text-sm text-good">Nothing found. Stored text passes today's rules.</p> : (
         <ul className="divide-y divide-border/70 text-sm">
           {rows.map((finding) => (
             <li key={finding.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
