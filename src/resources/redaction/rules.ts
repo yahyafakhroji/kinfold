@@ -1,7 +1,7 @@
 // What the edge pipeline treats as secret. Bump RULES_VERSION whenever a rule
 // changes, so the leak scanner knows to re-check rows stored under older rules.
 
-export const RULES_VERSION = 5
+export const RULES_VERSION = 6
 
 export type EntropyMode = 'keyed' | 'strict'
 
@@ -146,24 +146,36 @@ export interface FormatRule {
   readonly pattern: RegExp
 }
 
+/**
+ * What may stand right before a secret. `\b` alone missed one at the start of a
+ * line of JSON text, where the break is the two characters `\n` and the `n`
+ * joins the secret's first letter into one word. The same goes for the other
+ * JSON escapes, `\x07`, a percent escape (`%3D`) and the `m` that ends a
+ * terminal colour code.
+ */
+const START = String.raw`(?:\b|(?<=\\[bfnrt]|\\u[0-9A-Fa-f]{4}|\\x[0-9A-Fa-f]{2}|%[0-9A-Fa-f]{2}|\[[0-9;]{0,16}m))`
+
+/** A rule for secrets that begin with `source`, wherever `START` allows one. */
+const startingWith = (name: string, source: string): FormatRule => ({ name, pattern: new RegExp(START + source, 'g') })
+
 /** Private key blocks are not here: one pattern for them was quadratic, so pem-keys.ts walks the text for them first. */
 export const FORMAT_RULES: readonly FormatRule[] = [
-  { name: 'anthropic_key', pattern: /\bsk-ant-[A-Za-z0-9_-]{20,}/g },
-  { name: 'openrouter_key', pattern: /\bsk-or-(?:v1-)?[A-Za-z0-9]{32,}/g },
-  { name: 'openai_key', pattern: /\bsk-(?!ant-|or-)(?:proj-)?[A-Za-z0-9_-]{20,}/g },
-  { name: 'aws_access_key', pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
-  { name: 'github_token', pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})/g },
-  { name: 'slack_token', pattern: /\bxox[abposr]-[A-Za-z0-9-]{10,}/g },
-  { name: 'google_api_key', pattern: /\bAIza[0-9A-Za-z_-]{35}/g },
-  { name: 'stripe_key', pattern: /\b[rs]k_live_[A-Za-z0-9]{16,}/g },
-  { name: 'gitlab_token', pattern: /\bglpat-[A-Za-z0-9_-]{20,}/g },
+  startingWith('anthropic_key', String.raw`sk-ant-[A-Za-z0-9_-]{20,}`),
+  startingWith('openrouter_key', String.raw`sk-or-(?:v1-)?[A-Za-z0-9]{32,}`),
+  startingWith('openai_key', String.raw`sk-(?!ant-|or-)(?:proj-)?[A-Za-z0-9_-]{20,}`),
+  startingWith('aws_access_key', String.raw`(?:AKIA|ASIA)[0-9A-Z]{16}\b`),
+  startingWith('github_token', String.raw`(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})`),
+  startingWith('slack_token', String.raw`xox[abposr]-[A-Za-z0-9-]{10,}`),
+  startingWith('google_api_key', String.raw`AIza[0-9A-Za-z_-]{35}`),
+  startingWith('stripe_key', String.raw`[rs]k_live_[A-Za-z0-9]{16,}`),
+  startingWith('gitlab_token', String.raw`glpat-[A-Za-z0-9_-]{20,}`),
   // The length keeps settings such as npm_config_registry out.
-  { name: 'npm_token', pattern: /\bnpm_[A-Za-z0-9]{36,}/g },
-  { name: 'jwt', pattern: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
+  startingWith('npm_token', String.raw`npm_[A-Za-z0-9]{36,}`),
+  startingWith('jwt', String.raw`eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`),
   // Runs after the full-format rules, so what it finds is a fragment: a model
   // quoting `sk-or-v1-` plus the first few characters of a real key (seen live).
   // A bare prefix or a placeholder such as `sk-ant-...` has no key characters and stays.
-  { name: 'key_fragment', pattern: /\b(?:sk-or-v1-|sk-or-(?!v1-)|sk-ant-|sk-proj-|github_pat_|gh[pousr]_|xox[abposr]-)[A-Za-z0-9_-]+/g },
+  startingWith('key_fragment', String.raw`(?:sk-or-v1-|sk-or-(?!v1-)|sk-ant-|sk-proj-|github_pat_|gh[pousr]_|xox[abposr]-)[A-Za-z0-9_-]+`),
 ]
 
 // ---- Secrets after a prefix: group 1 is kept, group 2 is the secret --------
@@ -225,8 +237,8 @@ const QUOTED_REST = QUOTES.map(([quote, escaped]) =>
 export const PREFIXED_RULES: readonly FormatRule[] = [
   // A raw @ belongs to the password up to the last one before the host, which ends at a `/`, `?`, `#` or quote.
   // Starts at `://` and looks back for the scheme, for the reason above: eating a dotted run first and then looking for `://` was quadratic.
-  { name: 'url_credentials', pattern: /((?<=\b[a-z][a-z0-9+.-]*):\/\/[^\s:/@]+:)([^\s@/]+(?:@[^\s@/?#\\\"'\x60<>]+)*)(?=@)/gi },
-  { name: 'bearer_token', pattern: /(\b(?:Bearer|Basic)\s+)([A-Za-z0-9._~+/=-]{16,})/g },
+  { name: 'url_credentials', pattern: new RegExp(String.raw`((?<=${START}[a-z][a-z0-9+.-]*):\/\/[^\s:/@]+:)([^\s@/]+(?:@[^\s@/?#\\\"'\x60<>]+)*)(?=@)`, 'gi') },
+  { name: 'bearer_token', pattern: new RegExp(String.raw`(${START}(?:Bearer|Basic)\s+)([A-Za-z0-9._~+/=-]{16,})`, 'g') },
   // Before keyed_value, so the only markers it meets are ones that were stored.
   { name: 'keyed_value_rest', pattern: new RegExp(String.raw`(${KEYED}\\?["']<redacted type="keyed_value" ref="[^"<>]{1,40}"/>[ \t]*)(${QUOTED_REST})`, 'gi') },
   {
@@ -248,7 +260,8 @@ export function looksLikeSecretValue(value: string): boolean {
 
 // ---- Unnamed random strings ------------------------------------------------
 
-export const ENTROPY_TOKEN = /[A-Za-z0-9_+=-]{24,}/g
+/** The letter of an escaped line break or tab (`\n`, `\t`) is not part of the token after it. */
+export const ENTROPY_TOKEN = /(?!(?<=\\)[bfnrt])[A-Za-z0-9_+=-]{24,}/g
 const ENTROPY_THRESHOLD_BITS = 4.0
 const MIN_STRICT_HEX_LENGTH = 32
 
