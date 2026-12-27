@@ -17,7 +17,7 @@
   - To save or move your memory, use `kinfold backup`, which leaves these keys out, instead of copying or syncing `~/.kinfold`.
   - A quoted value after a name such as `password` or `token` is redacted up to its closing quote, unless it runs past eight words and reads as a sentence.
   - Text you put between `<private>` and `</private>` in a prompt is left out of the store and of recall. An opening tag with no closing one has no effect.
-  - When an update widens the rules, the daemon rechecks stored rows and lists what it finds in `kinfold findings`. Nothing is rewritten until you redact or purge it there.
+  - When an update widens the rules, the daemon rechecks stored rows and lists what it finds in `kinfold findings`. Nothing is rewritten until you redact or purge it there. Known key formats come first, and `kinfold findings --type github_token` lists one type.
 - **Loopback only.** The daemon listens on 127.0.0.1. Every route except `/health` needs its token, and a Host check blocks DNS rebinding. A hub for [central memory](central-hub.md) also listens on its Tailscale address, where only paired devices of your own Tailscale user get an answer.
 - **No elevation.** Install, update and uninstall run as you.
 - **Two runtime dependencies.** The program bundles [`@clack/prompts`](https://github.com/bombshell-dev/clack) to draw the CLI's output on a terminal, and [`onnxruntime-web`](https://www.npmjs.com/package/onnxruntime-web) to run the local embedding model.

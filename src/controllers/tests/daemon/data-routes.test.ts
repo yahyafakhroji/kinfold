@@ -56,6 +56,10 @@ test('scan, findings and resolve over HTTP never carry the secret, in answers or
   expect(view.pendingByRule).toEqual({ key_fragment: 1 })
   expect(view.findings.map((finding) => finding.rule)).toEqual(['key_fragment'])
 
+  expect(JSON.parse(listText).total).toBe(1)
+  expect(await (await call('GET', '/data/findings?type=jwt')).json()).toEqual({ findings: [], pendingByRule: { key_fragment: 1 }, total: 0 })
+  expect((await call('GET', '/data/findings?type=key%20fragment')).status).toBe(400)
+
   const id = view.findings[0]!.id
   const resolved = await call('POST', `/data/findings/${id}/resolve`, { action: 'redact' })
   const resolvedText = await resolved.text()

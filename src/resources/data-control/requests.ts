@@ -117,12 +117,17 @@ export function parseResolveBody(body: unknown): Parsed<ResolveAction> {
   return { ok: true, value: body.action as ResolveAction }
 }
 
-/** ?action=pending (default) | redacted | purged | expired | all, ?limit=1..500. */
+/** What a finding's type looks like: a rule name. A name no finding has lists nothing. */
+export const FINDING_TYPE = /^[a-z0-9_]{1,40}$/
+
+/** ?action=pending (default) | redacted | purged | expired | all, ?type=<rule>, ?limit=1..500. */
 export function parseFindingsQuery(params: URLSearchParams): Parsed<FindingQuery> {
   const action = params.get('action') ?? 'pending'
   if (action !== 'all' && !FINDING_ACTIONS.includes(action as FindingAction)) return { ok: false, error: `action must be all or one of ${FINDING_ACTIONS.join(', ')}` }
+  const rule = params.get('type')
+  if (rule !== null && !FINDING_TYPE.test(rule)) return { ok: false, error: 'type must be a rule name such as github_token' }
   const limitText = params.get('limit')
   const limit = limitText === null ? DEFAULT_FINDINGS_LIMIT : Number(limitText)
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_FINDINGS_LIMIT) return { ok: false, error: `limit must be 1 to ${MAX_FINDINGS_LIMIT}` }
-  return { ok: true, value: { action: action === 'all' ? null : (action as FindingAction), limit } }
+  return { ok: true, value: { action: action === 'all' ? null : (action as FindingAction), rule, limit } }
 }

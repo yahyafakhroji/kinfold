@@ -17,7 +17,7 @@ import type { Database } from '../../resources/sqlite/types'
 import { SPOOL_DIR } from '../../resources/store/data-dir'
 import { type DataSettings, type DataSettingsChange, readDataSettings, writeDataSettings } from '../../resources/store/data-settings-store'
 import { type DisplayChange, type DisplaySettings, readDisplaySettings, writeDisplaySettings } from '../../resources/store/display-settings'
-import { type Finding, type FindingQuery, getFinding, listFindings, pendingByRule } from '../../resources/store/findings-store'
+import { type Finding, type FindingQuery, countFindings, getFinding, listFindings, pendingByRule } from '../../resources/store/findings-store'
 import type { MarkerKey } from '../../resources/redaction/redact'
 import { type Exclusive, runNow } from '../../resources/vectors/vector-worker'
 import { type StoreReader, inlineStoreReader } from '../../resources/workers/store-reader'
@@ -28,6 +28,8 @@ export const SCAN_REQUEST_BUDGET_MS = 2_000
 export interface FindingsView {
   findings: Finding[]
   pendingByRule: Record<string, number>
+  /** Findings the query matches; the list stops at its limit. */
+  total: number
 }
 
 export interface DataHandlers {
@@ -130,7 +132,7 @@ export function dataHandlers(deps: DataDeps): DataHandlers {
       log(describeScan(result))
       return result
     },
-    findings: (query) => ({ findings: listFindings(db, query), pendingByRule: pendingByRule(db) }),
+    findings: (query) => ({ findings: listFindings(db, query), pendingByRule: pendingByRule(db), total: countFindings(db, query) }),
     finding: (id) => getFinding(db, id),
     resolve: (id, action) => {
       const outcome = resolveFinding(db, id, action, { ...deps.markerKey(), now: deps.now, spoolDir })

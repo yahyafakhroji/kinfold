@@ -14,7 +14,7 @@ A bare `kinfold` runs `install`.
 | `size` | Shows how large the store is. |
 | `retention [--set <events\|prompts\|observations\|summaries>=<days\|keep>] [--set warn_bytes=<n>] [--yes]` | Shows or changes how long data is kept. Without `--yes` a change is only previewed. |
 | `scan` | Checks the store for secrets that slipped through. |
-| `findings [--all] [--redact <id> \| --purge <id> [--yes]]` | Lists what `scan` found, and redacts or deletes one. |
+| `findings [--type <type>] [--all] [--redact <id> \| --purge <id> [--yes]]` | Lists what `scan` found, the most serious types first, and redacts or deletes one. |
 | `purge <target> [--dry-run] [--yes]` | Deletes one target: `--session <id>`, `--project <key>`, `--host <agent>`, `--observation <id>`, or `--before <iso>` with an optional `--after <iso>`. |
 | `project list \| merge <old> <into> [--yes] \| split <key> [--yes]` | Manages which key a repo's memory lives under. |
 | `import claude-mem [<db>] [--yes]`, `import claude-mem --undo [--yes]` | [Copies claude-mem's memory](import-claude-mem.md) into Kinfold's, or removes what was copied. |

@@ -4,7 +4,7 @@
 
 import { KNOWN_HOSTS } from '../../system/contract/event'
 import type { Parsed } from '../../resources/context/types'
-import { parsePurgeBody, parseRetentionPut } from '../../resources/data-control/requests'
+import { FINDING_TYPE, parsePurgeBody, parseRetentionPut } from '../../resources/data-control/requests'
 import type { ResolveAction } from '../../resources/data-control/resolve'
 import type { DataSettingsChange } from '../../resources/store/data-settings-store'
 import { builtProfiles } from '../../plugins/agents/install-profiles'
@@ -148,7 +148,8 @@ export const USAGE = [
   '  size',
   '  retention  [--set <events|prompts|observations|summaries>=<days|keep>]... [--set warn_bytes=<n>] [--yes]',
   '  scan',
-  '  findings   [--all] [--redact <id> | --purge <id> [--yes]]',
+  '  findings   [--type <type>] [--all] | --redact <id> | --purge <id> [--yes]',
+  '             lists text the secret rules would hide now, the most serious first; --type lists one type, such as github_token',
   '             --purge shows the finding and asks before it deletes the row; --yes skips the question, and is needed where there is no terminal',
   '  purge      --session <id> | --project <key> | --host <host> | --observation <id> | --before <iso> [--after <iso>] [--dry-run] [--yes]',
   '             shows what it would delete and asks before deleting; --yes skips the question, and is needed where there is no terminal',
@@ -201,7 +202,7 @@ export type DataArgs =
   /** apply: --yes; without it a change is only previewed. */
   | { command: 'retention'; change: DataSettingsChange | null; apply: boolean }
   /** yes: --yes, which lets --purge delete without the confirm. */
-  | { command: 'findings'; all: boolean; resolve: { id: number; action: ResolveAction } | null; yes: boolean }
+  | { command: 'findings'; all: boolean; type: string | null; resolve: { id: number; action: ResolveAction } | null; yes: boolean }
   /** yes: --yes, which deletes without the confirm; a script has no one to answer it. */
   | { command: 'purge'; body: Record<string, string | number | boolean>; yes: boolean }
 
@@ -253,6 +254,7 @@ function retentionArgs(flags: readonly DataFlag[]): Parsed<DataArgs> {
 function findingsArgs(flags: readonly DataFlag[]): Parsed<DataArgs> {
   let all = false
   let yes = false
+  let type: string | null = null
   let resolve: { id: number; action: ResolveAction } | null = null
   for (const flag of flags) {
     if (flag.name === '--all') {
@@ -263,15 +265,21 @@ function findingsArgs(flags: readonly DataFlag[]): Parsed<DataArgs> {
       yes = true
       continue
     }
+    if (flag.name === '--type') {
+      if (!FINDING_TYPE.test(flag.value ?? '')) return { ok: false, error: 'findings --type needs a type as the list names it, such as github_token' }
+      type = flag.value
+      continue
+    }
     const action = flag.name === '--redact' ? 'redact' : flag.name === '--purge' ? 'purge' : null
     const id = Number(flag.value)
-    if (action === null) return { ok: false, error: 'findings takes --all, --redact <id> or --purge <id>' }
+    if (action === null) return { ok: false, error: 'findings takes --type <type>, --all, --redact <id> or --purge <id>' }
     if (!Number.isSafeInteger(id) || id <= 0) return { ok: false, error: `${flag.name} needs a finding id` }
     if (resolve !== null) return { ok: false, error: 'resolve one finding at a time' }
     resolve = { id, action }
   }
   if (yes && resolve?.action !== 'purge') return { ok: false, error: 'findings --yes goes with --purge <id>' }
-  return { ok: true, value: { command: 'findings', all, resolve, yes } }
+  if (type !== null && resolve !== null) return { ok: false, error: 'findings --type goes with the list, not with --redact or --purge' }
+  return { ok: true, value: { command: 'findings', all, type, resolve, yes } }
 }
 
 const PURGE_FLAGS: Readonly<Record<string, string>> = {
