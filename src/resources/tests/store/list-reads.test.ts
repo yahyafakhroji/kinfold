@@ -79,7 +79,7 @@ test('memories sort by times recalled and age, filter by kind and device, and se
   expect(ids({ match: '"bun"' })).toEqual([2, 1])
   expect(memoriesPage(store.db, { ...base, type: null, match: null, sort: 'age', dir: 'desc' }).rows[2]).toEqual({
     id: 1, title: 'Bun is pinned', type: 'discovery', projectKey: 'org/alpha', project: 'alpha', host: 'claude-code', device: 'dev-a',
-    sessionId: one, occurredAt: 10, recallCount: 2, contradicted: false,
+    sessionId: one, occurredAt: 10, recallCount: 2, contradicted: false, pinned: false,
   })
 })
 

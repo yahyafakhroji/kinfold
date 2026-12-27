@@ -60,11 +60,11 @@ export type ExpiringTable = 'events' | 'prompts' | 'observations' | 'summaries'
  * prompt pointing at it), so a summary still repeated today is not taken
  * because its first prompt is old; a row from before v7 has no last_seen_at
  * and ages from occurred_at. A date-range purge stays on occurred_at ("written
- * in that range"). No index serves the coalesce; summaries has one row per
+ * in that range"). A pinned memory never expires. No index serves the coalesce; summaries has one row per
  * summarized prompt and no occurred_at index either, so both clauses scan it.
  */
 export const EXPIRE_WHERE: Readonly<Record<'observations' | 'summaries', string>> = {
-  observations: 'occurred_at < $before',
+  observations: 'occurred_at < $before AND pinned_at IS NULL',
   summaries: 'coalesce(last_seen_at, occurred_at) < $before',
 }
 

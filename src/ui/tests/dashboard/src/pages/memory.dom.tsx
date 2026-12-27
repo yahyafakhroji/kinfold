@@ -163,10 +163,40 @@ test('a corrected memory says so and can be brought back; one an agent replaced 
   expect(other.screen.getAllByText(/A newer memory replaced/).length).toBeGreaterThan(0)
 })
 
+test('Pin asks the daemon and the panel then offers Unpin; a full project says which are pinned', async () => {
+  let pinned = false
+  const { screen, daemon, fireEvent } = await open('/memory?open=1', {
+    '/memory/list/memories': () => ({ body: { rows: [{ ...row(1), pinned }], total: 1, page: 1, pageSize: 50, sort: 'age', dir: 'desc' } }),
+    '/memory/observations/1': () => ({ body: { ...memory(1), pinned } }),
+    '/data/memories/1/pin': () => { pinned = true; return { body: { id: 1, changed: true, pinned: 1, limit: 10 } } },
+  })
+  await screen.findByText('Body of 1')
+  expect(screen.queryByText('Pinned')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Pin this memory' }))
+  expect(await screen.findByRole('button', { name: 'Unpin' })).toBeDefined()
+  expect((await screen.findAllByText('Pinned')).length).toBe(2)
+  expect(daemon.calls.filter((call) => call.path === '/data/memories/1/pin').length).toBe(1)
+})
+
+test('a refused pin says why', async () => {
+  const { screen, fireEvent } = await open('/memory?open=1', { '/data/memories/1/pin': { status: 409, body: { error: 'kinfold already has 10 pinned memories' } } })
+  await screen.findByText('Body of 1')
+  fireEvent.click(screen.getByRole('button', { name: 'Pin this memory' }))
+  expect(await screen.findByText(/already has 10 pinned memories/)).toBeDefined()
+})
+
+test('a replaced memory has no Pin', async () => {
+  const { screen } = await open('/memory?open=1', { '/memory/observations/1': { body: { ...memory(1), contradictedBy: 2, pinned: true } } })
+  await screen.findByText('Body of 1')
+  expect(screen.queryByRole('button', { name: 'Pin this memory' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Unpin' })).toBeNull()
+})
+
 test('on a central device both are off and name the hub', async () => {
   const { screen } = await open('/memory?open=1', { '/central/status': { body: { role: 'device', hub: 'mini' } } })
   await screen.findByText('Body of 1')
   await screen.findAllByText(/kept on mini/)
   expect((screen.getByRole('button', { name: 'Add a memory' }) as HTMLButtonElement).disabled).toBe(true)
   expect((screen.getByRole('button', { name: 'Correct this memory' }) as HTMLButtonElement).disabled).toBe(true)
+  expect((screen.getByRole('button', { name: 'Pin this memory' }) as HTMLButtonElement).disabled).toBe(true)
 })

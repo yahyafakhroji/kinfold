@@ -92,7 +92,7 @@ function footer(nextSteps: string | null, repeats: number): string {
 
 /** Fills strongest-first and stops at the first line that would pass the budget. */
 export function buildPack(input: PackInput): BuiltPack {
-  const items = orderItems(input.observations.filter((row) => stillCurrent(row, input.now)), nameTokens(input.projectName))
+  const items = orderItems(input.observations.filter((row) => row.pinned === 1 || stillCurrent(row, input.now)), nameTokens(input.projectName))
   const hasSteps = input.nextSteps !== null && input.nextSteps.trim() !== ''
   if (items.length === 0 && !hasSteps) return { ...EMPTY_CONTEXT, itemLines: [] }
 

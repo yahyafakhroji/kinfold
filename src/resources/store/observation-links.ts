@@ -6,7 +6,7 @@
 //
 // Evidence rule: an interpretation cannot overturn a tool-verified or
 // user-stated row, and only the user can overturn a row the user wrote
-// (src/system/user-author.ts). Such a link is recorded but hides nothing.
+// (src/system/user-author.ts) or pinned (v26). Such a link is recorded but hides nothing.
 // Anything else may overturn anything, as long as the newer row is not older than the one
 // it overturns and both sit in one project. The rule lives in one SQL
 // statement (SETTLE) so the write path and a purge's re-settle cannot drift.
@@ -36,7 +36,7 @@ export function canOverturn(newer: EvidenceStrength, older: EvidenceStrength): b
 }
 
 const OVERTURNS = `NOT (f.evidence = 'interpretation' AND t.evidence <> 'interpretation')
-    AND NOT (${writtenByUserSql('t')} AND NOT ${writtenByUserSql('f')})`
+    AND NOT ((${writtenByUserSql('t')} OR t.pinned_at IS NOT NULL) AND NOT ${writtenByUserSql('f')})`
 
 /** The earliest remaining link that may hide row t. */
 const OVERTURNING_LINK = `SELECT f.id FROM observation_links l JOIN observations f ON f.id = l.from_id

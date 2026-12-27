@@ -87,6 +87,27 @@ test('correct and undo name both memories', async () => {
   expect(lines).toEqual(['removed #9; agents are given #7 again'])
 })
 
+test('pin and unpin take one id and say how many pins the project has', async () => {
+  expect(parseMemoryArgs(['pin', '#12'])).toEqual({ ok: true, value: { command: 'pin', id: 12 } })
+  expect(parseMemoryArgs(['unpin', '12'])).toEqual({ ok: true, value: { command: 'unpin', id: 12 } })
+  for (const argv of [['pin'], ['pin', 'x'], ['pin', '1', '2'], ['unpin'], ['unpin', '--all']]) expect(parseMemoryArgs(argv)).toMatchObject({ ok: false })
+  expect(usageOf('pin')).toContain('pin        <id>')
+  expect(usageOf('unpin')).toContain('unpin      <id>')
+  const said = async (argv: string[], body: unknown): Promise<string[]> => {
+    lines = []
+    answer = { status: 200, body }
+    expect(await run(argv)).toBe(0)
+    return lines
+  }
+  const pinned = { id: 7, changed: true, pinned: 3, limit: 10, projectName: 'repo' }
+  expect(await said(['pin', '7'], pinned)).toEqual(['pinned #7; agents in repo are given it first in every session (3 of 10 pins used)'])
+  expect(asked[0]).toMatchObject({ method: 'POST', path: '/data/memories/7/pin' })
+  expect(await said(['pin', '7'], { ...pinned, changed: false })).toEqual(['#7 is already pinned (3 of 10 pins used in repo)'])
+  expect(await said(['unpin', '7'], { ...pinned, pinned: 2, replacedBy: null })).toEqual(['unpinned #7 (2 of 10 pins used in repo)'])
+  expect(await said(['unpin', '7'], { ...pinned, pinned: 2, replacedBy: 9 })).toEqual(['unpinned #7 (2 of 10 pins used in repo)', 'an agent had replaced it with #9 meanwhile, so agents are given #9 now'])
+  expect(await said(['unpin', '7'], { ...pinned, changed: false, replacedBy: null })).toEqual(['#7 is not pinned'])
+})
+
 test('a refusal is the daemon\'s reason and exit 1', async () => {
   answer = { status: 409, body: { error: 'run this on the hub: this device uses central memory' } }
   expect(await run(['remember', 'x'])).toBe(1)

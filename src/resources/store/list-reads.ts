@@ -121,6 +121,8 @@ export interface MemoryListRow {
   occurredAt: number
   recallCount: number
   contradicted: boolean
+  /** Pinned by the user, and not replaced since. */
+  pinned: boolean
 }
 
 const MEMORY_FROM = 'FROM observations o LEFT JOIN projects p ON p.key = o.project_key LEFT JOIN sessions s ON s.id = o.session_id'
@@ -132,15 +134,16 @@ export function memoriesPage(db: Database, query: MemoriesQuery): Page<MemoryLis
   const filters: Bindings = { project: query.project, host: query.host, type: query.type, match: query.match }
   const bindings: Bindings = query.device === null ? filters : { ...filters, device: query.device }
   const where = query.device === null ? MEMORY_WHERE : MEMORY_WHERE + DEVICE_CLAUSE
-  const rows = db.query<Omit<MemoryListRow, 'contradicted'> & { contradicted: number }, Bindings>(
+  const rows = db.query<Omit<MemoryListRow, 'contradicted' | 'pinned'> & { contradicted: number; pinned: number }, Bindings>(
     `SELECT o.id, o.title, o.type, o.project_key AS projectKey, coalesce(p.display_name, o.project_key) AS project, o.host, s.device,
-       o.session_id AS sessionId, o.occurred_at AS occurredAt, o.recall_count AS recallCount, o.contradicted_by IS NOT NULL AS contradicted
+       o.session_id AS sessionId, o.occurred_at AS occurredAt, o.recall_count AS recallCount, o.contradicted_by IS NOT NULL AS contradicted,
+       (o.pinned_at IS NOT NULL AND o.contradicted_by IS NULL) AS pinned
      ${MEMORY_FROM} ${where} ORDER BY ${order(MEMORY_SORTS[query.sort], query.dir, 'o.id DESC')} LIMIT $limit OFFSET $offset`,
   ).all({ ...bindings, limit: query.pageSize, offset: offset(query) })
   // The session join is needed only to filter by device; without one the count reads the observations index alone.
   const countFrom = query.device === null ? 'FROM observations o' : MEMORY_FROM
   const total = db.query<{ n: number }, Bindings>(`SELECT count(*) AS n ${countFrom} ${where}`).get(bindings)?.n ?? 0
-  return { rows: rows.map((row) => ({ ...row, contradicted: row.contradicted !== 0 })), total }
+  return { rows: rows.map((row) => ({ ...row, contradicted: row.contradicted !== 0, pinned: row.pinned !== 0 })), total }
 }
 
 // --- Projects and devices ---

@@ -116,6 +116,8 @@ export function correctMemory(db: Database, id: number, text: string, deps: User
     const corrected = store(db, { projectKey, type, text: cleaned.text, contentHash: hashOf([cleaned.text, `corrects ${id}`, String(now)]), occurredAt, now })
     insertLinks(db, corrected, [{ kind: 'contradicts', observationId: id }], now)
     if (settleContradictions(db, [id]) !== 1) throw new Error('the correction did not replace the memory')
+    // The old memory keeps its own mark, so undo gives the pin back (pins.ts).
+    db.query('UPDATE observations SET pinned_at = (SELECT pinned_at FROM observations WHERE id = $id) WHERE id = $corrected').run({ id, corrected })
     rebuildProjectPacks(db, projectKey, now)
     return { ok: true, id: corrected, replaced: id, hidden: cleaned.hidden, projectKey }
   })()

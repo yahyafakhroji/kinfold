@@ -75,6 +75,7 @@ export interface MemoryRow {
   occurredAt: number
   recallCount: number
   contradicted: boolean
+  pinned: boolean
 }
 
 export interface MemoryLink {
@@ -107,6 +108,7 @@ export interface MemoryDetail {
   contradictedBy: number | null
   /** What replaced it is a correction you wrote, which can be undone. */
   correctedByUser: boolean
+  pinned: boolean
   related: { id: number; title: string; evidence: string; relation: 'contradicted_by' | 'contradicts' }[]
   links: MemoryLink[]
 }

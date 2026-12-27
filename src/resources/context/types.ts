@@ -124,6 +124,8 @@ export interface PackObservation {
   occurredAt: number
   /** Current observations that confirm this one; 0 on a store from before v5. */
   confirmedBy: number
+  /** 1 when the user pinned it (v26). */
+  pinned?: number
   /** 1 when every file it cites was deleted since (v24); null or absent when there is nothing to say. */
   filesGone?: number | null
   /** JSON list of names it mentions that have left the code since (v24). */

@@ -31,12 +31,13 @@ export function rankScore(row: PackObservation): number {
 }
 
 function shelf(row: PackObservation): number {
+  if (row.pinned === 1) return -2
   if (row.host === USER_HOST) return -1
   if (isStatusNote(row.title)) return 2
   return hasGoneFiles(row) ? 1 : 0
 }
 
-/** What the user wrote, then lasting memory, then memory whose files are all deleted (code-notes.ts), then status notes (status-notes.ts); within each, highest rank score, then newest, then highest id, so ties order the same way every build. */
+/** What the user pinned, then what they wrote, then lasting memory, then memory whose files are all deleted (code-notes.ts), then status notes (status-notes.ts); within each, highest rank score, then newest, then highest id, so ties order the same way every build. */
 export function compareStrength(a: PackObservation, b: PackObservation): number {
   return shelf(a) - shelf(b) || rankScore(b) - rankScore(a) || b.occurredAt - a.occurredAt || b.id - a.id
 }
