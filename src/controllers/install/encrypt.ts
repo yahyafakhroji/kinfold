@@ -33,19 +33,18 @@ import { createMaintenanceMarker } from '../../resources/sqlite/marker'
 import { fileState, maintenancePath, openEncrypted } from '../../resources/sqlite/open'
 import { RecoveryCodeError, decodeRecoveryCode, encodeRecoveryCode } from '../../resources/sqlite/recovery'
 import { DB_FILE } from '../../resources/store/data-dir'
-import { waitForHealth, waitForStart } from './daemon-client'
 import { diskCheckOf } from './disk/check'
 import { type InstallEnv, errorMessage, platformOf } from '../../resources/install-plan/env'
 import { SqliteError } from '../../resources/sqlite/types'
 import type { OsName } from '../../system/platform/platform'
 import { EXIT_FAILED, EXIT_OK } from './install'
 import { capitalized, keyStoreOf } from './key-store-choice'
-import { HEALTH_WAIT_MS } from './plan'
 import { PromptCancelled } from './prompt/prompts'
 import { confirmRecoveryCode, recoverySinkFromEnv } from './recovery-confirm'
 import { sweepStaged } from './restore-lock'
 import { remoteSession } from '../../resources/secrets/owner-check'
 import { managedServiceOf } from './service/control'
+import { DaemonNotStopped, startDaemon, stopDaemon } from './service/pause'
 
 export const KEY_COMMANDS = ['encrypt', 'decrypt', 'rekey', 'show-recovery', 'recover', 'resume'] as const
 export type KeyCommand = (typeof KEY_COMMANDS)[number]
@@ -104,48 +103,6 @@ function keyAt(ctx: Context, ref: string | null): string | null {
 
 /** Prints the code and waits for its last two groups; false when the person typed something else. */
 const confirmCode = (ctx: Context, code: string): Promise<boolean> => confirmRecoveryCode(recoverySinkFromEnv(ctx.env), code)
-
-interface Daemon {
-  restart: boolean
-}
-
-async function startDaemon(ctx: Pick<Context, 'env' | 'log'>, daemon: Daemon): Promise<void> {
-  const service = managedServiceOf(ctx.env)
-  if (!daemon.restart || service === null) {
-    ctx.log('daemon: it was not running as a service; start it when you are ready')
-    return
-  }
-  try {
-    await service.start()
-  } catch (error: unknown) {
-    ctx.log(`warning: the ${service.label} did not start (${errorMessage(error)})`)
-  }
-  const started = await waitForStart(ctx.env, service)
-  if (started.ok) ctx.log('daemon: started again')
-  else if (started.reason === 'not-running') ctx.log(`warning: the ${service.label} stopped running before the daemon answered /health; see its log`)
-  else ctx.log('warning: the daemon did not answer /health after the restart; it may still be opening a large store, so check kinfold status in a minute')
-}
-
-async function stopDaemon(ctx: Context): Promise<Daemon> {
-  const service = managedServiceOf(ctx.env)
-  const loaded = service !== null && (await service.isRunning())
-  if (loaded) {
-    try {
-      await service.stop()
-    } catch (error: unknown) {
-      // bootout was already sent: unless the service is still up, put it back before refusing.
-      const stillUp = await service.isRunning()
-      if (!stillUp) await startDaemon(ctx, { restart: true })
-      throw new Refusal(`the ${service.label} did not stop (${errorMessage(error)}); ${stillUp ? 'it is still running' : 'it was started again'}; nothing was changed`)
-    }
-    ctx.log(`daemon: stopped the ${service.label}`)
-  }
-  if (!(await waitForHealth(ctx.env, false, HEALTH_WAIT_MS))) {
-    if (loaded) await startDaemon(ctx, { restart: true })
-    throw new Refusal('a daemon still answers /health (one started by hand?); stop it and run this again')
-  }
-  return { restart: loaded }
-}
 
 /** Who still holds memory.db, for the "another process" refusal: pids and command names only. */
 async function holders(ctx: Context): Promise<string> {
@@ -256,7 +213,7 @@ function requireUnchanged(ctx: Context, from: string | null): void {
 
 /** Stop, journal, check again, prepare, convert, finish, unjournal, start. */
 async function converting(ctx: Context, op: Op, from: string | null, to: string | null, prepare: () => void): Promise<void> {
-  const daemon = await stopDaemon(ctx)
+  const daemon = await stopDaemon(ctx.env)
   // False while the marker there, if any, is another run's.
   let removeMarker = false
   try {
@@ -291,7 +248,7 @@ async function converting(ctx: Context, op: Op, from: string | null, to: string 
     })
   } finally {
     if (removeMarker) rmSync(maintenancePath(ctx.path), { force: true })
-    await startDaemon(ctx, daemon)
+    await startDaemon(ctx.env, daemon)
   }
 }
 
@@ -586,9 +543,9 @@ async function resume(ctx: Context): Promise<void> {
 }
 
 /** A run stops the service first, so one that was cut short left it stopped. */
-async function startIfStopped(ctx: Pick<Context, 'env' | 'log'>): Promise<void> {
+async function startIfStopped(ctx: Pick<Context, 'env'>): Promise<void> {
   const service = managedServiceOf(ctx.env)
-  if (service !== null && service.isConfigured() && !(await service.isRunning())) await startDaemon(ctx, { restart: true })
+  if (service !== null && service.isConfigured() && !(await service.isRunning())) await startDaemon(ctx.env, { restart: true })
 }
 
 /**
@@ -601,7 +558,7 @@ async function resumeRestoreRun(env: InstallEnv, journal: RestoreJournal | UndoJ
   const input = { dataDir: env.dataDir, keyStore: keyStoreOf(env), log: env.out }
   if (journal.op === 'restore') resumeRestore(input)
   else resumeUndo({ ...input, now: env.now })
-  await startIfStopped({ env, log: env.out })
+  await startIfStopped({ env })
 }
 
 const RUN: Record<KeyCommand, (ctx: Context) => Promise<void>> = {
@@ -652,7 +609,7 @@ export async function runKeyCommand(env: InstallEnv, command: KeyCommand): Promi
   } catch (error: unknown) {
     // Ctrl-C at a question is the person stopping, not a failure: the frame ends the run with 130.
     if (error instanceof PromptCancelled) throw error
-    ;(env.ui?.error ?? env.out)(error instanceof Refusal || error instanceof ConvertError || error instanceof BackupError ? `kinfold ${command}: ${error.message}` : `kinfold ${command}: failed (${errorMessage(error)})`)
+    ;(env.ui?.error ?? env.out)(error instanceof Refusal || error instanceof DaemonNotStopped || error instanceof ConvertError || error instanceof BackupError ? `kinfold ${command}: ${error.message}` : `kinfold ${command}: failed (${errorMessage(error)})`)
     return EXIT_FAILED
   }
 }

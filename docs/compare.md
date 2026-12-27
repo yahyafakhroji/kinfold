@@ -28,6 +28,7 @@ This page sets Kinfold beside three memory tools and the memory built into three
 - **One memory for every agent.** What one agent learns reaches the next one you open, across the [22 agents Kinfold supports](../README.md#supported-agents).
 - **Encrypted by default.** The store is encrypted at rest and its key sits in your system key store. See [Security and backups](security-and-backups.md).
 - **Secrets removed before storage.** API keys, tokens and private keys become markers before an event is written, by the rules in [Security and backups](security-and-backups.md). Codex, Copilot and Mem0's Claude Code integration also filter secrets<sup>9</sup> <sup>13</sup> <sup>14</sup>.
+- **Takes your claude-mem memory along.** `kinfold import claude-mem` copies it in, and can undo it. See [Bring your claude-mem memory](import-claude-mem.md).
 - **Your devices, no cloud memory service.** One of your machines holds the memory for the others over Tailscale. See [Central hub](central-hub.md). Session text still goes to the observer model you chose, unless that model runs on your machine.
 - **It measures what recall changes.** On Claude Code, the opt-in impact test holds memory back from about 1 prompt in 10 and compares. See [Recall and dashboard](recall-and-dashboard.md#the-impact-test-opt-in).
 

@@ -37,7 +37,9 @@ import { PromptCancelled } from './prompt/prompts'
 import { acquireRestoreLock, restoreLockedText } from './restore-lock'
 import { DIRECT } from '../../system/http/direct'
 
-class Refusal extends Error {}
+export class BackupRefusal extends Error {}
+const Refusal = BackupRefusal
+type Refusal = BackupRefusal
 
 export const STATUS_POLL_MS = 500
 /** A restore waits up to 36 s for agent sessions and then copies; past this the command stops watching, the daemon does not stop working. */
@@ -46,7 +48,7 @@ const REQUEST_TIMEOUT_MS = 30_000
 /** The daemon answers GET /backup and POST /restore only once it has copied or checked the whole store: as long as its snapshot may take, and then the packing. */
 const WHOLE_STORE_WAIT_MS = SNAPSHOT_TIMEOUT_MS + 15 * 60_000
 
-const CUT_SHORT = 'a kinfold encrypt, decrypt, rekey or restore is running or was cut short; if none is running, run kinfold key resume'
+export const CUT_SHORT = 'a kinfold encrypt, decrypt, rekey or restore is running or was cut short; if none is running, run kinfold key resume'
 
 function describe(manifest: BackupManifest): string {
   return `made ${new Date(manifest.createdAt).toISOString()} by Kinfold ${manifest.kinfoldVersion}, schema ${manifest.schemaVersion}, ${manifest.snapshot.bytes} bytes, ${manifest.encrypted ? 'encrypted' : 'not encrypted'}`
@@ -112,7 +114,8 @@ async function backupThroughDaemon(env: InstallEnv, daemon: Endpoint, dest: stri
   }
 }
 
-async function backupFromStore(env: InstallEnv, dest: string): Promise<BackupManifest> {
+/** Opens the store itself, so only with the daemon down. */
+export async function backupFromStore(env: InstallEnv, dest: string): Promise<BackupManifest> {
   const dbPath = join(env.dataDir, DB_FILE)
   const state = fileState(dbPath)
   if (state === 'new') throw new Refusal(`there is no memory to back up yet: ${dbPath} does not exist`)

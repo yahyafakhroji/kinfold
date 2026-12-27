@@ -5,7 +5,7 @@
 
 const PRIVATE_OPEN = /<private>/gi
 const PRIVATE_CLOSE = /<\/private>/gi
-const PRIVATE_MARKER = '<private/>'
+export const PRIVATE_MARKER = '<private/>'
 
 export interface StrippedText {
   value: string

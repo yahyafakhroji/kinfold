@@ -639,12 +639,51 @@ ALTER TABLE observer_settings ADD COLUMN fallback_endpoint TEXT;
 ALTER TABLE observer_runs ADD COLUMN fallback_for TEXT;
 `
 
+// v23: which rows an import wrote, and what each was in the source, so a
+//   second run adds nothing and an undo removes exactly those rows. Ids are
+//   not kept after a delete (SQLite gives the highest id out again): a row
+//   that goes, by whatever path, leaves row_id NULL, which also says that the
+//   person forgot it, so the next run does not bring it back. A project's
+//   record goes with the project, since its key can be a folder's path.
+const V23_IMPORTED_ROWS = `
+CREATE TABLE imported_rows (
+  source TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('project', 'session', 'prompt', 'observation', 'summary')),
+  source_id TEXT NOT NULL,
+  row_id INTEGER,
+  PRIMARY KEY (source, kind, source_id)
+) WITHOUT ROWID;
+CREATE INDEX imported_rows_by_row ON imported_rows(kind, row_id) WHERE row_id IS NOT NULL;
+CREATE TRIGGER imported_rows_session AFTER DELETE ON sessions BEGIN
+  UPDATE imported_rows SET row_id = NULL WHERE kind = 'session' AND row_id = old.id;
+END;
+CREATE TRIGGER imported_rows_prompt AFTER DELETE ON prompts BEGIN
+  UPDATE imported_rows SET row_id = NULL WHERE kind = 'prompt' AND row_id = old.id;
+END;
+CREATE TRIGGER imported_rows_observation AFTER DELETE ON observations BEGIN
+  UPDATE imported_rows SET row_id = NULL WHERE kind = 'observation' AND row_id = old.id;
+END;
+CREATE TRIGGER imported_rows_summary AFTER DELETE ON summaries BEGIN
+  UPDATE imported_rows SET row_id = NULL WHERE kind = 'summary' AND row_id = old.id;
+END;
+CREATE TRIGGER imported_rows_summary_taken AFTER UPDATE OF revision ON summaries WHEN new.revision <> old.revision BEGIN
+  DELETE FROM imported_rows WHERE kind = 'summary' AND row_id = old.id;
+END;
+CREATE TRIGGER imported_rows_prompt_taken AFTER UPDATE OF summary_id, reply_text ON prompts
+  WHEN (new.summary_id IS NOT NULL AND new.summary_id IS NOT old.summary_id) OR (new.reply_text IS NOT NULL AND old.reply_text IS NULL) BEGIN
+  DELETE FROM imported_rows WHERE kind = 'prompt' AND row_id = old.id;
+END;
+CREATE TRIGGER imported_rows_project AFTER DELETE ON projects BEGIN
+  DELETE FROM imported_rows WHERE kind = 'project' AND source_id = old.key;
+END;
+`
+
 /** Index i holds the migration that takes user_version from i to i + 1. */
 export const MIGRATIONS: readonly string[] = [
   V1_CORE + V1_MEMORY + V1_DELIVERY, V2_OBSERVER, V3_CONTEXT, V4_DATA_CONTROL, V5_LINKS, V6_USAGE, V7_SHARED_SUMMARIES, V8_VECTORS, V9_RELATED_SERVED,
   V10_OBSERVER_SAFETY, V11_VECTOR_SPACE_INDEX, V12_VISIBLE, V13_LATE_AND_INDEXES,
   V14_OBSERVER_ENDPOINT, V15_EMBEDDING_SPACES, V16_PROJECT_MERGES, V17_RECALL_INDEX, V18_DASHBOARD_RECORDS, V19_SCAN_INDEXES,
-  V20_SUMMARIES_BY_TIME, V21_OBSERVER_SCHEDULE, V22_OBSERVER_FALLBACK,
+  V20_SUMMARIES_BY_TIME, V21_OBSERVER_SCHEDULE, V22_OBSERVER_FALLBACK, V23_IMPORTED_ROWS,
 ]
 
 /**

@@ -23,7 +23,7 @@ test('kinfold central runs the central commands and lists them in the usage', as
 
 test('on a central device the commands that change stored memory are refused with "run this on the hub"', async () => {
   setCentralMode(world.dataDir, { role: 'device', hub: 'mini', port: 37_812, hubName: 'mini', hubPublicKey: `${'A'.repeat(59)}=`, deviceId: 'dev-a', joinedAt: 1 })
-  for (const argv of [['backup', '/tmp/x.kinfold'], ['restore', '/tmp/x.kinfold'], ['encrypt'], ['decrypt'], ['rekey'], ['key', 'recover']]) {
+  for (const argv of [['backup', '/tmp/x.kinfold'], ['restore', '/tmp/x.kinfold'], ['import', 'claude-mem'], ['encrypt'], ['decrypt'], ['rekey'], ['key', 'recover']]) {
     world.out.length = 0
     expect(await runKinfold(argv, world.env)).toBe(1)
     expect(world.out.join('\n')).toContain('run this on the hub (mini): this device uses central memory')

@@ -17,6 +17,7 @@ usage: bun run sandbox <command>
   up [compose up flags]   build the image if missing, start, install on a fresh home
   down                    stop and remove the container; the volumes stay
   kinfold <args...>       run the kinfold CLI from /work/src in the container
+  kinfold-offline <args...> the same with the daemon stopped (imports, emptying the store)
   shell [bash args...]    a shell in the container (shell -c '<command>' runs one)
   logs [docker logs flags] the daemon's output
   reset [--yes]           delete the sandbox's home volume (its data, keys and config)
@@ -72,17 +73,48 @@ cmd_up() {
     echo "building the dashboard"
     docker exec "$container" bun run dashboard:build
   fi
+  wait_health
+  echo "sandbox up: $url"
+  echo "a dashboard login link: bun run sandbox kinfold dashboard --print"
+}
+
+# The entrypoint keeps the daemon stopped while the hold file exists, so a
+# command that must have the store to itself runs with the container (and
+# /imports) still up.
+hold=/tmp/kinfold-daemon-hold
+daemon=src/controllers/daemon/main.ts
+
+wait_health() {
   local tries=0
   until curl -fsS -m 2 "$url/health" >/dev/null 2>&1; do
     tries=$((tries + 1))
     if [ "$tries" -ge 60 ]; then
       echo "the sandbox daemon did not answer on $url/health within 60 s; see: bun run sandbox logs" >&2
+      return 1
+    fi
+    sleep 1
+  done
+}
+
+cmd_offline() {
+  guard
+  docker exec "$container" touch "$hold"
+  docker exec "$container" pkill -TERM -f "$daemon" || true
+  local tries=0
+  while docker exec "$container" pgrep -f "$daemon" >/dev/null; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 60 ]; then
+      docker exec "$container" rm -f "$hold"
+      echo "the sandbox daemon did not stop within 60 s" >&2
       exit 1
     fi
     sleep 1
   done
-  echo "sandbox up: $url"
-  echo "a dashboard login link: bun run sandbox kinfold dashboard --print"
+  local status=0
+  docker exec $(exec_flags) "$container" bun "$cli" "$@" || status=$?
+  docker exec "$container" rm -f "$hold"
+  wait_health
+  return "$status"
 }
 
 cmd_reset() {
@@ -149,6 +181,7 @@ case "$command" in
   up) cmd_up "$@" ;;
   down) compose down ;;
   kinfold) guard; docker exec $(exec_flags) "$container" bun "$cli" "$@" ;;
+  kinfold-offline) cmd_offline "$@" ;;
   shell) guard; docker exec $(exec_flags) "$container" bash "$@" ;;
   logs) guard; docker logs "$@" "$container" ;;
   reset) cmd_reset "$@" ;;
