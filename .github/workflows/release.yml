@@ -206,7 +206,7 @@ jobs:
     # publish from any other job is refused.
     environment: release
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 50
     permissions:
       contents: read
       id-token: write
@@ -284,7 +284,8 @@ jobs:
           publish dist/npm/cli-linux-arm64
           sleep 3
           publish dist/npm/cli-windows-x64
-          sleep 3
+          # npm serves an upload minutes after it accepts it, in any order.
+          bun tools/npm-ready.ts "$VERSION"
           publish dist/npm/kinfold
 
   # The MCP Registry entry, server.json, as it stands in the tag: the Version PR

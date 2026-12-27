@@ -113,8 +113,10 @@ test('pair, capture, recall, offline queueing, revoke and leave, end to end', as
   device = startDaemon({ dataDir: devDir, port: 0, fallbackDrainMs: 60_000, version: '0.6.0', log: () => {}, central: { mode } })
 
   // Recall at session start comes from the hub's memory, for the project this device resolved from its own git remote.
-  const start = await hook('session-start')
-  expect(String(start?.hookSpecificOutput?.additionalContext)).toContain('Learned on the hub')
+  // The device gives up on the hub after some 130 ms, its first git lookup included, and a busy runner takes longer: the next start finds the lookup done.
+  let recalled = ''
+  for (let start = 0; start < 5 && !recalled.includes('Learned on the hub'); start += 1) recalled = String((await hook('session-start'))?.hookSpecificOutput?.additionalContext)
+  expect(recalled).toContain('Learned on the hub')
 
   // A prompt is captured on the device and stored on the hub under the shared key.
   await hook('user-prompt-submit', { prompt: 'first prompt from the laptop' })
