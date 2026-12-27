@@ -24,6 +24,7 @@ import { defaultAdapterContext } from '../adapters/context'
 import { recordedHostVersion } from '../adapters/host-version'
 import { KILO_HOST, createKiloMapper, promptText } from '../adapters/kilo-code'
 import { DAEMON_ONLY_TIMEOUT_MS, fetchDaemonContext } from '../../resources/context/daemon'
+import { readPause } from '../../resources/context/pause-file'
 import type { ContextRequest, ContextResult } from '../../resources/context/types'
 import type { NormalizedEvent } from '../../system/contract/event'
 import { isObserverProcess } from '../../resources/observer/env'
@@ -123,7 +124,8 @@ export function createKiloPlugin(options: KiloPluginOptions = {}): KiloPlugin {
 
     const fetcher: ContextFetcher = options.fetchContext
       ?? ((request) => fetchDaemonContext(dataDir, request, { timeoutMs: DAEMON_ONLY_TIMEOUT_MS, log: (line) => log(`${LOG_LABEL}: ${line}`) }))
-    const injector = createContextInjector({ host: KILO_HOST, cwd: directory, fetch: fetcher, log, label: LOG_LABEL })
+    const isPaused = (): boolean => readPause(dataDir) !== null
+    const injector = createContextInjector({ host: KILO_HOST, cwd: directory, fetch: fetcher, log, label: LOG_LABEL, isPaused })
 
     return {
       event: (hook) => guarded('event', () => record(mapper.event(isRecord(hook) ? hook.event : null))),
@@ -133,7 +135,10 @@ export function createKiloPlugin(options: KiloPluginOptions = {}): KiloPlugin {
         record(mapper.chatMessage(hookInput, output))
       }),
       'tool.execute.after': (hookInput, output) => guarded('tool.execute.after', () => record(mapper.toolAfter(hookInput, output))),
-      'experimental.text.complete': (hookInput, output) => guarded('experimental.text.complete', () => mapper.textComplete(hookInput, output)),
+      'experimental.text.complete': (hookInput, output) => guarded('experimental.text.complete', () => {
+        // The mapper keeps a reply for the turn's end, which may come after a resume.
+        if (!isPaused()) mapper.textComplete(hookInput, output)
+      }),
       'experimental.chat.system.transform': (hookInput, output) => guarded('experimental.chat.system.transform', async () => {
         // Kilo's helper requests carry no session, or an id of their own (a title runs under `title-<id>`, seen live):
         // they get no memory, and no pack is recorded as sent to a session that is not one.

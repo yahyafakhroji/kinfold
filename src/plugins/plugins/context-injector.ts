@@ -21,6 +21,8 @@
 // with it, once. The daemon does the leak check before anything is embedded.
 // The answer's related block (relatedText) is kept apart from the deltas and
 // replaced by the next prompt's: it matches one prompt, so it is not sticky.
+// While Kinfold is paused nothing is added, the cached pack included, nothing
+// is asked, and a prompt is not kept.
 // Logs carry session ids, counts and durations only, never prompt text.
 
 import { promptForRecall } from '../../resources/context/prompt-text'
@@ -44,6 +46,8 @@ export interface ContextInjectorOptions {
   /** What its log lines start with; the agent's plugin name. */
   label?: string
   deltaIntervalMs?: number
+  /** Whether Kinfold is paused, asked on each request. */
+  isPaused?: () => boolean
   now?: () => number
 }
 
@@ -84,6 +88,7 @@ export function createContextInjector(options: ContextInjectorOptions): ContextI
   const pending = new Map<string, string>()
   const now = options.now ?? Date.now
   const interval = options.deltaIntervalMs ?? DELTA_INTERVAL_MS
+  const isPaused = options.isPaused ?? (() => false)
   const label = options.label ?? 'kinfold-opencode'
 
   const ask = (sessionId: string, channel: 'request' | 'prompt', prompt?: string): Promise<ContextResult | null> => {
@@ -159,7 +164,7 @@ export function createContextInjector(options: ContextInjectorOptions): ContextI
 
   const onContext = async (event: unknown): Promise<void> => {
     const sessionId = sessionOf(event)
-    if (sessionId === null || !isRecord(event) || !Array.isArray(event.system)) return
+    if (sessionId === null || !isRecord(event) || !Array.isArray(event.system) || isPaused()) return
     const system = event.system as SystemPart[]
     const pack = await packFor(sessionId)
     await refreshDelta(sessionId)
@@ -176,7 +181,7 @@ export function createContextInjector(options: ContextInjectorOptions): ContextI
 
   const onPrompt = (event: unknown): void => {
     const sessionId = sessionOf(event)
-    if (sessionId === null || !isRecord(event) || !isRecord(event.prompt) || typeof event.prompt.text !== 'string') return
+    if (sessionId === null || !isRecord(event) || !isRecord(event.prompt) || typeof event.prompt.text !== 'string' || isPaused()) return
     const text = promptForRecall(event.prompt.text).slice(0, MAX_CONTEXT_PROMPT_CHARS)
     if (text.trim() === '') return
     pending.delete(sessionId)

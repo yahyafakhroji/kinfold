@@ -118,7 +118,7 @@ export const BOOLEAN_FLAGS: Readonly<Record<string, { key: BooleanFlag; commands
 export const VALUE_FLAGS: readonly string[] = ['--hosts', '--observer-endpoint', '--observer-mode', '--observer-fallback-endpoint', '--observer-fallback', '--observer', '--port', '--embeddings', '--updates', '--staged', '--central-code', '--central']
 
 export const USAGE = [
-  'usage: kinfold <install|uninstall|status|update|size|retention|scan|findings|purge|remember|correct|pin|unpin|dashboard|watch|backup|restore|encrypt|decrypt|rekey|key|project|import|central|hook|mcp|daemon|observe> [--data-dir <path>] [--version] [flags]',
+  'usage: kinfold <install|uninstall|status|update|size|retention|scan|findings|purge|remember|correct|pin|unpin|pause|resume|dashboard|watch|backup|restore|encrypt|decrypt|rekey|key|project|import|central|hook|mcp|daemon|observe> [--data-dir <path>] [--version] [flags]',
   '  install    [--dry-run] [--yes] [--hosts <host>,<host>,...] [--observer <host>=<provider>:<model>|local:<model>|openrouter-free:<id>|off]...',
   '             [--observer-mode <host>=default|save|off]... (default: memories after every turn; save: one summary when the session ends;',
   '             off: capture only, no summaries)',
@@ -157,6 +157,8 @@ export const USAGE = [
   '  correct    <id> <text> | --undo <id>   replace a wrong memory with what is true, or take a correction back; the id is the number after #',
   '  pin        <id>   give agents this memory first in every session of its project, however old it is; 10 per project',
   '  unpin      <id>   back to the usual order',
+  '  pause      [--for <30m|2h|1d>]   save nothing and give agents nothing on this computer until you resume, or for that long; agents can still search',
+  '  resume     save and recall again',
   '  project    list | merge <old> <into> [--yes] | split <key> [--yes]   which key a repo\'s memory lives under; one repo under two keys merges on its own',
   '  import     claude-mem [<db>] [--yes]   add the memory claude-mem has on this computer; shows what goes where and asks first, and backs up yours',
   '             claude-mem [<db>] --plan <file> | --apply <file> [--yes]   the same in two steps, to change where each project goes',

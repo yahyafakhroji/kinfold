@@ -11,6 +11,7 @@ import { shimContent } from '../../install/opencode-shim'
 import { upsertProject, upsertSession } from '../../../resources/store/writes'
 import * as entry from '../../../plugins/plugins/opencode'
 import { type ContextFetcher, type OpenCodeSetupContext, createInstanceFilter, createOpenCodePlugin, createStartSynthesizer } from '../../../plugins/plugins/opencode-plugin'
+import { clearPause, writePause } from '../../../resources/context/pause-file'
 
 const FIXTURES = join(import.meta.dir, '../../../../test/fixtures/opencode')
 const fixture = <T = unknown>(name: string): T =>
@@ -379,4 +380,31 @@ test('a session still in use keeps its owner and gets no second synthetic start 
   expect(ignore(envelope('live'), 'b')).toBe(true)
   expect(startFor(envelope('live'))).toBeNull()
   expect(owners.size).toBeLessThanOrEqual(256)
+})
+
+test('paused, nothing is saved or added, and a reply given meanwhile does not go out with the turn that ends after a resume', async () => {
+  const { ctx, handlers } = fakeHost()
+  const asked: ContextRequest[] = []
+  const pack: ContextResult = { text: '<kinfold>pack</kinfold>', observationIds: [1], tokens: 3 }
+  createOpenCodePlugin({ dataDir: () => root, log: logTo(logs), sessionOwners: new Map(), fetchContext: async (request) => (asked.push(request), pack) }).setup(ctx)
+  const request = async (): Promise<unknown[]> => {
+    const event = { ...fixture<Record<string, unknown>>('session.context'), system: [] as unknown[] }
+    await handlers.get('session.context')!(event)
+    return event.system
+  }
+  expect(await request()).toHaveLength(1)
+
+  writePause(root, null)
+  handlers.get('session.prompt')!(fixture('session.prompt'))
+  handlers.get('tool.execute.after')!(fixture('tool.execute.after.shell'))
+  handlers.get('bus')!(fixture('bus.session.text.ended'))
+  expect(await request()).toEqual([])
+  expect(spooledEvents()).toEqual([])
+  expect(asked).toHaveLength(1)
+
+  clearPause(root)
+  handlers.get('bus')!(fixture('bus.session.execution.succeeded'))
+  await flush()
+  expect(spooledEvents().map((event) => [event.kind, event.assistantText]).sort()).toEqual([['session_start', undefined], ['turn_end', undefined]])
+  expect(await request()).toHaveLength(1)
 })

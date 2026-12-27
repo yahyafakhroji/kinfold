@@ -33,6 +33,8 @@ const LIST_TITLE_CHARS = 60
 /** A toast box is narrow (about 56 columns in OpenCode 2.2.5), and a row that wraps reads badly. */
 const TOAST_TITLE_CHARS = 34
 
+/** `end` is pauseEnd's: "until 14:30" or "until you resume". */
+export const pausedLine = (end: string): string => `kinfold · paused ${end}; nothing is saved or recalled (kinfold resume)`
 export const NOTHING_RECALLED_LINE = 'kinfold · nothing recalled'
 export const HELD_OUT_LINE = 'kinfold · recall held out for this prompt (impact test)'
 export const DAEMON_DOWN_LINE = 'kinfold · daemon not running; this prompt is saved and will be captured when it starts'

@@ -250,6 +250,16 @@ export async function runKinfold(argv: readonly string[], env?: InstallEnv, runn
     const { runMemoryCommand } = memoryCli
     return runFramed(effective, args[0]!, (env) => runMemoryCommand(env, memoryArgs.value))
   }
+  const pauseCli = args[0] === 'pause' || args[0] === 'resume' ? await import('./pause-cli') : null
+  const pauseArgs = pauseCli?.parsePauseArgs(args) ?? null
+  if (pauseCli !== null && pauseArgs !== null) {
+    if (!pauseArgs.ok) {
+      effective.out(pauseArgs.error)
+      return EXIT_USAGE
+    }
+    const { runPauseCommand } = pauseCli
+    return runFramed(effective, args[0]!, async (env) => runPauseCommand({ dataDir: env.dataDir, out: env.out }, pauseArgs.value))
+  }
   const importCli = args[0] === 'import' ? await import('./import-cli') : null
   const importArgs = importCli?.parseImportArgs(args) ?? null
   if (importCli !== null && importArgs !== null) {

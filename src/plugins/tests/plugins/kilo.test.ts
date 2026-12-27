@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import type { ContextRequest, ContextResult } from '../../../resources/context/types'
 import * as entry from '../../plugins/kilo'
 import { type KiloHooks, KILO_LOG_FILE, MAX_LOG_BYTES, createKiloPlugin, fileLog } from '../../plugins/kilo-plugin'
+import { clearPause, writePause } from '../../../resources/context/pause-file'
 
 const FIXTURES = join(import.meta.dir, '../../../../test/fixtures/kilo-code')
 const fixture = <T = Record<string, any>>(name: string): T => JSON.parse(readFileSync(join(FIXTURES, `${name}.json`), 'utf8')) as T
@@ -237,4 +238,33 @@ test('a log folder removed while Kilo runs is made again for the line after the 
   log('lost')
   log('second')
   expect(readFileSync(join(root, 'logs', KILO_LOG_FILE), 'utf8')).toContain('second')
+})
+
+test('paused, nothing is saved or added, and a reply given meanwhile does not go out with the turn that ends after a resume', async () => {
+  const { hooks, asked } = await load({ request: PACK })
+  await hooks.event!({ event: fixture('event.session.created') })
+  const transform = async (): Promise<string[]> => {
+    const system = ['You are Kilo.']
+    await hooks['experimental.chat.system.transform']!({ sessionID: SESSION, model: {} }, { system })
+    return system
+  }
+  expect(await transform()).toEqual(['You are Kilo.', PACK.text])
+  const before = { saved: spooledEvents().length, asked: asked.length }
+
+  writePause(root, null)
+  const chat = fixture('chat.message')
+  const tool = fixture('tool.execute.after.read')
+  const text = fixture('experimental.text.complete')
+  await hooks['chat.message']!(chat.input, chat.output)
+  await hooks['tool.execute.after']!(tool.input, tool.output)
+  await hooks['experimental.text.complete']!(text.input, text.output)
+  // The pack was fetched before the pause; it is held back too.
+  expect(await transform()).toEqual(['You are Kilo.'])
+  expect({ saved: spooledEvents().length, asked: asked.length }).toEqual(before)
+
+  clearPause(root)
+  await hooks.event!({ event: fixture('event.session.idle') })
+  expect(spooledEvents().find((event) => event.kind === 'turn_end')?.assistantText).toBeUndefined()
+  expect(await transform()).toEqual(['You are Kilo.', PACK.text])
+  expect(asked.some((request) => request.prompt !== undefined)).toBe(false)
 })
