@@ -4,8 +4,8 @@
 // reports 2.x or later (the plugin targets the V2 plugin contract), so a
 // 1.x OpenCode is refused with a reason while the others still install.
 // Codex counts when `codex --version` answers or Codex.app is installed;
-// Cursor when `cursor-agent --version` or `cursor --version` answers or
-// Cursor.app is installed. A ~/.codex or ~/.cursor directory alone does not
+// Grok Build, once named Cursor, when `cursor-agent`, `cursor` or `grok-build`
+// answers `--version` or Grok Build.app or Cursor.app is installed. A ~/.codex or ~/.cursor directory alone does not
 // count: other tools write there, so a leftover config is no sign of the host.
 // `--hosts` replaces detection, but never admits a 1.x OpenCode.
 // Each detection also names the file that pins its version (the resolved

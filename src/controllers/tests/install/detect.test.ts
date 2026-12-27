@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DETECT_AT_ONCE, INSTALL_HOSTS, detectHosts, inOrder, parseOpenCodeVersion, selectedHosts } from '../../install/detect'
 import { type FakeWorld, type WorldOptions, createWorld } from './test-support'
@@ -136,4 +136,29 @@ test('every agent is probed once, in the order of the agent list, whether or not
   const versionAsks = world.commands.filter((command) => command.argv.includes('--version')).map((command) => command.argv[0])
   expect(new Set(versionAsks).size).toBe(versionAsks.length)
   expect(DETECT_AT_ONCE).toBeGreaterThan(1)
+})
+
+/** An app bundle with an XML Info.plist, in the folder the fake world looks for apps in. */
+function seedApp(w: FakeWorld, bundle: string, version: string): string {
+  const contents = join(w.root, 'Applications', bundle, 'Contents')
+  mkdirSync(contents, { recursive: true })
+  const plist = join(contents, 'Info.plist')
+  writeFileSync(plist, `<plist><dict><key>CFBundleShortVersionString</key>\n<string>${version}</string></dict></plist>\n`)
+  return plist
+}
+
+test('Cursor counts under its new app name, Grok Build.app, and under its old one', async () => {
+  for (const bundle of ['Grok Build.app', 'Cursor.app']) {
+    world = createWorld()
+    const plist = seedApp(world, bundle, '3.36.4')
+    const found = (await detectHosts(world.env, null)).filter((detection) => detection.selected)
+    expect(found).toMatchObject([{ host: 'cursor', version: '3.36.4', stampPath: plist }])
+    await world.cleanup()
+  }
+  world = null
+})
+
+test('the grok terminal program alone does not count as the app: it keeps its hooks elsewhere', async () => {
+  world = createWorld({ versionResults: { grok: { exitCode: 0, stdout: 'grok 2.0.25\n' } } })
+  expect(selectedHosts(await detectHosts(world.env, null))).toEqual([])
 })
