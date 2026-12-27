@@ -8,7 +8,8 @@
 // Every row carries confirmedBy, as reader.ts counts it: 0 on a store from
 // before v5, which has no observation_links.
 
-import { type FullObservation, type IndexRow, stringList } from './reader'
+import { stringList } from './json-list'
+import type { FullObservation, IndexRow } from './reader'
 import type { Database } from '../sqlite/types'
 import { type LinkedObservation, confirmationsColumn, contradictionKindColumn, hasLinksTable, linksOf } from './observation-links'
 

@@ -6,11 +6,12 @@
 
 import type { PackObservation } from '../context/types'
 import type { Database } from '../sqlite/types'
+import { codeStateColumns } from './code-state-store'
 import { confirmationsColumn, hasLinksTable } from './observation-links'
 
 function columns(db: Database): string {
   const confirmed = hasLinksTable(db) ? confirmationsColumn('o') : '0 AS confirmedBy'
-  return `o.id, o.host, o.title, o.evidence, o.contradicted_by AS contradictedBy, NULL AS contradictionKind, o.occurred_at AS occurredAt, ${confirmed}`
+  return `o.id, o.host, o.title, o.evidence, o.contradicted_by AS contradictedBy, NULL AS contradictionKind, o.occurred_at AS occurredAt, ${confirmed}, ${codeStateColumns(db, 'o')}`
 }
 
 export interface KeywordQuery {

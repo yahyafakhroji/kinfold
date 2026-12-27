@@ -39,6 +39,7 @@ import { type AsyncGitRunner, DAEMON_GIT_TIMEOUT_MS, asyncGitRunnerWithTimeout, 
 import { backfillRoots, unrootedFolders } from '../../resources/store/project-merge'
 import { projectRoute } from './project-routes'
 import { listRecentSessions } from '../../resources/store/reads'
+import { createCodeChecker } from '../../resources/code-state/check'
 import { rebuildProjectPacks } from '../../resources/context/packs'
 import { clearBackoff, ensureBackoffIndex } from '../../resources/observer/backoff'
 import { type BatchOutcome, processSessionBatch } from '../../resources/observer/process'
@@ -137,6 +138,8 @@ export interface DaemonOptions {
   observer?: DaemonObserverOptions
   /** Leak-scan and retention tick intervals; the /data routes are always on. */
   dataControl?: { scanTickMs?: number; retentionTickMs?: number }
+  /** How often the code check looks for a moved branch. */
+  codeCheck?: { tickMs?: number }
   /** Where the HMAC master is read from, once at start; main.ts passes the macOS Keychain. Default none: hmac.key as before key rotation. */
   keychain?: CredentialProvider
   /** The database key store; default this platform's (src/resources/sqlite/keys.ts). */
@@ -591,6 +594,9 @@ function pairedDeviceNames(dataDir: string, log: (line: string) => void): Readon
   }
 }
 
+/** A check that finds no new commit costs a few short git calls. */
+export const CODE_CHECK_TICK_MS = 5 * 60_000
+
 /** The store reader workers' connections: recall reads the same hot pages a prompt does; reports read every page once in a while. */
 export const RECALL_CACHE_KIB = 65_536
 export const REPORTS_CACHE_KIB = 16_384
@@ -845,6 +851,10 @@ export function startDaemon(options: DaemonOptions): RunningDaemon {
     let sizeChanged = (): void => {}
     const dataTicks = relay !== null ? { stop: () => {} } : startDataTicks({ db: store.db, spoolDir: join(dataDir, SPOOL_DIR), markerKey: hmacKeys.marker, log, exclusive, onRemoved: () => sizeChanged(), step: watch.step, ...options.dataControl })
 
+    // A device keeps no memory of its own, and the hub has no checkout of the device's projects.
+    const codeChecker = relay !== null ? null : createCodeChecker({ db: store.db, log, open: () => storeOpen, step: watch.step })
+    const codeTimer = codeChecker === null ? null : setInterval(() => void codeChecker.tick(), options.codeCheck?.tickMs ?? CODE_CHECK_TICK_MS)
+
     // The hooks cannot open the store, so they read the display switches from a file this daemon keeps in step.
     const publishDisplay = (settings: DisplaySettings): void => {
       try {
@@ -918,6 +928,7 @@ export function startDaemon(options: DaemonOptions): RunningDaemon {
       storeOpen = false
       clearInterval(interval)
       dataTicks.stop()
+      if (codeTimer !== null) clearInterval(codeTimer)
       if (observing !== null) stopObserver(observing)
       if (vectors.timer !== null) clearInterval(vectors.timer)
       vectors.indexer?.stop()

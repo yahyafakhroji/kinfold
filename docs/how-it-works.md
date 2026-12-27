@@ -14,6 +14,7 @@
 
 - Where an agent's hooks allow it, Kinfold adds a small block of related memory to the agent's context at session start, on each prompt, or both.
 - `kinfold status` shows which.
+- A memory whose files were deleted since, or that names code that is gone, [says so on its line](recall-and-dashboard.md#when-the-code-has-moved-on).
 
 ## Search
 

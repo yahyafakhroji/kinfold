@@ -25,6 +25,21 @@
 
 The session-start list ranks lasting memory first: decisions, fixes and how things work. Status notes such as `CI run green`, `PR #8 checks pass` or `Task 9 commit pushed` come after every lasting memory and leave the list after a day. They stay in the store and in search.
 
+## When the code has moved on
+
+Kinfold compares what each memory cites with the project's git history, and says so on the memory's line:
+
+| Note | Meaning |
+|---|---|
+| `(its files were deleted)` | Commits made after the memory deleted every file it cites. One cited file that is still there, or that git never tracked, means no note. In the session-start list it comes after other lasting memory. |
+| `(no longer in the code: oldName)` | A later commit took a function, constant, flag or type that the memory names out of the code, and it is nowhere now. The memory keeps its place, since the rest of it may still hold. |
+
+- The note is a fact about the code and does not say the memory is wrong. Nothing is hidden or deleted, and the note goes at the next check if the file or name comes back.
+- `get_observations` also lists each cited file that was renamed or deleted.
+- "The code" is the branch checked out where your latest session ran, plus the default branch. A name that only left a document or a changeset gets no note, and names are not checked in a repo with submodules. A file missing only on a feature branch gets no note.
+- The daemon looks for new commits every 5 minutes, in projects used in the last two weeks, and checks each project again once an hour for memory that arrived late. It checks up to 5,000 of a project's newest memories, only reads the repo, and never makes a prompt wait.
+- Projects without git get no notes. Neither does the memory on a [hub](central-hub.md) that has no copy of the repo.
+
 ## Where it shows
 
 | Agents | How |

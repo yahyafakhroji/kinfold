@@ -6,6 +6,7 @@
 // until the host profile's token budget would be passed. The frame tells the
 // reading model this is recalled data, not instructions.
 
+import { codeNotes } from './code-notes'
 import { type PackItem, mergeNearDuplicates } from './merge'
 import { stillCurrent } from './status-notes'
 import { nameTokens } from './similarity'
@@ -51,7 +52,7 @@ export function renderItem(item: PackItem, now: number): string {
   const head = `[${lead.host} · ${formatAge(Math.max(0, now - lead.occurredAt))} · ${evidenceLabel(lead.evidence)}] ${oneLine(lead.title, MAX_TITLE_CHARS)} (#${lead.id})`
   const notes = [
     item.alsoSeenBy.length > 0 ? `also seen by ${item.alsoSeenBy.join(', ')}` : '',
-    lead.contradictedBy !== null ? `${contradictionLabel(lead.contradictionKind)} #${lead.contradictedBy}` : '',
+    ...(lead.contradictedBy !== null ? [`${contradictionLabel(lead.contradictionKind)} #${lead.contradictedBy}`] : codeNotes(lead)),
   ].filter((note) => note !== '')
   return notes.length > 0 ? `${head} (${notes.join('; ')})` : head
 }

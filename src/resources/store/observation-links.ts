@@ -101,17 +101,23 @@ export function confirmationsColumn(alias: string): string {
     WHERE l.to_id = ${alias}.id AND l.kind = 'confirms' AND f.contradicted_by IS NULL AND f.project_key = ${alias}.project_key) AS confirmedBy`
 }
 
-/** A read-only reader may meet a store from before v5. */
-export function hasLinksTable(db: Database): boolean {
-  if (withLinks.has(db)) return true
-  const found = db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'observation_links'").get() !== null
-  // Only a yes is kept: a migration can add the table under this same connection, and it is never dropped.
-  if (found) withLinks.add(db)
-  return found
+/**
+ * Whether a table a later schema added exists yet, asked of sqlite_master once
+ * per connection and not several times per prompt.
+ */
+export function rememberedTable(name: string): (db: Database) => boolean {
+  const seen = new WeakSet<Database>()
+  return (db) => {
+    if (seen.has(db)) return true
+    const found = db.query<unknown, [string]>("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name) !== null
+    // Only a yes is kept: a migration can add the table under this same connection, and it is never dropped.
+    if (found) seen.add(db)
+    return found
+  }
 }
 
-/** Connections seen to have the links table, so the prompt path asks sqlite_master once per connection and not several times per prompt. */
-const withLinks = new WeakSet<Database>()
+/** A read-only reader may meet a store from before v5. */
+export const hasLinksTable = rememberedTable('observation_links')
 
 /** The row a content hash names; a retried batch finds the row it stored the first time. */
 export function observationIdByHash(db: Database, projectKey: string, contentHash: string): number | null {

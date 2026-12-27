@@ -5,9 +5,12 @@
 // each field has a cap, and the whole answer stops at MAX_RESULT_CHARS with
 // a note saying how much was cut.
 
+import { codeNotes } from '../../resources/context/code-notes'
 import { FRAME_CLOSE, FRAME_OPEN, formatAge, oneLine } from '../../resources/context/pack'
 import { contradictionLabel } from '../../resources/context/types'
 import { evidenceLabel } from '../../system/evidence'
+import type { MovedFile } from '../../resources/store/code-state-store'
+import { stringList } from '../../resources/store/json-list'
 import type { FullObservation, IndexRow, SummaryItem } from '../../resources/store/reader'
 
 export const MAX_RESULT_CHARS = 24_000
@@ -41,12 +44,14 @@ export function age(occurredAt: number, now: number): string {
 /**
  * `#id · host · type · evidence · age · title`, plus the "contradicted by" or
  * "updated by" note when there is one; otherwise "confirmed by N" when current
- * observations confirm it. The contradiction note always wins.
+ * observations confirm it, and what left the code since (code-notes.ts). The
+ * contradiction note always wins.
  */
 export function indexLine(row: IndexRow, now: number): string {
   const head = [`#${row.id}`, row.host, row.type, evidenceLabel(row.evidence), age(row.occurredAt, now), oneLine(row.title, MAX_TITLE_CHARS)].join(' · ')
   if (row.contradictedBy !== null) return `${head} (${contradictionLabel(row.contradictionKind)} #${row.contradictedBy})`
-  return row.confirmedBy > 0 ? `${head} (confirmed by ${row.confirmedBy})` : head
+  const notes = [...(row.confirmedBy > 0 ? [`confirmed by ${row.confirmedBy}`] : []), ...codeNotes(row)]
+  return notes.length > 0 ? `${head} (${notes.join('; ')})` : head
 }
 
 export function summaryLine(summary: SummaryItem, now: number): string {
@@ -69,6 +74,10 @@ function listLine(name: string, items: readonly string[]): string | null {
   return `${name}: ${shown.join(', ')}${more}`
 }
 
+function movedFileNotes(files: readonly MovedFile[]): string[] {
+  return files.map(({ path, to }) => (to === null ? `${path} was deleted` : `${path} is now ${to}`))
+}
+
 /** One observation in full; never more than the stored row, never an event payload. */
 export function observationBlock(row: FullObservation, now: number): string {
   const where = [`project ${oneLine(row.projectKey, 200)}`, row.sessionId === null ? null : `session ${row.sessionId}`,
@@ -81,6 +90,8 @@ export function observationBlock(row: FullObservation, now: number): string {
     narrative === '' ? null : `narrative:\n${indented(narrative)}`,
     facts.length === 0 ? null : `facts:\n${facts.join('\n')}`,
     listLine('files', row.files),
+    listLine('since then', movedFileNotes(row.movedFiles ?? [])),
+    listLine('no longer in the code', stringList(row.namesGone ?? '[]')),
     listLine('source events', row.sourceEventIds),
     row.contradicts.length === 0 ? null : `contradicts: ${row.contradicts.map((id) => `#${id}`).join(', ')}`,
   ]

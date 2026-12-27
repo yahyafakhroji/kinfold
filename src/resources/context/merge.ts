@@ -6,6 +6,7 @@
 // slightly different titles cannot drift into one group.
 
 import { confirmBoost } from '../store/observation-links'
+import { hasGoneFiles } from './code-notes'
 import { isNearDuplicate, titleTokens } from './similarity'
 import { isStatusNote } from './status-notes'
 import type { PackObservation } from './types'
@@ -28,9 +29,14 @@ export function rankScore(row: PackObservation): number {
   return STRENGTH_RANK[row.evidence] + confirmBoost(row.confirmedBy)
 }
 
-/** Lasting memory before status notes (status-notes.ts), then highest rank score, then newest, then highest id, so ties order the same way every build. */
+function shelf(row: PackObservation): number {
+  if (isStatusNote(row.title)) return 2
+  return hasGoneFiles(row) ? 1 : 0
+}
+
+/** Lasting memory, then memory whose files are all deleted (code-notes.ts), then status notes (status-notes.ts); within each, highest rank score, then newest, then highest id, so ties order the same way every build. */
 export function compareStrength(a: PackObservation, b: PackObservation): number {
-  return Number(isStatusNote(a.title)) - Number(isStatusNote(b.title)) || rankScore(b) - rankScore(a) || b.occurredAt - a.occurredAt || b.id - a.id
+  return shelf(a) - shelf(b) || rankScore(b) - rankScore(a) || b.occurredAt - a.occurredAt || b.id - a.id
 }
 
 export function rankObservations(observations: readonly PackObservation[]): PackObservation[] {
