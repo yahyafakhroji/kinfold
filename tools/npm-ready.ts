@@ -18,7 +18,7 @@ const REQUEST_TIMEOUT_MS = 20_000
 /** True when npm lists the version, as `npm install` reads it, and answers for its file. */
 async function isServed(name: string, version: string, ask: typeof fetch): Promise<boolean> {
   try {
-    const listing = await ask(`${REGISTRY}/${name.replace('/', '%2f')}`, { headers: { accept: 'application/vnd.npm.install-v1+json' }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+    const listing = await ask(`${REGISTRY}/${name.replaceAll('/', '%2f')}`, { headers: { accept: 'application/vnd.npm.install-v1+json' }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
     const { versions } = await listing.json() as { versions?: Record<string, { dist?: { tarball?: string } }> }
     const tarball = versions?.[version]?.dist?.tarball
     if (tarball === undefined) return false

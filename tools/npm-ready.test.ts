@@ -11,7 +11,7 @@ function registry(listed: (name: string) => boolean, served: (name: string) => b
   const answer = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = String(input)
     asked.push({ url, headers: new Headers(init?.headers) })
-    const name = NAMES.find((each) => url === tarball(each) || url === `https://registry.npmjs.org/${each.replace('/', '%2f')}`)!
+    const name = NAMES.find((each) => url === tarball(each) || url === `https://registry.npmjs.org/${each.replaceAll('/', '%2f')}`)!
     if (url.endsWith('.tgz')) return new Response(served(name) ? 'x' : 'Not found', { status: served(name) ? 206 : 404 })
     return Response.json({ versions: listed(name) ? { '1.2.3': { dist: { tarball: tarball(name) } } } : { '1.2.2': {} } })
   }
