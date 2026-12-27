@@ -6,7 +6,7 @@
 
 import { describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { constants, getPriority, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { currentPlatform } from '../../../../system/platform/platform'
 import type { InstallEnv } from '../../../../resources/install-plan/env'
@@ -99,6 +99,8 @@ describe.skipIf(!LIVE)('scheduled task (live)', () => {
       expect(await waitUntil(() => existsSync(pidFile), START_TIMEOUT_MS)).toBe(true)
       pid = Number(readFileSync(pidFile, 'utf8'))
       expect(pidAlive(pid)).toBe(true)
+      // The class the daemon itself ends up with, through conhost.
+      expect(getPriority(pid)).toBe(constants.priority.PRIORITY_NORMAL)
 
       const schtasks = windowsSystemTool(env, 'System32\\schtasks.exe')
       const readState = async (): Promise<{ state: number | null; ms: number }> => {

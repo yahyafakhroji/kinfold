@@ -15,6 +15,13 @@ import { entryCommand } from '../../resources/install-plan/entry'
 
 /** 0o077 as launchd's decimal Umask key. */
 const OWNER_ONLY_UMASK = 63
+/**
+ * An agent's hook waits on the daemon at every prompt. As a Background job it
+ * ran at priority 4 with its CPU and disk held back, so on a busy Mac a 30 ms
+ * query held its thread for seconds. The daemon keeps its own work in small
+ * turns instead (upkeep-turn.ts, the scan batches, LOCAL_BATCHES_PER_TICK).
+ */
+const PROCESS_TYPE = 'Interactive'
 /** Absolute, so a PATH entry cannot stand in for it. */
 export const LAUNCHCTL = '/bin/launchctl'
 
@@ -77,7 +84,7 @@ export function plistContent(env: Pick<InstallEnv, 'mode' | 'pathEnv' | 'homeDir
     `  <key>StandardOutPath</key>${str(logFile)}`,
     `  <key>StandardErrorPath</key>${str(logFile)}`,
     `  <key>Umask</key><integer>${OWNER_ONLY_UMASK}</integer>`,
-    '  <key>ProcessType</key><string>Background</string>',
+    `  <key>ProcessType</key>${str(PROCESS_TYPE)}`,
     '  <key>EnvironmentVariables</key>',
     '  <dict>',
     `    <key>${envName('DATA_DIR')}</key>${str(env.dataDir)}`,

@@ -63,6 +63,8 @@ export interface SmokePlatform {
   writeObserverShim?(world: SmokeWorld, realClaude: string | null): Promise<void>
   /** Lines status must print after install, beyond the checks every OS shares, as text or a pattern; omit for none. */
   statusLines?(world: SmokeWorld): (string | RegExp)[]
+  /** After install: how the system holds the service's daemon back (a background priority), or null when it does not. Omit: not checked. */
+  servicePriorityProblem?(env: Readonly<Record<string, string>>): string | null
   /** After install: `kinfold --version` as a terminal opened from now on runs it. The driver checks it prints this build's version. Omit: not checked. */
   commandInNewShell?(world: SmokeWorld): Promise<SmokeResult>
   /** After uninstall: what is left of the kinfold command (the link, a PATH block, a PATH entry), one line each. Omit: not checked. */

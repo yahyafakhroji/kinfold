@@ -628,6 +628,12 @@ async function steps(ctx: Run): Promise<void> {
   expectContains('status', status.stdout, encryptedLine(platform))
   for (const line of platform.statusLines?.(world) ?? []) expectContains('status', status.stdout, line)
 
+  if (platform.servicePriorityProblem !== undefined) {
+    process.stdout.write('smoke: service priority\n')
+    const problem = platform.servicePriorityProblem(world.env)
+    if (problem !== null) throw new SmokeError('service priority', problem)
+  }
+
   if (platform.commandInNewShell !== undefined) {
     process.stdout.write('smoke: kinfold command in a new shell\n')
     expectContains('kinfold command', status.stdout, /^kinfold command: /m)

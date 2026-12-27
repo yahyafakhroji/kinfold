@@ -114,6 +114,11 @@ test('the task runs at logon for this user without admin', () => {
   expect(taskConfigPath({ homeDir: 'C:\\Users\\me', envVars: {} })).toBe('C:\\Users\\me\\AppData\\Local\\Kinfold\\kinfold-daemon.xml')
 })
 
+test('the task runs at normal priority, not the below normal Task Scheduler gives a task that names none', () => {
+  const xml = taskXml({ user: 'HOST\\me', program: PROGRAM, dataDir: 'C:\\Users\\me\\.kinfold', port: 37811, logFile: 'C:\\Users\\me\\.kinfold\\logs\\daemon.log' })
+  expect(xml).toMatch(/<Settings>[\s\S]*<Priority>5<\/Priority>[\s\S]*<\/Settings>/)
+})
+
 test('an awkward data folder round-trips', () => {
   const xml = taskXml({ user: 'HOST\\me', program: PROGRAM, dataDir: AWKWARD, port: 40000, logFile: `${AWKWARD}\\logs\\daemon.log` })
   expect(taskDataDir(xml)).toBe(AWKWARD)

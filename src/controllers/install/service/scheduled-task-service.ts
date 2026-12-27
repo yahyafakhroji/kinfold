@@ -154,6 +154,9 @@ function daemonArgs(input: TaskXmlInput): string[] {
   return [input.program, ...script, '--data-dir', input.dataDir, 'daemon', '--log-file', input.logFile, ...port]
 }
 
+/** Normal priority. A task that names none gets 7, below normal, and an agent's hook waits on the daemon at every prompt. */
+const TASK_PRIORITY = 5
+
 export function taskXml(input: TaskXmlInput): string {
   const user = escapeXml(input.user)
   const args = escapeXml(['--headless', ...daemonArgs(input).map(windowsArg)].join(' '))
@@ -185,6 +188,7 @@ export function taskXml(input: TaskXmlInput): string {
     '      <Interval>PT1M</Interval>',
     '      <Count>3</Count>',
     '    </RestartOnFailure>',
+    `    <Priority>${TASK_PRIORITY}</Priority>`,
     '    <Hidden>true</Hidden>',
     '  </Settings>',
     '  <Actions Context="Author">',
