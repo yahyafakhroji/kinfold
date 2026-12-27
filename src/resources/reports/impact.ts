@@ -6,7 +6,8 @@
 //   the holdout comparison: when the opt-in impact test is on, about one
 //     Claude Code prompt in ten goes without recalled memory. Turns of the two
 //     kinds are set side by side: median and quartiles of tokens, tool calls
-//     and time per turn, each with its sample size.
+//     and time per turn, each with its sample size. Which turns are compared is
+//     one rule, shared with "tokens saved" (store/impact-reads.ts, selectTurns).
 // It reports no "tokens saved" figure and no verdict. Below a minimum sample
 // in either group it says there are not enough turns yet and gives no numbers
 // to compare: a difference read off a handful of turns would be noise.
@@ -14,7 +15,7 @@
 import { HOLDOUT_HOSTS } from '../context/holdout'
 import type { Database } from '../sqlite/types'
 import { readDisplaySettings } from '../store/display-settings'
-import { type ContextCost, type EmbeddingCalls, type ObserverCost, type TurnUsageRow, comparableTurns, contextCosts, embeddingCalls, observerCosts, turnUsageRows } from '../store/impact-reads'
+import { type ContextCost, type EmbeddingCalls, type ObserverCost, type TurnBasis, type TurnUsageRow, contextCosts, embeddingCalls, observerCosts, selectTurns, turnUsageRows } from '../store/impact-reads'
 
 /** Turns needed in each group before the two are compared. */
 export const MIN_HOLDOUT_SAMPLE = 30
@@ -62,23 +63,25 @@ export interface HoldoutComparison {
   normal: number
   /** Every turn recorded, compared or not, so the page can show the test is collecting. */
   recorded: { heldOut: number; normal: number }
+  /** Every turn, or only those whose prompt Kinfold had memory for. */
+  basis: TurnBasis
+  /** Turns whose prompt Kinfold had memory for: how far the test is from comparing only those. */
+  ready: { heldOut: number; normal: number }
+  /** Recorded turns left out because they ran in an agent's own folder. */
+  leftOut: number
   metrics: HoldoutMetric[]
 }
 
-/**
- * Held-out turns beside normal turns of the same projects. A project with
- * turns of only one kind is left out: its turns would shift one group by what
- * that project is like, not by what memory does.
- */
+/** Held-out turns beside normal turns of the same projects. */
 export function holdoutComparison(rows: readonly TurnSample[], minSample: number = MIN_HOLDOUT_SAMPLE): HoldoutComparison {
-  const compared = comparableTurns(rows)
+  const { turns: compared, basis, ready, leftOut } = selectTurns(rows, minSample)
   const held = compared.filter((row) => row.heldOut)
   const normal = compared.filter((row) => !row.heldOut)
   const enough = held.length >= minSample && normal.length >= minSample
   const values = (group: readonly TurnSample[], name: HoldoutMetricName): number[] => group.map((row) => row[name]).filter((value): value is number => value !== null)
   const recordedHeld = rows.filter((row) => row.heldOut).length
   return {
-    enough, minSample, heldOut: held.length, normal: normal.length, recorded: { heldOut: recordedHeld, normal: rows.length - recordedHeld },
+    enough, minSample, heldOut: held.length, normal: normal.length, recorded: { heldOut: recordedHeld, normal: rows.length - recordedHeld }, basis, ready, leftOut,
     metrics: enough ? HOLDOUT_METRICS.map((name) => ({ name, heldOut: spread(values(held, name)), normal: spread(values(normal, name)) })) : [],
   }
 }

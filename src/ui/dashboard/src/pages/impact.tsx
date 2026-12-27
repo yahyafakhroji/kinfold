@@ -6,13 +6,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { AsOf, PageHeader } from '../components/page'
+import { Stored } from '../components/stored'
 import { Card, CardTitle } from '../components/ui/card'
 import { Info } from '../components/ui/info'
 import { Notice } from '../components/ui/notice'
 import { Skeleton } from '../components/ui/skeleton'
 import { Switch } from '../components/ui/switch'
 import { api, errorText, get } from '../lib/api'
-import { agentName, count, dateOnly, measuredSentence, plural, tokens } from '../lib/format'
+import { agentName, comparisonNote, count, dateOnly, measuredSentence, plural, tokens } from '../lib/format'
 import { useHubOnly } from '../lib/queries'
 import type { Impact, Kept } from '../lib/types'
 import { cn } from '../lib/cn'
@@ -59,6 +60,8 @@ function ImpactBody({ data }: { data: Impact }) {
   const observerTokens = data.observer.reduce((sum, row) => sum + row.inputTokens + row.outputTokens, 0)
   const runs = data.observer.reduce((sum, row) => sum + row.runs, 0)
   const reported = data.observer.reduce((sum, row) => sum + row.reported, 0)
+  const note = measured.length === 0 ? null : comparisonNote(data.holdout.comparison)
+  const leftOut = data.holdout.comparison?.leftOut ?? 0
   return (
     <div className="space-y-5">
       <div className="grid gap-4 sm:grid-cols-2">
@@ -69,6 +72,8 @@ function ImpactBody({ data }: { data: Impact }) {
           ) : (
             <ul className="space-y-2 text-sm">{measured.map(([host, result]) => <li key={host}>{measuredSentence(host, result)}</li>)}</ul>
           )}
+          {note !== null ? <p className="mt-3 text-sm text-muted">{note}</p> : null}
+          {leftOut > 0 ? <p className="mt-2 text-sm text-muted">{leftOut === 1 ? '1 turn is' : `${count(leftOut)} turns are`} left out: they ran in an agent's own folder, where a plugin works rather than you.</p> : null}
           {data.saved.measured.sessions > 0 && data.saved.measured.tokens > 0 ? <p className="mt-3 text-sm">Across {plural(data.saved.measured.sessions, 'session', 'sessions')} in {period}: about <span className="font-semibold text-good">{tokens(data.saved.measured.tokens)} tokens</span> saved.</p> : null}
         </Card>
         <Card aria-label="Estimate">
@@ -78,6 +83,8 @@ function ImpactBody({ data }: { data: Impact }) {
           )}
         </Card>
       </div>
+
+      <ByProject results={data.measuredProjects} />
 
       <Card aria-label="What Kinfold added">
         <CardTitle>What Kinfold added to your agents' context</CardTitle>
@@ -110,6 +117,43 @@ function ImpactBody({ data }: { data: Impact }) {
 
       <ImpactTest />
     </div>
+  )
+}
+
+type ProjectResults = NonNullable<Impact['measuredProjects']>
+
+function resultText(result: ProjectResults['projects'][number]['result']): { text: string; className: string } {
+  if (result.status === 'no-difference') return { text: 'No measurable saving yet', className: 'text-muted' }
+  if (result.status === 'cost') return { text: `Cost about ${tokens(-result.perTurn)} more`, className: 'text-bad' }
+  return { text: `Saved about ${tokens(result.perTurn)}`, className: 'text-good' }
+}
+
+function ByProject({ results }: { results: ProjectResults | undefined }) {
+  if (results === undefined || results.projects.length === 0) return null
+  const agents = new Set(results.projects.map((row) => row.host)).size
+  return (
+    <Card aria-label="By project">
+      <CardTitle action={<Info label="the result by project">The same comparison for each project on its own. The likely saving is the range the real difference most likely lies in: below zero is a cost, and a range that crosses zero means Kinfold cannot tell yet. With many projects, one can look better or worse by chance.</Info>}>By project</CardTitle>
+      <div className="overflow-x-auto">
+        <table aria-label="Result by project" className="w-full text-sm">
+          <thead><tr className="text-left text-xs text-muted"><th scope="col" className="py-1 pr-4 font-medium">Project</th><th scope="col" className="py-1 pr-4 font-medium">Tokens per turn</th><th scope="col" className="py-1 pr-4 font-medium">Likely saving</th><th scope="col" className="py-1 font-medium">Turns</th></tr></thead>
+          <tbody>
+            {results.projects.map((row) => {
+              const { text, className } = resultText(row.result)
+              return (
+                <tr key={`${row.host} ${row.projectKey}`} className="border-t border-border/70 tabular-nums">
+                  <th scope="row" className="py-1.5 pr-4 text-left font-normal"><Stored text={row.project} />{agents > 1 ? <span className="text-muted"> ({agentName(row.host)})</span> : null}</th>
+                  <td className={cn('pr-4', className)}>{text}</td>
+                  <td className="whitespace-nowrap pr-4">{tokens(row.result.low)} to {tokens(row.result.high)}</td>
+                  <td>{count(row.result.heldOut + row.result.normal)}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+      {results.tooFew > 0 ? <p className="mt-3 text-sm text-muted">{plural(results.tooFew, 'more project has', 'more projects have')} too few turns to compare.</p> : null}
+    </Card>
   )
 }
 

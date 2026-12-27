@@ -18,7 +18,7 @@
 // usage. A measured result, whatever it found, always wins over it.
 
 import type { Database } from '../sqlite/types'
-import { TURN_USAGE_LIMIT, comparableTurns, turnUsageRows } from '../store/impact-reads'
+import { TURN_USAGE_LIMIT, type TurnBasis, type TurnSelection, isAgentFolder, selectTurns, turnUsageRows } from '../store/impact-reads'
 import { MIN_HOLDOUT_SAMPLE } from './impact'
 
 export const BOOTSTRAP_RESAMPLES = 2_000
@@ -28,14 +28,18 @@ export interface HostTurn {
   host: string
   projectKey: string
   heldOut: boolean
+  /** Kinfold had memory for the turn's prompt; null when that was not recorded. */
+  memoryReady: boolean | null
   /** Every token the turn's model calls processed. */
   tokens: number
 }
 
 export type Measured =
-  | { status: 'not-enough'; heldOut: number; normal: number; minSample: number }
+  | { status: 'not-enough'; basis: TurnBasis; heldOut: number; normal: number; minSample: number }
   | {
     status: 'saving' | 'cost' | 'no-difference'
+    /** Which turns were compared; perTurn is per prompt of that kind. */
+    basis: TurnBasis
     /** Median held-out turn minus median normal turn: positive when memory saves. */
     perTurn: number
     /** The 95% interval of perTurn. */
@@ -110,8 +114,11 @@ function resampledMedian(values: readonly number[], random: () => number, scratc
   return medianInPlace(scratch)
 }
 
-function compare(held: readonly number[], normal: readonly number[], minSample: number): Measured {
-  if (held.length < minSample || normal.length < minSample) return { status: 'not-enough', heldOut: held.length, normal: normal.length, minSample }
+function compare({ turns, basis }: Pick<TurnSelection<HostTurn>, 'turns' | 'basis'>, minSample: number): Measured {
+  const tokens = (heldOut: boolean): number[] => turns.filter((row) => row.heldOut === heldOut).map((row) => row.tokens)
+  const held = tokens(true)
+  const normal = tokens(false)
+  if (held.length < minSample || normal.length < minSample) return { status: 'not-enough', basis, heldOut: held.length, normal: normal.length, minSample }
   const sortedHeld = [...held].sort((a, b) => a - b)
   const sortedNormal = [...normal].sort((a, b) => a - b)
   const random = seeded(SEED)
@@ -122,25 +129,63 @@ function compare(held: readonly number[], normal: readonly number[], minSample: 
   const high = Math.round(differences[Math.ceil(BOOTSTRAP_RESAMPLES * 0.975) - 1]!)
   const perTurn = Math.round(median(sortedHeld) - median(sortedNormal))
   const status = low > 0 ? 'saving' : high < 0 ? 'cost' : 'no-difference'
-  return { status, perTurn, low, high, heldOut: held.length, normal: normal.length }
+  return { status, basis, perTurn, low, high, heldOut: held.length, normal: normal.length }
 }
 
 /** One result per agent that has any recorded turn. */
 export function measureSaving(rows: readonly HostTurn[], minSample: number = MIN_HOLDOUT_SAMPLE): Map<string, Measured> {
   const hosts = [...new Set(rows.map((row) => row.host))].sort()
-  return new Map(hosts.map((host) => {
-    const own = rows.filter((row) => row.host === host)
-    const compared = comparableTurns(own)
-    const tokens = (heldOut: boolean): number[] => compared.filter((row) => row.heldOut === heldOut).map((row) => row.tokens)
-    return [host, compare(tokens(true), tokens(false), minSample)] as const
-  }))
+  return new Map(hosts.map((host) => [host, compare(selectTurns(rows.filter((row) => row.host === host), minSample), minSample)] as const))
+}
+
+function grouped(rows: readonly HostTurn[], by: 'host' | 'projectKey'): Map<string, HostTurn[]> {
+  const groups = new Map<string, HostTurn[]>()
+  for (const row of rows) {
+    const group = groups.get(row[by])
+    if (group === undefined) groups.set(row[by], [row])
+    else group.push(row)
+  }
+  return groups
+}
+
+export type MeasuredResult = Exclude<Measured, { status: 'not-enough' }>
+
+export interface ProjectMeasured {
+  host: string
+  projectKey: string
+  result: MeasuredResult
+}
+
+export interface ProjectResults {
+  /** Projects with enough turns of their own, the ones with the most turns first. */
+  projects: ProjectMeasured[]
+  /** Projects that have turns, but too few of the kind their agent's result compares. */
+  tooFew: number
+}
+
+/**
+ * The same result for each agent and project on its own: projects differ far
+ * more in what a turn costs than memory changes, so one figure over all of
+ * them can hide a clear result in one. A project's turns are the ones its
+ * agent's result compares, so every row stands on the same footing.
+ */
+export function measureProjects(rows: readonly HostTurn[], minSample: number = MIN_HOLDOUT_SAMPLE): ProjectResults {
+  const own = rows.filter((row) => !isAgentFolder(row.projectKey))
+  const measured = [...grouped(own, 'host')].flatMap(([host, ofHost]) => {
+    const { turns, basis } = selectTurns(ofHost, minSample)
+    const compared = grouped(turns, 'projectKey')
+    return [...new Set(ofHost.map((row) => row.projectKey))].map((projectKey) => ({ host, projectKey, result: compare({ turns: compared.get(projectKey) ?? [], basis }, minSample) }))
+  })
+  const projects = measured.filter((row): row is ProjectMeasured => row.result.status !== 'not-enough')
+  const turns = (row: ProjectMeasured): number => row.result.heldOut + row.result.normal
+  return { projects: projects.sort((a, b) => turns(b) - turns(a) || (a.projectKey < b.projectKey ? -1 : 1)), tooFew: measured.length - projects.length }
 }
 
 /** The same rows the Impact page compares (store/impact-reads.ts), so the two figures are drawn from one read and one limit. */
 export const HOST_TURN_LIMIT = TURN_USAGE_LIMIT
 
 export function hostTurns(db: Database, limit: number = HOST_TURN_LIMIT): HostTurn[] {
-  return turnUsageRows(db, limit).map(({ host, projectKey, heldOut, tokens }) => ({ host, projectKey, heldOut, tokens }))
+  return turnUsageRows(db, limit).map(({ host, projectKey, heldOut, memoryReady, tokens }) => ({ host, projectKey, heldOut, memoryReady, tokens }))
 }
 
 export interface Estimate {
@@ -180,13 +225,29 @@ export function estimateSaved(db: Database, sessionIds: readonly number[]): Map<
 export type Saved =
   | { kind: 'measured'; status: 'saving' | 'cost' | 'no-difference'; /** Null when no difference was found. */ tokens: number | null; turnsCompared: number }
   | { kind: 'estimate'; tokens: number; partial: boolean }
-  | { kind: 'none' }
+  | { kind: 'none'; /** Why nothing is claimed, when it is not that the session was given no memory. */ reason?: 'agent-folder' | 'no-prompt-memory' }
 
-/** What one session saved: the agent's measured result when it has one, else the estimate, else nothing. */
-export function savedFor(session: { host: string; prompts: number }, measured: ReadonlyMap<string, Measured>, estimate: Estimate | undefined): Saved {
+export interface SavedSession {
+  host: string
+  projectKey: string
+  prompts: number
+  /** Prompts that were given memory. */
+  promptsWithMemory: number
+}
+
+/**
+ * What one session saved: the agent's measured result when it has one, else
+ * the estimate, else nothing. A session in an agent's own folder claims
+ * nothing, as the impact test leaves its turns out; so does one whose prompts
+ * got no memory, when the result is about prompts that did.
+ */
+export function savedFor(session: SavedSession, measured: ReadonlyMap<string, Measured>, estimate: Estimate | undefined): Saved {
+  if (isAgentFolder(session.projectKey)) return { kind: 'none', reason: 'agent-folder' }
   const result = measured.get(session.host)
   if (result !== undefined && result.status !== 'not-enough') {
-    const tokens = result.status === 'no-difference' ? null : result.perTurn * session.prompts
+    if (result.basis === 'memory-ready' && session.promptsWithMemory === 0) return { kind: 'none', reason: 'no-prompt-memory' }
+    const prompts = result.basis === 'memory-ready' ? session.promptsWithMemory : session.prompts
+    const tokens = result.status === 'no-difference' ? null : result.perTurn * prompts
     return { kind: 'measured', status: result.status, tokens, turnsCompared: result.heldOut + result.normal }
   }
   if (estimate === undefined || estimate.memories === 0) return { kind: 'none' }

@@ -15,7 +15,7 @@
 import { DAEMON_SHARE_MS } from '../../resources/context/client'
 import { DAEMON_ONLY_TIMEOUT_MS } from '../../resources/context/daemon'
 import { HOLDOUT_HOSTS, HOLDOUT_RATE } from '../../resources/context/holdout'
-import { type LateMatches, createLateMatches } from '../../resources/context/late-matches'
+import { type LateMatches, createLateMatches, lookOnly } from '../../resources/context/late-matches'
 import { type PreparedContext, prepareContext, recordServed } from '../../resources/context/packs'
 import { type PromptContextDeps, createEmbedSlots, preparePromptContext } from '../../resources/context/prompt-context'
 import { FIRST_SCREEN_ROWS, HELD_OUT_LINE, lateLine, recallLine } from '../../resources/context/recall-line'
@@ -192,31 +192,45 @@ export function contextHandler(deps: ContextRouteDeps): (request: ContextRequest
     ...(deps.gate !== undefined ? { gate: deps.gate } : {}),
     ...(deps.semanticDeadlineMs !== undefined ? { deadlineMs: deps.semanticDeadlineMs } : {}),
   }
-  const prepare = async (request: ContextRequest, projectKey: string, at: number, startedAt: number, budgetMs?: number): Promise<Prepared> => {
+  const prepare = async (request: ContextRequest, projectKey: string, at: number, startedAt: number, budgetMs?: number, from: PromptContextDeps = prompt): Promise<Prepared> => {
     if (request.channel !== 'prompt' || request.prompt === undefined) return { ...prepareContext(deps.db, request, projectKey, at), promptDetail: '', relatedText: '', relatedServed: [], explain: NO_SEARCH }
-    const answer = await preparePromptContext(prompt, request, projectKey, at, startedAt, budgetMs === undefined ? undefined : Math.max(0, budgetMs - CENTRAL_SEMANTIC_MARGIN_MS))
+    const answer = await preparePromptContext(from, request, projectKey, at, startedAt, budgetMs === undefined ? undefined : Math.max(0, budgetMs - CENTRAL_SEMANTIC_MARGIN_MS))
     return { text: answer.text, observationIds: answer.observationIds, tokens: answer.tokens, rebuilt: false, relatedText: answer.relatedText, relatedServed: answer.relatedServed, explain: answer.explain,
       promptDetail: ` related=${answer.related} semantic=${answer.semantic} read=${answer.read} delta_ms=${answer.deltaMs} keyword_ms=${answer.keywordMs} related_ms=${answer.relatedMs}` }
   }
+  /** The same matching as a normal prompt's, for one held out: what it finds is thrown away, so it must not take or park anything. */
+  const look: PromptContextDeps = { ...prompt, late: lookOnly(prompt.late) }
   return async (request, central) => {
     const startedAt = clock()
     const at = now()
     // A key merged into another (a renamed remote, a fork) names that one: prompt, turn end, watch and Sessions show one project.
     const projectKey = canonicalKey(deps.db, central?.projectKey ?? deps.projectKeyFor(request.cwd).key)
     const keyMs = Math.round(clock() - startedAt)
-    // Held out before anything is matched: the delta is not computed, so its cursor stays where it was and the
-    // same memory arrives with the next prompt that is not held out; parked late hits wait for that prompt too.
+    const waited = (durationMs: number): number => (central === undefined ? waitedSince(request, durationMs, now()) : durationMs)
+    const isLate = (found: Prepared, waitedMs: number): boolean => request.prompt !== undefined && waitedMs > (central?.budgetMs ?? shownBudgetMs(request.host)) && found.observationIds.length > 0
+    // Held out: nothing is given and no id is recorded, so new memory and parked hits still arrive with the next
+    // prompt that is not held out. The match runs only to record whether there was memory to hold back.
     const heldOut = request.channel === 'prompt' && HOLDOUT_HOSTS.includes(request.host) && deps.holdout?.on() === true
       && (deps.holdout.pick ?? (() => Math.random() < HOLDOUT_RATE))()
+    const memoryReady = async (): Promise<boolean | null> => {
+      try {
+        const found = await prepare(request, projectKey, at, startedAt, central?.budgetMs, look)
+        return found.observationIds.length > 0 && !isLate(found, waited(Math.round(clock() - startedAt)))
+      } catch (error: unknown) {
+        deps.log(`held out look failed: ${error instanceof Error ? error.name : 'error'}`)
+        return null
+      }
+    }
+    const ready = heldOut && request.displayOnly !== true ? await memoryReady() : null
     const prepared = heldOut || request.displayOnly === true ? NOTHING : await prepare(request, projectKey, at, startedAt, central?.budgetMs)
     const durationMs = Math.round(clock() - startedAt)
-    const waitedMs = central === undefined ? waitedSince(request, durationMs, now()) : durationMs
-    const late = request.prompt !== undefined && waitedMs > (central?.budgetMs ?? shownBudgetMs(request.host)) && prepared.observationIds.length > 0
-    const injectionId = recordServed(deps.db, request, projectKey, prepared, at, durationMs, { relatedCount: prepared.relatedServed.length, heldOut, late })
+    const waitedMs = waited(durationMs)
+    const late = isLate(prepared, waitedMs)
+    const injectionId = recordServed(deps.db, request, projectKey, prepared, at, durationMs, { relatedCount: prepared.relatedServed.length, heldOut, memoryReady: ready, late })
     // Labels only for lines the host got: an answer past its wait was never shown.
     if (injectionId !== null && !late) recordRelatedServed(deps.db, prepared.relatedServed, { projectKey, host: request.host, occurredAt: at })
     deps.log(`context host=${request.host} channel=${request.channel} injection=${injectionId ?? 'none'}${late ? ` late=1 waited_ms=${waitedMs}` : ''} ids=${prepared.observationIds.length}`
-      + ` tokens=${prepared.tokens} rebuilt=${prepared.rebuilt}${prepared.promptDetail}${heldOut ? ' held_out=1' : ''} key_ms=${keyMs} ms=${durationMs}`)
+      + ` tokens=${prepared.tokens} rebuilt=${prepared.rebuilt}${prepared.promptDetail}${heldOut ? ` held_out=1 memory_ready=${ready === null ? 'unknown' : Number(ready)}` : ''} key_ms=${keyMs} ms=${durationMs}`)
     const notice = central === undefined ? updateNoticeFor(deps.updates, request, waitedMs, at) : null
     // A watcher starts from now, so with none connected an event could never be shown: none is built.
     if (deps.trace !== undefined && request.displayOnly !== true && deps.trace.watching(Date.now())) traceLater(deps, deps.trace, { request, projectKey, prepared, at, waitedMs, late, heldOut })

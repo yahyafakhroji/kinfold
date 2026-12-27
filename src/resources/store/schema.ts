@@ -696,12 +696,26 @@ CREATE TRIGGER observation_code_state_rewritten AFTER UPDATE OF title, facts, fi
 END;
 `
 
+// v25: whether Kinfold had memory for a prompt, for the impact test.
+//   injections.memory_ready is set on a held-out row: 1 when recall found
+//   memory it would have delivered in time, 0 when it found none, NULL when
+//   that is not known (rows from before v25, or the look failed).
+//   turn_usage.memory_ready says the same of the turn, held out or not, so the
+//   test can compare only the prompts where memory could make a difference.
+//   Nothing is filled in for older rows: a held-out one never recorded what
+//   was held back, and filling in only the normal ones would skew the test.
+const V25_MEMORY_READY = `
+ALTER TABLE injections ADD COLUMN memory_ready INTEGER CHECK (memory_ready IN (0, 1));
+ALTER TABLE turn_usage ADD COLUMN memory_ready INTEGER CHECK (memory_ready IN (0, 1));
+`
+
 /** Index i holds the migration that takes user_version from i to i + 1. */
 export const MIGRATIONS: readonly string[] = [
   V1_CORE + V1_MEMORY + V1_DELIVERY, V2_OBSERVER, V3_CONTEXT, V4_DATA_CONTROL, V5_LINKS, V6_USAGE, V7_SHARED_SUMMARIES, V8_VECTORS, V9_RELATED_SERVED,
   V10_OBSERVER_SAFETY, V11_VECTOR_SPACE_INDEX, V12_VISIBLE, V13_LATE_AND_INDEXES,
   V14_OBSERVER_ENDPOINT, V15_EMBEDDING_SPACES, V16_PROJECT_MERGES, V17_RECALL_INDEX, V18_DASHBOARD_RECORDS, V19_SCAN_INDEXES,
   V20_SUMMARIES_BY_TIME, V21_OBSERVER_SCHEDULE, V22_OBSERVER_FALLBACK, V23_IMPORTED_ROWS, V24_CODE_STATE,
+  V25_MEMORY_READY,
 ]
 
 /**

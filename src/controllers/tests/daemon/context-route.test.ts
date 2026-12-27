@@ -348,6 +348,34 @@ describe('the debug trace', () => {
   })
 })
 
+describe('a prompt the impact test holds back', () => {
+  const held = (extra: Partial<Parameters<typeof contextHandler>[0]> = {}) => contextHandler({
+    db: temp.store.db, projectKeyFor: () => ({ key: projectKey }), log: (line) => logs.push(line), now: () => T0, holdout: { on: () => true, pick: () => true }, ...extra,
+  } as Parameters<typeof contextHandler>[0])
+  const ask = (prompt: string) => ({ host: 'claude-code', cwd: projectKey, hostSessionId: 'cc-1', channel: 'prompt' as const, prompt })
+  const readiness = () => rows("SELECT held_out AS held, memory_ready AS ready, observation_ids AS ids, tokens FROM injections WHERE channel = 'prompt'")
+
+  test('says whether there was memory to hold back, and gives none of it', async () => {
+    const id = seedOtherSessionMemory()
+    const answer = await held()(ask('csv parser quotes'))
+    expect(answer).toMatchObject({ text: '', observationIds: [], display: { heldOut: true } })
+    expect(readiness()).toEqual([{ held: 1, ready: 1, ids: '[]', tokens: 0 }])
+    // The same memory still arrives with the next prompt that is not held back.
+    expect((await held({ holdout: { on: () => false } })(ask('csv parser quotes'))).observationIds).toEqual([id])
+  })
+
+  test('with nothing to hold back it says so', async () => {
+    await held()(ask('csv parser quotes'))
+    expect(readiness()).toEqual([{ held: 1, ready: 0, ids: '[]', tokens: 0 }])
+  })
+
+  test('an answer that would have come too late counts as none', async () => {
+    seedOtherSessionMemory()
+    await held()({ ...ask('csv parser quotes'), sentAt: T0 - 60_000 })
+    expect(readiness()).toMatchObject([{ held: 1, ready: 0 }])
+  })
+})
+
 test('GET /watch/debug shows a prompt the daemon answered, through the real server', async () => {
   const other = upsertSession(temp.store.db, { host: 'opencode', hostSessionId: 'oc-9', projectKey, cwd: projectKey, occurredAt: T0 - 10_000 })
   const old = seedObservation(temp.store, { sessionId: other, projectKey, host: 'opencode', title: 'CSV parser drops quotes', at: T0 - 5_000 })

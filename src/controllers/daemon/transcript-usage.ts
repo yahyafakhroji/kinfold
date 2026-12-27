@@ -201,12 +201,22 @@ export function readTurnUsage(path: string, maxBytes: number = MAX_TRANSCRIPT_TA
   }
 }
 
-/** Whether the impact test held recall back for this prompt: the row the holdout left says so. */
-function wasHeldOut(db: Database, turn: TurnEnd): boolean {
-  return db.query(
-    `SELECT 1 FROM injections i JOIN sessions s ON s.host = i.host AND s.host_session_id = i.host_session_id
-     WHERE s.id = $sessionId AND i.channel = 'prompt' AND i.prompt_number = $promptNumber AND i.held_out = 1 LIMIT 1`,
-  ).get({ sessionId: turn.sessionId, promptNumber: turn.promptNumber }) !== null
+interface PromptMemory {
+  /** The impact test held recall back for this prompt: the row the holdout left says so. */
+  heldOut: boolean
+  /** Kinfold had memory for this prompt: held back, or delivered in time. Null when a held-out prompt's row does not say. */
+  memoryReady: boolean | null
+}
+
+function promptMemory(db: Database, turn: TurnEnd): PromptMemory {
+  const rows = db.query<{ heldOut: number; ready: number | null; delivered: number }, { sessionId: number; promptNumber: number }>(
+    `SELECT i.held_out AS heldOut, i.memory_ready AS ready, i.late = 0 AND i.observation_ids <> '[]' AS delivered
+     FROM injections i JOIN sessions s ON s.host = i.host AND s.host_session_id = i.host_session_id
+     WHERE s.id = $sessionId AND i.channel = 'prompt' AND i.prompt_number = $promptNumber`,
+  ).all({ sessionId: turn.sessionId, promptNumber: turn.promptNumber })
+  const held = rows.find((row) => row.heldOut === 1)
+  if (held !== undefined) return { heldOut: true, memoryReady: held.ready === null ? null : held.ready === 1 }
+  return { heldOut: false, memoryReady: rows.some((row) => row.delivered === 1) }
 }
 
 export interface TurnUsageOptions {
@@ -224,13 +234,13 @@ export interface TurnUsageOptions {
 export function recordTurnUsage(db: Database, turns: readonly TurnEnd[], log: (line: string) => void, options: TurnUsageOptions = {}): number {
   const write = db.query(
     `INSERT INTO turn_usage (session_id, prompt_number, host, project_key, held_out, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens,
-       tool_calls, duration_ms, occurred_at)
+       tool_calls, duration_ms, occurred_at, memory_ready)
      VALUES ($sessionId, $promptNumber, $host, $projectKey, $heldOut, $inputTokens, $outputTokens, $cacheReadTokens, $cacheCreationTokens,
-       $toolCalls, $durationMs, $occurredAt)
+       $toolCalls, $durationMs, $occurredAt, $memoryReady)
      ON CONFLICT (session_id, prompt_number) DO UPDATE SET
        held_out = excluded.held_out, input_tokens = excluded.input_tokens, output_tokens = excluded.output_tokens,
        cache_read_tokens = excluded.cache_read_tokens, cache_creation_tokens = excluded.cache_creation_tokens,
-       tool_calls = excluded.tool_calls, duration_ms = excluded.duration_ms, occurred_at = excluded.occurred_at`,
+       tool_calls = excluded.tool_calls, duration_ms = excluded.duration_ms, occurred_at = excluded.occurred_at, memory_ready = excluded.memory_ready`,
   )
   let stored = 0
   for (const turn of turns) {
@@ -246,8 +256,10 @@ export function recordTurnUsage(db: Database, turns: readonly TurnEnd[], log: (l
       log(`turn usage session=${turn.sessionId} prompt=${turn.promptNumber} not read`)
       continue
     }
+    const memory = promptMemory(db, turn)
     write.run({
-      sessionId: turn.sessionId, promptNumber: turn.promptNumber, host: turn.host, projectKey: turn.projectKey, heldOut: wasHeldOut(db, turn) ? 1 : 0,
+      sessionId: turn.sessionId, promptNumber: turn.promptNumber, host: turn.host, projectKey: turn.projectKey, heldOut: memory.heldOut ? 1 : 0,
+      memoryReady: memory.memoryReady === null ? null : Number(memory.memoryReady),
       inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, cacheReadTokens: usage.cacheReadTokens, cacheCreationTokens: usage.cacheCreationTokens,
       toolCalls: usage.toolCalls, durationMs: usage.durationMs, occurredAt: turn.occurredAt,
     })

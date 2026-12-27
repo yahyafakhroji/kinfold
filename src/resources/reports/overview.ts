@@ -7,9 +7,10 @@
 
 import { errorClassOf } from '../observer/types'
 import type { Database } from '../sqlite/types'
-import { type Page, type SessionHeader, type SessionListRow, type SessionsQuery, sessionHeader, sessionsPage } from '../store/list-reads'
+import { projectDisplayName } from '../store/context-store'
+import { PROMPTS_WITH_MEMORY, type Page, type SessionHeader, type SessionListRow, type SessionsQuery, sessionHeader, sessionsPage } from '../store/list-reads'
 import { impactSummary, type ImpactSummary } from './impact'
-import { type Measured, type Saved, type SavedTotals, estimateSaved, savedFor, savedTotals } from './saved'
+import { type Measured, type ProjectMeasured, type Saved, type SavedSession, type SavedTotals, estimateSaved, hostTurns, measureProjects, savedFor, savedTotals } from './saved'
 
 const DAY_MS = 86_400_000
 export const IMPACT_WINDOWS = { '7d': 7 * DAY_MS, '30d': 30 * DAY_MS } as const
@@ -38,8 +39,9 @@ export interface OverviewReport {
 
 /** Saved figures for the sessions started since `since`, one per session. */
 function savedSince(db: Database, since: number, measured: ReadonlyMap<string, Measured>): Saved[] {
-  const sessions = db.query<{ id: number; host: string; prompts: number }, { since: number }>(
-    'SELECT s.id, s.host, (SELECT count(*) FROM prompts WHERE session_id = s.id) AS prompts FROM sessions s WHERE s.started_at >= $since',
+  const sessions = db.query<SavedSession & { id: number }, { since: number }>(
+    `SELECT s.id, s.host, s.project_key AS projectKey, (SELECT count(*) FROM prompts WHERE session_id = s.id) AS prompts, ${PROMPTS_WITH_MEMORY} AS promptsWithMemory
+     FROM sessions s WHERE s.started_at >= $since`,
   ).all({ since })
   const estimates = estimateSaved(db, sessions.map((row) => row.id))
   return sessions.map((row) => savedFor(row, measured, estimates.get(row.id)))
@@ -76,12 +78,19 @@ export function overviewReport(db: Database, now: number, measured: MeasuredEntr
 export interface ImpactReport extends ImpactSummary {
   /** Per agent with any recorded impact-test turn. */
   measured: [string, Measured][]
+  /** The same result per project, for the projects with enough turns of their own; names as Sessions shows them. */
+  measuredProjects: { projects: (ProjectMeasured & { project: string })[]; tooFew: number }
   saved: SavedTotals
 }
 
 export function impactReport(db: Database, now: number, window: ImpactWindow, measured: MeasuredEntries): ImpactReport {
   const since = now - IMPACT_WINDOWS[window]
-  return { ...impactSummary(db, since, window), measured: measured.map(([host, result]) => [host, result]), saved: savedTotals(savedSince(db, since, new Map(measured))) }
+  const { projects, tooFew } = measureProjects(hostTurns(db))
+  return {
+    ...impactSummary(db, since, window), measured: measured.map(([host, result]) => [host, result]),
+    measuredProjects: { projects: projects.map((row) => ({ ...row, project: projectDisplayName(db, row.projectKey) ?? row.projectKey })), tooFew },
+    saved: savedTotals(savedSince(db, since, new Map(measured))),
+  }
 }
 
 export type SessionWithSaved = SessionListRow & { saved: Saved }
