@@ -26,6 +26,8 @@ export interface EvalPrompt {
   prompt: string
   /** Refs of the memories that would help; empty when none would. */
   useful: readonly string[]
+  /** Scored apart and never shown, so nothing is tuned on it. */
+  aside?: true
 }
 
 export interface EvalSet {
@@ -41,7 +43,7 @@ function isMemory(value: unknown): value is EvalMemory {
 }
 
 function isPrompt(value: unknown): value is EvalPrompt {
-  return isRecord(value) && isText(value.id) && isText(value.kind) && isText(value.prompt) && Array.isArray(value.useful) && value.useful.every(isText)
+  return isRecord(value) && isText(value.id) && isText(value.kind) && isText(value.prompt) && Array.isArray(value.useful) && value.useful.every(isText) && (value.aside === undefined || value.aside === true)
 }
 
 function parseLines<T>(name: string, text: string, accepts: (value: unknown) => value is T): T[] {
@@ -83,6 +85,10 @@ export function parseSet(memoriesText: string, promptsText: string): EvalSet {
     }
   }
   return { memories, prompts }
+}
+
+export function splitPrompts(prompts: readonly EvalPrompt[]): { tuning: EvalPrompt[]; aside: EvalPrompt[] } {
+  return { tuning: prompts.filter((prompt) => prompt.aside !== true), aside: prompts.filter((prompt) => prompt.aside === true) }
 }
 
 export function loadPublicSet(dir: string = import.meta.dir): EvalSet {

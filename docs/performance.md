@@ -49,26 +49,27 @@ From `embed-check` in the 0.6.3 release build, one sample on each of the five re
 
 ## Whether the right memory comes back
 
-The figures above are times. This test asks whether the memories added to a prompt were the ones that help. The test set has 314 memories taken from Kinfold's own pull requests and 120 prompts, each labelled with the memories that would help.
+The figures above are times. This test asks whether the memories added to a prompt were the ones that help. The test set has 314 memories taken from Kinfold's own pull requests and 200 prompts, each labelled with the memories that would help.
 
 | Question | Score | 95% range |
 | --- | --- | --- |
-| Of the memories given, how many help? | 40.3% (89 of 221) | 34.9% to 45.6% |
-| Of the memories that would help, how many are given? | 65.4% (89 of 136) | 56.1% to 74.8% |
-| Of the prompts nothing would help, how many get nothing? | 86.7% (26 of 30) | 70.3% to 94.7% |
+| Of the memories given, how many help? | 38.1% (111 of 291) | 33.5% to 42.8% |
+| Of the memories that would help, how many are given? | 56.3% (111 of 197) | 48.4% to 64.3% |
+| Of the prompts nothing would help, how many get nothing? | 83.3% (50 of 60) | 72.0% to 90.7% |
 
 The result depends on how the prompt is worded:
 
 | Prompt | Memories given that help | Helpful memories given |
 | --- | --- | --- |
-| Uses the memory's own words | 31 of 79 | 31 of 33 |
-| Says it in other words | 8 of 14 | 8 of 41 |
-| Names a file | 18 of 38 | 18 of 22 |
-| Quotes an error message | 21 of 49 | 21 of 25 |
-| Asks about a fact that was later replaced | 11 of 35 | 11 of 15 |
+| Uses the memory's own words | 36 of 94 | 36 of 38 |
+| Says it in other words | 9 of 17 | 9 of 79 |
+| Names a file | 23 of 53 | 23 of 28 |
+| Quotes an error message | 26 of 60 | 26 of 30 |
+| Asks about a fact that was later replaced | 17 of 49 | 17 of 22 |
 
-- **Weakest point:** a prompt that says the same thing in other words gets 8 of the 41 memories that would help.
-- **Source:** `bun tools/recall-eval.ts` at commit `18b222e`, with the local embedding model. CI runs it on Linux for each pull request and fails when one of the three scores drops below the stored one.
+- **Weakest point:** a prompt that says the same thing in other words gets 9 of the 79 memories that would help.
+- **Source:** `bun tools/recall-eval.ts` on 2026-12-29, with the ranking of commit `d7f6f47` and the local embedding model. CI runs it on Linux for each pull request and fails when one of the three scores drops below the stored one.
+- **Kept aside:** 40 of the prompts are scored apart and never used to tune the ranking.
 - **Limits:** the prompts and labels were written for this test, so the set is tidier than real use. It shows whether a change makes recall better or worse, and real prompts may score differently.
 - **Real prompts:** a first run on 200 real prompts, with Claude as the judge, has no published scores, because the check by hand did not confirm the judge's marks. [CONTRIBUTING.md](../CONTRIBUTING.md) shows how to run the test on your own memory.
 

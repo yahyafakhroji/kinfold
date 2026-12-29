@@ -1,7 +1,7 @@
 // Measures whether the right memories come back, on the public test set in
 // tools/recall-eval/. It opens a throwaway store and never the user's own.
 //   bun tools/recall-eval.ts            the scores
-//   bun tools/recall-eval.ts --show     and, per prompt, what was given and missed
+//   bun tools/recall-eval.ts --show     and, per prompt not kept aside, what was given and missed
 //   bun tools/recall-eval.ts --check    fails when a share fell below scores.json (CI)
 //   bun tools/recall-eval.ts --write    stores the scores in scores.json
 //   bun tools/recall-eval.ts --words    without the embedding model
@@ -12,9 +12,10 @@ import { join } from 'node:path'
 import { DB_KEYSTORE_ENV } from '../src/resources/sqlite/keys'
 import { SQLITE3MC_LIB_ENV } from '../src/resources/sqlite/library'
 import { testLibraryPath } from '../src/resources/tests/sqlite/test-support'
-import { type EvalSet, loadPublicSet, setId } from './recall-eval/dataset'
+import { type EvalSet, loadPublicSet, setId, splitPrompts } from './recall-eval/dataset'
 import { type EvalRun, runEval, startMeaning } from './recall-eval/run'
-import { type Answer, type StoredScores, compareScores, report, scoreAnswers, storedScores } from './recall-eval/score'
+import { type StoredScores, compareScores, report, scoreAnswers, storedScores } from './recall-eval/score'
+import { showAnswers } from './recall-eval/show'
 
 const SCORES_FILE = join(import.meta.dir, 'recall-eval', 'scores.json')
 const FLAGS = ['--show', '--check', '--write', '--words'] as const
@@ -44,24 +45,18 @@ async function measure(set: EvalSet, words: boolean): Promise<EvalRun> {
   }
 }
 
-function describe(set: EvalSet, answers: readonly Answer[]): string {
-  const titles = new Map(set.memories.map((memory) => [memory.ref, memory.title]))
-  const texts = new Map(set.prompts.map((prompt) => [prompt.id, prompt.prompt]))
-  const line = (mark: string, ref: string): string => `    ${mark} ${ref} ${titles.get(ref)}`
-  return answers.map((answer) => [
-    `${answer.id}: ${texts.get(answer.id)}`,
-    ...answer.given.map((ref) => line(answer.useful.includes(ref) ? 'useful' : 'other ', ref)),
-    ...answer.useful.filter((ref) => !answer.given.includes(ref)).map((ref) => line('missed', ref)),
-  ].join('\n')).join('\n')
-}
-
 async function main(args: readonly string[]): Promise<number> {
   const flags = parseFlags(args)
   const set = loadPublicSet()
   const { answers, ms } = await measure(set, flags.has('--words'))
   const scores = scoreAnswers(answers)
-  if (flags.has('--show')) console.log(`${describe(set, answers)}\n`)
+  if (flags.has('--show')) console.log(`${showAnswers(set, answers)}\n`)
   console.log(`${set.memories.length} memories, ${report(scores)}`)
+  const { tuning, aside } = splitPrompts(set.prompts)
+  for (const [name, prompts] of [['tuning', tuning], ['kept aside', aside]] as const) {
+    const ids = new Set(prompts.map((prompt) => prompt.id))
+    console.log(`\n${name}: ${report(scoreAnswers(answers.filter((answer) => ids.has(answer.id))))}`)
+  }
   const sorted = [...ms].sort((a, b) => a - b)
   console.log(`time per prompt: median ${sorted[Math.floor(sorted.length / 2)]!.toFixed(0)} ms, longest ${sorted.at(-1)!.toFixed(0)} ms`)
 

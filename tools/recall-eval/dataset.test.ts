@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { loadPublicSet, parseSet, setId } from './dataset'
+import { loadPublicSet, parseSet, setId, splitPrompts } from './dataset'
 
 const MEMORY = JSON.stringify({ ref: '1.0', at: '2026-11-15', title: 'T', narrative: 'N' })
 const LATER = JSON.stringify({ ref: '2.0', at: '2026-11-16', title: 'T2', narrative: 'N2', replaces: '1.0' })
@@ -8,8 +8,8 @@ const PROMPT = JSON.stringify({ id: 'p-1', kind: 'same words', prompt: 'what is 
 test('the public set has the memories and prompts the page describes', () => {
   const set = loadPublicSet()
   expect(set.memories.length).toBeGreaterThanOrEqual(300)
-  expect(set.prompts).toHaveLength(120)
-  expect(set.prompts.filter((prompt) => prompt.useful.length === 0)).toHaveLength(30)
+  expect(set.prompts).toHaveLength(200)
+  expect(set.prompts.filter((prompt) => prompt.useful.length === 0)).toHaveLength(60)
   expect([...new Set(set.prompts.map((prompt) => prompt.kind))]).toEqual(['same words', 'other words', 'file name', 'error message', 'replaced fact', 'nothing useful'])
 })
 
@@ -30,4 +30,19 @@ test('the set id changes when a memory or a label changes', () => {
   const set = parseSet(`${MEMORY}\n${LATER}`, PROMPT)
   expect(setId(set)).toBe(setId(parseSet(`${MEMORY}\n${LATER}\n`, PROMPT)))
   expect(setId(set)).not.toBe(setId(parseSet(`${MEMORY}\n${LATER}`, PROMPT.replace('"2.0"', ''))))
+})
+
+test('40 prompts are kept aside, with every kind of prompt among them', () => {
+  const { tuning, aside } = splitPrompts(loadPublicSet().prompts)
+  const count = (kind: string): number => aside.filter((prompt) => prompt.kind === kind).length
+  expect(tuning).toHaveLength(160)
+  expect(aside).toHaveLength(40)
+  expect([count('other words'), count('nothing useful')]).toEqual([15, 15])
+  for (const kind of ['same words', 'file name', 'error message', 'replaced fact']) expect(count(kind)).toBeGreaterThanOrEqual(2)
+})
+
+test('a kept aside mark that is not true is refused', () => {
+  const marked = (aside: unknown): string => JSON.stringify({ ...JSON.parse(PROMPT), aside })
+  expect(parseSet(`${MEMORY}\n${LATER}`, marked(true)).prompts[0]!.aside).toBe(true)
+  expect(() => parseSet(`${MEMORY}\n${LATER}`, marked('yes'))).toThrow('prompts line 1')
 })
