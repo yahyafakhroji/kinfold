@@ -118,3 +118,83 @@
 {"id":"nothing-useful-28","kind":"nothing useful","prompt":"does the shopping cart keep its items when the user signs out?","useful":[]}
 {"id":"nothing-useful-29","kind":"nothing useful","prompt":"delete the old worktree and make a new one for the next task","useful":[]}
 {"id":"nothing-useful-30","kind":"nothing useful","prompt":"train a small image classifier in pytorch","useful":[]}
+{"id":"same-words-23","kind":"same words","prompt":"what port does the hub listen on?","useful":["39.0"]}
+{"id":"same-words-24","kind":"same words","prompt":"how long does the dashboard lease last after the last renewal?","useful":["47.0"],"aside":true}
+{"id":"same-words-25","kind":"same words","prompt":"does kinfold size warn when replies take most of the store?","useful":["31.7"]}
+{"id":"same-words-26","kind":"same words","prompt":"can the main model and the fallback model use the same provider?","useful":["78.4"],"aside":true}
+{"id":"same-words-27","kind":"same words","prompt":"what does schema 23 add for the import?","useful":["119.3"]}
+{"id":"other-words-27","kind":"other words","prompt":"I shut the terminal window by accident, how long until the web page signs itself out?","useful":["47.0","47.1"]}
+{"id":"other-words-28","kind":"other words","prompt":"can someone else in my VPN who isn't me read what the main machine knows?","useful":["39.2","94.4"],"aside":true}
+{"id":"other-words-29","kind":"other words","prompt":"I'm on a plane and the home server is out of reach, is what I type lost?","useful":["39.3"]}
+{"id":"other-words-30","kind":"other words","prompt":"do you keep what the assistant answered, and for how long?","useful":["28.5"],"aside":true}
+{"id":"other-words-31","kind":"other words","prompt":"what is eating all my disk space?","useful":["31.7"]}
+{"id":"other-words-32","kind":"other words","prompt":"a tool once broke my login shell by making a new startup file, do we do that?","useful":["30.15"],"aside":true}
+{"id":"other-words-33","kind":"other words","prompt":"which compiler option made our binary smaller?","useful":["104.2"]}
+{"id":"other-words-34","kind":"other words","prompt":"someone found a hole in the program, where should they tell us?","useful":["92.0"],"aside":true}
+{"id":"other-words-35","kind":"other words","prompt":"will removing the program also wipe the Gemini token I gave it?","useful":["33.6"]}
+{"id":"other-words-36","kind":"other words","prompt":"is the assistant allowed to put the program on the person's machine for them?","useful":["109.1"],"aside":true}
+{"id":"other-words-37","kind":"other words","prompt":"can I try early builds and then go back to the normal ones?","useful":["37.4","48.6"]}
+{"id":"other-words-38","kind":"other words","prompt":"is there a way to see live, in another window, what each assistant is being handed?","useful":["28.3","38.0"],"aside":true}
+{"id":"other-words-39","kind":"other words","prompt":"two windows both trying to put back an old snapshot at once, is that dangerous?","useful":["30.0"]}
+{"id":"other-words-40","kind":"other words","prompt":"a snapshot from a stranger could carry something nasty, do we look inside first?","useful":["55.20"],"aside":true}
+{"id":"other-words-41","kind":"other words","prompt":"what special permissions does our Apple build ask for when it is signed?","useful":["73.8"]}
+{"id":"other-words-42","kind":"other words","prompt":"one chat wandered from one codebase to another, which one does it count under?","useful":["44.7"],"aside":true}
+{"id":"other-words-43","kind":"other words","prompt":"lines like 'the checks passed' crowd out the important stuff at the start of a chat","useful":["44.8"]}
+{"id":"other-words-44","kind":"other words","prompt":"after I wipe a conversation, are the numbers used for similarity gone too?","useful":["55.9"],"aside":true}
+{"id":"other-words-45","kind":"other words","prompt":"how do I bring over my old notes from the tool I used before this one?","useful":["119.0"]}
+{"id":"other-words-46","kind":"other words","prompt":"does the background job on Windows get less processor time than normal programs?","useful":["128.1"],"aside":true}
+{"id":"other-words-47","kind":"other words","prompt":"who is allowed to cut a new version?","useful":["93.1","31.4"]}
+{"id":"other-words-48","kind":"other words","prompt":"does the web console stay open when the program replaces itself?","useful":["47.7"],"aside":true}
+{"id":"other-words-49","kind":"other words","prompt":"I want to look at the web console of a machine I'm only connected to remotely","useful":["47.6"]}
+{"id":"other-words-50","kind":"other words","prompt":"we ship other people's code, what do we owe them legally?","useful":["84.0","84.2","84.4"],"aside":true}
+{"id":"other-words-51","kind":"other words","prompt":"can the chat model see the message about a newer version?","useful":["37.6"]}
+{"id":"other-words-52","kind":"other words","prompt":"how do we stop an endless download from filling up memory?","useful":["55.14","57.2"],"aside":true}
+{"id":"other-words-53","kind":"other words","prompt":"what if a provider's answer tries to run something?","useful":["33.1"]}
+{"id":"other-words-54","kind":"other words","prompt":"which brand name do people see for the editor that got renamed?","useful":["120.1"],"aside":true}
+{"id":"other-words-55","kind":"other words","prompt":"the agent gave up while the main machine was slow, does that machine think the notes were seen?","useful":["97.8"]}
+{"id":"other-words-56","kind":"other words","prompt":"can I look at only one sort of leaked thing instead of the whole list?","useful":["129.2"],"aside":true}
+{"id":"file-name-15","kind":"file name","prompt":"I want to add an entitlement to tools/entitlements.plist","useful":["73.8"],"aside":true}
+{"id":"file-name-16","kind":"file name","prompt":"clean up .github/smoke/claude-code.sh","useful":["52.0","52.1"]}
+{"id":"file-name-17","kind":"file name","prompt":"what uses ~/.config/kilo/tui.json?","useful":["29.7"],"aside":true}
+{"id":"file-name-18","kind":"file name","prompt":"rename a heading in README.md","useful":["113.1"]}
+{"id":"file-name-19","kind":"file name","prompt":"src/plugins/adapters/grok.ts drops some shell output","useful":["122.5"],"aside":true}
+{"id":"error-message-17","kind":"error message","prompt":"install says: a free OpenRouter model id ends in :free","useful":["75.3"]}
+{"id":"error-message-18","kind":"error message","prompt":"403 forbidden host when I open the sandbox dashboard","useful":["69.3"],"aside":true}
+{"id":"error-message-19","kind":"error message","prompt":"kinfold · central memory unreachable; this prompt is saved and will be sent when it's back","useful":["39.3"]}
+{"id":"error-message-20","kind":"error message","prompt":"the Install button on the dashboard answers 409 on my Mac","useful":["73.6"],"aside":true}
+{"id":"error-message-21","kind":"error message","prompt":"the build fails because the dashboard bundle is 412 KB gzipped","useful":["50.1"]}
+{"id":"replaced-fact-13","kind":"replaced fact","prompt":"will a fresh install update itself without asking?","useful":["55.8"],"aside":true}
+{"id":"replaced-fact-14","kind":"replaced fact","prompt":"will the WSL workflow catch this when I open the pull request?","useful":["60.1"]}
+{"id":"replaced-fact-15","kind":"replaced fact","prompt":"after a new redaction rules version, are stored rows checked again?","useful":["123.2"],"aside":true}
+{"id":"replaced-fact-16","kind":"replaced fact","prompt":"which turns are left out of the impact test comparison?","useful":["125.2","125.0","125.3"]}
+{"id":"replaced-fact-17","kind":"replaced fact","prompt":"do I approve each keychain item once or more than once during an update?","useful":["107.0"],"aside":true}
+{"id":"nothing-useful-31","kind":"nothing useful","prompt":"restore the shop's database backup from last night to the staging server","useful":[]}
+{"id":"nothing-useful-32","kind":"nothing useful","prompt":"the session cookie in our express app expires too early","useful":[],"aside":true}
+{"id":"nothing-useful-33","kind":"nothing useful","prompt":"add a pairing code screen to the bluetooth headset app","useful":[]}
+{"id":"nothing-useful-34","kind":"nothing useful","prompt":"how do I pin a python package to an exact version?","useful":[],"aside":true}
+{"id":"nothing-useful-35","kind":"nothing useful","prompt":"why does the react dashboard in the sales app render again on every key press?","useful":[]}
+{"id":"nothing-useful-36","kind":"nothing useful","prompt":"merge the two project folders in my photo library","useful":[],"aside":true}
+{"id":"nothing-useful-37","kind":"nothing useful","prompt":"set the retention period of our kafka topic to three days","useful":[]}
+{"id":"nothing-useful-38","kind":"nothing useful","prompt":"which port does redis use by default?","useful":[],"aside":true}
+{"id":"nothing-useful-39","kind":"nothing useful","prompt":"yes","useful":[]}
+{"id":"nothing-useful-40","kind":"nothing useful","prompt":"no, keep the first version","useful":[],"aside":true}
+{"id":"nothing-useful-41","kind":"nothing useful","prompt":"that worked, what's next?","useful":[]}
+{"id":"nothing-useful-42","kind":"nothing useful","prompt":"try again","useful":[],"aside":true}
+{"id":"nothing-useful-43","kind":"nothing useful","prompt":"write a cron job that backs up the wiki every night","useful":[]}
+{"id":"nothing-useful-44","kind":"nothing useful","prompt":"is this function thread safe?","useful":[],"aside":true}
+{"id":"nothing-useful-45","kind":"nothing useful","prompt":"translate this paragraph to Indonesian","useful":[]}
+{"id":"nothing-useful-46","kind":"nothing useful","prompt":"rotate the signing key of the android app","useful":[],"aside":true}
+{"id":"nothing-useful-47","kind":"nothing useful","prompt":"explain what a mutex is to a beginner","useful":[]}
+{"id":"nothing-useful-48","kind":"nothing useful","prompt":"add pagination to the orders endpoint","useful":[],"aside":true}
+{"id":"nothing-useful-49","kind":"nothing useful","prompt":"why does the queue in rabbitmq keep growing?","useful":[]}
+{"id":"nothing-useful-50","kind":"nothing useful","prompt":"commit this and push it","useful":[],"aside":true}
+{"id":"nothing-useful-51","kind":"nothing useful","prompt":"turn this list into a table","useful":[]}
+{"id":"nothing-useful-52","kind":"nothing useful","prompt":"the login button is hidden behind the footer on small screens","useful":[],"aside":true}
+{"id":"nothing-useful-53","kind":"nothing useful","prompt":"which time zone does the invoice report use?","useful":[]}
+{"id":"nothing-useful-54","kind":"nothing useful","prompt":"make a release checklist for the mobile app","useful":[],"aside":true}
+{"id":"nothing-useful-55","kind":"nothing useful","prompt":"convert this bash script to powershell","useful":[]}
+{"id":"nothing-useful-56","kind":"nothing useful","prompt":"how do I pause a running docker container?","useful":[],"aside":true}
+{"id":"nothing-useful-57","kind":"nothing useful","prompt":"remove the unused imports in this file","useful":[]}
+{"id":"nothing-useful-58","kind":"nothing useful","prompt":"import the customer csv into the crm","useful":[],"aside":true}
+{"id":"nothing-useful-59","kind":"nothing useful","prompt":"does the airline refund a cancelled ticket?","useful":[]}
+{"id":"nothing-useful-60","kind":"nothing useful","prompt":"add a weekly limit to the loyalty points","useful":[],"aside":true}

@@ -30,12 +30,13 @@ Check that the right memories still come back after a change to search, the cuto
 
 ```sh
 bun tools/recall-eval.ts           # the scores on the public test set
-bun tools/recall-eval.ts --show    # and what each prompt was given and missed
+bun tools/recall-eval.ts --show    # and what each tuning prompt was given and missed
 bun tools/recall-eval.ts --write   # store new scores
 ```
 
-- The set in `tools/recall-eval/` has 314 memories taken from Kinfold's pull requests and 120 prompts, each labelled with the memories that would help. The run uses a throwaway store, never yours.
+- The set in `tools/recall-eval/` has 314 memories taken from Kinfold's pull requests and 200 prompts, each labelled with the memories that would help. The run uses a throwaway store, never yours.
 - CI fails when any of the three shares falls below `scores.json`. If the trade is worth it, commit the new scores and say why in the pull request.
+- 40 prompts are marked `aside`. They are scored apart and `--show` leaves them out, so a rule tuned on the other 160 can be checked on them. Do not tune on them.
 - Label a prompt by what would help the person asking, whatever the ranking returns.
 
 Measure recall on your own memory. Run this yourself, in a terminal:
