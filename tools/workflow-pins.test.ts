@@ -25,7 +25,7 @@ const PUSHING = new Set([join('workflows', 'version.yml')])
  * for release.yml is after the tag is pushed. CI cannot read that setting, so
  * change the setting first, then this list.
  */
-const ALLOWED = ['oven-sh/setup-bun@*', 'sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6']
+const ALLOWED = ['oven-sh/setup-bun@*', 'sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab']
 const isAllowed = (target: string): boolean =>
   /^(?:actions|github)\//.test(target) || ALLOWED.some((pattern) => (pattern.endsWith('@*') ? target.startsWith(pattern.slice(0, -1)) : target === pattern))
 
