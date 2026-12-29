@@ -49,6 +49,8 @@ export interface PromptIO {
   readStdin(): Promise<string>
   /** False when stdout is a pipe or a file, so a secret printed there would not stay on a screen. */
   printsToTerminal?: boolean
+  /** A line for the person that is no part of the command's output: it goes to stderr. */
+  aside?(line: string): void
 }
 
 export type RunnerBuilder = (settings: ObserverSettings, credentials: CredentialProvider) => ObserverRunner

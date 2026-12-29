@@ -6,6 +6,7 @@
 // `ui` carries what plain text has no word for: a section of marked rows, a
 // spinner for a wait, an error, and the command to run next.
 
+import { styleText } from 'node:util'
 import { VERSION } from '../../../system/version'
 import type { InstallEnv } from '../../../resources/install-plan/env'
 import { PromptCancelled } from './prompts'
@@ -14,6 +15,9 @@ import { uiFor } from './ui'
 
 /** 128 + SIGINT, as a shell reports a Ctrl-C. */
 export const EXIT_CANCELLED = 130
+
+/** The rail clack draws; it is loaded lazily, so the glyph is named here. */
+const RAIL = '│'
 
 /** A question as a prompt shows it: the layer draws its own cue, so the trailing "> " or space goes. */
 const questionOf = (text: string): string => text.replace(/[\s>]+$/, '')
@@ -63,6 +67,8 @@ export async function runFramed(env: InstallEnv, title: string, run: (env: Insta
       interactive: true,
       ask: (question) => prompts.text(questionOf(question), ''),
       askSecret: (question) => prompts.password(questionOf(question)),
+      // Still stderr, drawn to line up with the rail.
+      aside: (line) => env.io.aside?.(`${styleText('gray', RAIL)}  ${line}`),
     },
     ui: {
       section: (heading, rows) => prompts.section(heading, rows),

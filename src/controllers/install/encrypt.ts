@@ -581,6 +581,9 @@ export const OWNER_CHECK_REASONS: Readonly<Partial<Record<KeyCommand, string>>> 
 
 export const AT_THE_MAC = 'run this at the Mac itself; it asks macOS to confirm it is you'
 
+/** Said on stderr while macOS waits: its dialog can open on another screen, and stdout may carry the recovery code. */
+export const WAITING_FOR_APPROVAL = 'Waiting for approval in a dialog on this Mac; it may be on another screen.'
+
 /** Commands that refuse without a terminal anyway, before they read a key; the dialog would be shown for nothing. */
 const TERMINAL_ONLY: ReadonlySet<KeyCommand> = new Set(['show-recovery', 'encrypt', 'decrypt', 'rekey'])
 
@@ -590,7 +593,7 @@ async function confirmOwner(env: InstallEnv, command: KeyCommand): Promise<'go' 
   if (reason === undefined || platformOf(env).os !== 'macos') return 'go'
   if (TERMINAL_ONLY.has(command) && !env.io.interactive) return 'go'
   if (remoteSession(env.envVars ?? {})) return new Refusal(AT_THE_MAC)
-  const verdict = await env.ownerCheck(reason)
+  const verdict = await env.ownerCheck(reason, () => env.io.aside?.(WAITING_FOR_APPROVAL))
   if (verdict === 'confirmed') return 'go'
   return verdict === 'denied' ? 'denied' : new Refusal(AT_THE_MAC)
 }

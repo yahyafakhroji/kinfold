@@ -126,5 +126,6 @@ export function createPromptIO(): PromptIO {
     askSecret: askSecretLine,
     readStdin: () => Bun.stdin.text(),
     printsToTerminal: process.stdout.isTTY === true,
+    aside: (line) => void process.stderr.write(`${line}\n`),
   }
 }
