@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Mark } from './judge'
-import { type SavedRun, agreement, answersOf, pickChecks, privateReport, readRun, saveRun } from './result'
+import { type SavedRun, CHECKED_MEMORIES, agreement, answersOf, oneKeyFor, pickChecks, privateReport, readRun, saveRun, withFewerChecks } from './result'
 
 let dir: string
 beforeEach(() => {
@@ -25,7 +25,7 @@ function run(prompts = 60): SavedRun {
 }
 
 const checked = (base: SavedRun, mark: (judged: Mark) => Mark): SavedRun =>
-  ({ ...base, checks: pickChecks(base, 40).map((check) => ({ ...check, mark: mark(base.marks[check.prompt]![check.memory - 1]!) })) })
+  ({ ...base, checks: pickChecks(base).map((check) => ({ ...check, mark: mark(base.marks[check.prompt]![check.memory - 1]!) })) })
 
 test('a run is read back as it was saved, in a file only its owner can read', () => {
   const path = join(dir, 'run.json')
@@ -45,28 +45,99 @@ test('answers count a prompt with nothing in its pool as needing nothing, and le
   expect(answersOf({ ...base, marks })).toHaveLength(3)
 })
 
-test('the hand check takes 40 prompts, at most five memories each, of every mark, and is the same each time', () => {
-  const checks = pickChecks(run(), 40)
-  expect(new Set(checks.map((check) => check.prompt)).size).toBe(40)
-  const first = checks.filter((check) => check.prompt === checks[0]!.prompt)
-  expect(first).toHaveLength(5)
-  expect(new Set(first.map((check) => MARKS[check.memory - 1])).size).toBe(3)
-  expect(pickChecks(run(), 40)).toEqual(checks)
+const countOf = (base: SavedRun, checks: SavedRun['checks'], mark: Mark): number =>
+  checks.filter((check) => base.marks[check.prompt]![base.prompts.find((prompt) => prompt.id === check.prompt)!.pool.indexOf(check.memory)] === mark).length
+
+test('the hand check takes 41 memories from 41 prompts, of every mark in a fixed mix, and is the same each time', () => {
+  const checks = pickChecks(run())
+  expect(CHECKED_MEMORIES).toBe(41)
+  expect(checks).toHaveLength(41)
+  expect(new Set(checks.map((check) => check.prompt)).size).toBe(41)
+  expect((['useful', 'related', 'unrelated'] as const).map((mark) => countOf(run(), checks, mark))).toEqual([17, 16, 8])
+  expect(pickChecks(run())).toEqual(checks)
+  expect(pickChecks({ ...run(), seed: 'other' })).not.toEqual(checks)
+})
+
+test('the order of the hand check does not follow what the judge said', () => {
+  const base = run()
+  const starts = Array.from({ length: 30 }, (_, seed) => {
+    const checks = pickChecks({ ...base, seed: String(seed) })
+    return checks.slice(0, 5).map((check) => MARKS[check.memory - 1]).join()
+  })
+  expect(new Set(starts).size).toBeGreaterThan(10)
+})
+
+test('with fewer prompts the hand check spreads evenly over them, and never takes a memory twice', () => {
+  const checks = pickChecks(run(12))
+  const perPrompt = new Map<number, number>()
+  for (const { prompt } of checks) perPrompt.set(prompt, (perPrompt.get(prompt) ?? 0) + 1)
+  expect(checks).toHaveLength(41)
+  expect(perPrompt.size).toBe(9)
+  expect(Math.max(...perPrompt.values()) - Math.min(...perPrompt.values())).toBeLessThanOrEqual(1)
+  expect(new Set(checks.map((check) => `${check.prompt}:${check.memory}`)).size).toBe(41)
+  expect(pickChecks(run(4))).toHaveLength(27)
+})
+
+test('when the judge called few memories useful, all of them are checked and the rest come from the others', () => {
+  const base = run()
+  const rare: Mark[] = ['related', 'related', 'unrelated', 'unrelated', 'related', 'related', 'related', 'related', 'unrelated']
+  const marks = Object.fromEntries(Object.keys(base.marks).map((id, index) => [id, index < 3 ? MARKS : rare]))
+  const checks = pickChecks({ ...base, marks })
+  expect(checks).toHaveLength(41)
+  expect(countOf({ ...base, marks }, checks, 'useful')).toBe(9)
+})
+
+/** A list as the first version of this tool saved it: 200 memories, five for each of 40 prompts, some marked. */
+function earlier(marked: number, mark: (index: number) => Mark = () => 'useful'): SavedRun {
+  const base = run()
+  const checks = base.prompts.filter((prompt) => prompt.pool.length > 0).slice(0, 40).flatMap((prompt) => [1, 2, 3, 4, 5].map((memory) => ({ prompt: prompt.id, memory })))
+  return { ...base, checks: checks.map((check, index) => (index < marked ? { ...check, mark: mark(index) } : check)) }
+}
+
+test('a list of 200 from an earlier run keeps every mark made and asks for 41 at most', () => {
+  expect(withFewerChecks(earlier(99)).checks).toEqual(earlier(99).checks.slice(0, 99))
+  expect(withFewerChecks(earlier(7)).checks).toEqual(earlier(7).checks.slice(0, 41))
+  expect(withFewerChecks(earlier(200))).toEqual(earlier(200))
+  // Nothing marked: the list is picked anew.
+  expect(withFewerChecks(earlier(0)).checks).toEqual([])
+  const current = { ...run(), checks: pickChecks(run()) }
+  expect(withFewerChecks(current)).toEqual(current)
+})
+
+test('a finished earlier run of 200 marks still gives its scores', () => {
+  const base = earlier(200, (index) => MARKS[index % 5]!)
+  expect(agreement(base)).toMatchObject({ checked: 200, of: 200, agreed: 200 })
+  expect(privateReport(base).ready).toBe(true)
+})
+
+test('marks all made with one key are named and never confirm the judge, even one who said the same', () => {
+  const base = run()
+  const allUseful = { ...base, marks: Object.fromEntries(Object.entries(base.marks).map(([id, marks]) => [id, marks.map((): Mark => 'useful')])) }
+  const same = checked(allUseful, () => 'useful')
+  expect(agreement(same).share).toBe(1)
+  expect(oneKeyFor(same)).toBe('useful')
+  const { ready, text } = privateReport(same)
+  expect(ready).toBe(false)
+  expect(text).toContain('You pressed u for all 41')
+  expect(text).toContain('cannot confirm the judge')
+  expect(text).not.toContain('found share')
+  expect(oneKeyFor(checked(base, (mark) => mark))).toBeNull()
+  expect(oneKeyFor(base)).toBeNull()
 })
 
 test('agreement is on useful or not: related against unrelated is no disagreement', () => {
-  expect(agreement(checked(run(), (mark) => (mark === 'related' ? 'unrelated' : mark)))).toMatchObject({ checked: 200, of: 200, agreed: 200, share: 1 })
+  expect(agreement(checked(run(), (mark) => (mark === 'related' ? 'unrelated' : mark)))).toMatchObject({ checked: 41, of: 41, agreed: 41, share: 1 })
   const strict = agreement(checked(run(), () => 'unrelated'))
-  expect(strict.share).toBeCloseTo(0.6)
-  expect(strict).toMatchObject({ judgeUseful: { agreed: 0, of: 80 }, judgeNot: { agreed: 120, of: 120 } })
+  expect(strict.share).toBeCloseTo(24 / 41)
+  expect(strict).toMatchObject({ judgeUseful: { agreed: 0, of: 17 }, judgeNot: { agreed: 24, of: 24 } })
 })
 
 test('no score is shown before the hand check is done, or when it agrees on less than 80%', () => {
-  const waiting = privateReport({ ...run(), checks: pickChecks(run(), 40) })
+  const waiting = privateReport({ ...run(), checks: pickChecks(run()) })
   expect(waiting.ready).toBe(false)
-  const poor = privateReport(checked(run(), () => 'unrelated'))
+  const poor = privateReport(checked(run(), (mark) => (mark === 'useful' ? 'related' : 'unrelated')))
   expect(poor.ready).toBe(false)
-  expect(poor.text).toContain('60')
+  expect(poor.text).toContain('24 of 41 (59%)')
   for (const text of [waiting.text, poor.text]) expect(text).not.toContain('found share')
 })
 

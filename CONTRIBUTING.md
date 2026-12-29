@@ -48,7 +48,8 @@ bun tools/recall-private.ts ~/recall.kfb
 
 - It asks for your recovery code, then replays 200 of your prompts on a copy of the backup, each against the memory that existed when you asked it. It never opens the store Kinfold uses, and it removes the copy when it ends or stops.
 - Before anything is sent it says how many prompts and memories go to Anthropic through your `claude` command, and about how many tokens. It leaves out text the secret rules flag, but those rules can miss a secret.
-- You then mark up to 200 memories over 40 prompts, one key each. The scores appear only when you and the judge agree on at least 80%.
+- You then mark 41 memories, each from another prompt when there are enough, one key each. `q` stops and keeps your marks. The scores appear only when you and the judge agree on at least 80%.
+- Marks made with one key only cannot confirm the judge. The tool says so after 10 of them and offers to stop. If all 41 are the same it shows no scores, and the next run offers to mark them again.
 - Run the same command again to go on after a stop. `~/recall.kfb-recall/run.json` keeps ids, marks and counts, and no text.
 
 Parts of the README are generated, and a test fails when they are out of date:
