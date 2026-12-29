@@ -47,6 +47,31 @@ From `embed-check` in the 0.6.3 release build, one sample on each of the five re
 - In all fifteen results, all 30 answers carried memory.
 - The hook waits 200 ms. On 0.6.0-beta.0, measured on one Apple-silicon Mac, recall took 1,472 ms at p50 and 3,541 ms at p95, so almost every answer came too late to reach the model.
 
+## Whether the right memory comes back
+
+The figures above are times. This test asks whether the memories added to a prompt were the ones that help. The test set has 314 memories taken from Kinfold's own pull requests and 120 prompts, each labelled with the memories that would help.
+
+| Question | Score | 95% range |
+| --- | --- | --- |
+| Of the memories given, how many help? | 40.3% (89 of 221) | 34.9% to 45.6% |
+| Of the memories that would help, how many are given? | 65.4% (89 of 136) | 56.1% to 74.8% |
+| Of the prompts nothing would help, how many get nothing? | 86.7% (26 of 30) | 70.3% to 94.7% |
+
+The result depends on how the prompt is worded:
+
+| Prompt | Memories given that help | Helpful memories given |
+| --- | --- | --- |
+| Uses the memory's own words | 31 of 79 | 31 of 33 |
+| Says it in other words | 8 of 14 | 8 of 41 |
+| Names a file | 18 of 38 | 18 of 22 |
+| Quotes an error message | 21 of 49 | 21 of 25 |
+| Asks about a fact that was later replaced | 11 of 35 | 11 of 15 |
+
+- **Weakest point:** a prompt that says the same thing in other words gets 8 of the 41 memories that would help.
+- **Source:** `bun tools/recall-eval.ts` at commit `18b222e`, with the local embedding model. CI runs it on Linux for each pull request and fails when one of the three scores drops below the stored one.
+- **Limits:** the prompts and labels were written for this test, so the set is tidier than real use. It shows whether a change makes recall better or worse, and real prompts may score differently.
+- **Real prompts:** a first run on 200 real prompts, with Claude as the judge, has no published scores, because the check by hand did not confirm the judge's marks. [CONTRIBUTING.md](../CONTRIBUTING.md) shows how to run the test on your own memory.
+
 ## How search stays out of the way
 
 - The prompt path's store reads and the dashboard's reports run in three worker threads with their own read-only connections, so neither waits behind the other, and the thread that answers hooks, `/health` and captures never waits on them.

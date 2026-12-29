@@ -186,7 +186,7 @@ kinfold uninstall
 | [Updates](docs/updates.md) | Update levels, patch installs, betas |
 | [WSL](docs/wsl.md) | The WSL preview |
 | [Command line](docs/cli.md) | Every command, install flags, environment variables |
-| [Performance](docs/performance.md) | Measured search and recall times |
+| [Performance](docs/performance.md) | Measured search and recall times, and how often the right memory comes back |
 | [Comparison](docs/compare.md) | Kinfold beside claude-mem, basic-memory, mem0 and the agents' built-in memory |
 | [Contributing](CONTRIBUTING.md) | Building from source, changesets, releases |
 
