@@ -38,7 +38,18 @@ export const SUPPORTED_DISTANCE = 0.5
 export const VETO_DISTANCE = 0.7
 /** Keyword alone needs at least two terms and a third of the prompt's. */
 export const MIN_MATCHED_TERMS = 2
+/**
+ * And three when the row was measured and is past SUPPORTED_DISTANCE. Set
+ * 2026-12-29 on the recall test's 160 tuning prompts: two shared terms let in
+ * 96 more lines, of which 8 helped. A row with no distance keeps the rule of
+ * two: without meaning, three would lose a third of the lines that help.
+ */
+export const MIN_MATCHED_TERMS_FAR = 3
 export const MIN_TERM_SHARE = 1 / 3
+
+function termsNeeded(promptTerms: number, distance: number | null): number {
+  return Math.max(distance === null ? MIN_MATCHED_TERMS : MIN_MATCHED_TERMS_FAR, Math.ceil(promptTerms * MIN_TERM_SHARE))
+}
 
 /**
  * Whether a candidate is worth a line on this prompt. Every prompt carries
@@ -49,7 +60,7 @@ export function isRelated({ matchedTerms, promptTerms, distance }: RelatedCandid
   if (distance !== null && distance <= STRONG_DISTANCE) return true
   if (distance !== null && distance > VETO_DISTANCE) return false
   if (distance !== null && distance <= SUPPORTED_DISTANCE && matchedTerms >= 1) return true
-  return matchedTerms >= Math.max(MIN_MATCHED_TERMS, Math.ceil(promptTerms * MIN_TERM_SHARE))
+  return matchedTerms >= termsNeeded(promptTerms, distance)
 }
 
 /**
@@ -59,10 +70,10 @@ export function isRelated({ matchedTerms, promptTerms, distance }: RelatedCandid
  */
 export function refusalRule({ matchedTerms, promptTerms, distance }: RelatedCandidate, parked: boolean = false): string {
   if (distance !== null && distance > VETO_DISTANCE) return `farther than ${VETO_DISTANCE.toFixed(2)} in meaning`
-  const share = Math.ceil(promptTerms * MIN_TERM_SHARE)
-  const needed = Math.max(MIN_MATCHED_TERMS, share)
+  const needed = termsNeeded(promptTerms, distance)
+  const least = distance === null ? MIN_MATCHED_TERMS : MIN_MATCHED_TERMS_FAR
   const whose = parked ? 'the previous prompt\'s' : 'this prompt\'s'
-  const terms = `${matchedTerms} ${matchedTerms === 1 ? 'term' : 'terms'} matched, ${needed} needed${share > MIN_MATCHED_TERMS ? ` (a third of ${whose} ${promptTerms})` : ''}`
+  const terms = `${matchedTerms} ${matchedTerms === 1 ? 'term' : 'terms'} matched, ${needed} needed${needed > least ? ` (a third of ${whose} ${promptTerms})` : distance === null ? '' : ' this far in meaning'}`
   if (distance === null) return terms
   return matchedTerms >= 1 ? `not within ${STRONG_DISTANCE.toFixed(2)} in meaning, ${terms}` : `not within ${STRONG_DISTANCE.toFixed(2)} in meaning, or ${SUPPORTED_DISTANCE.toFixed(2)} with a shared term`
 }

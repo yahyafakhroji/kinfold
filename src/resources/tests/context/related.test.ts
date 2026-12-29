@@ -22,7 +22,7 @@ test('the gate drops candidates on either side', () => {
 
 const gate = (matchedTerms: number, promptTerms: number, distance: number | null): boolean => isRelated({ row: row(1), matchedTerms, promptTerms, distance })
 
-test('keyword alone needs two terms and a third of the prompt', () => {
+test('keyword alone needs two terms and a third of the prompt when the meaning was not measured', () => {
   expect(gate(1, 1, null)).toBe(false)
   expect(gate(1, 2, null)).toBe(false)
   expect(gate(2, 2, null)).toBe(true)
@@ -39,9 +39,18 @@ test('meaning alone needs a close vector; a shared term relaxes it; a far vector
   expect(gate(0, 5, 0.4)).toBe(false)
   expect(gate(1, 5, 0.5)).toBe(true)
   expect(gate(1, 5, 0.55)).toBe(false)
-  expect(gate(2, 3, 0.7)).toBe(true)
-  expect(gate(2, 3, 0.71)).toBe(false)
+  expect(gate(3, 3, 0.7)).toBe(true)
+  expect(gate(3, 3, 0.71)).toBe(false)
   expect(gate(5, 5, 1.2)).toBe(false)
+})
+
+test('a row measured as far in meaning needs three shared terms and a third of the prompt', () => {
+  expect(gate(2, 3, 0.5)).toBe(true)
+  expect(gate(2, 3, 0.51)).toBe(false)
+  expect(gate(2, 2, 0.6)).toBe(false)
+  expect(gate(3, 8, 0.51)).toBe(true)
+  expect(gate(3, 12, 0.6)).toBe(false)
+  expect(gate(4, 12, 0.6)).toBe(true)
 })
 
 test('related lines are framed, name how they matched, and stop at the budget', () => {
