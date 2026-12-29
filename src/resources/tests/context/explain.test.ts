@@ -39,5 +39,7 @@ test('a row parked from an earlier prompt is labelled so, and its rule names tha
 test('the keyword rule says how many terms matched and how many were needed', () => {
   expect(refusalRule(candidate(1, 2, 9))).toBe("2 terms matched, 3 needed (a third of this prompt's 9)")
   expect(refusalRule(candidate(1, 1, 3))).toBe('1 term matched, 2 needed')
-  expect(refusalRule({ ...candidate(1, 1, 3), distance: 0.6 })).toBe('not within 0.35 in meaning, 1 term matched, 2 needed')
+  expect(refusalRule({ ...candidate(1, 1, 3), distance: 0.6 })).toBe('not within 0.35 in meaning, 1 term matched, 3 needed this far in meaning')
+  expect(refusalRule({ ...candidate(1, 2, 3), distance: 0.6 })).toBe('not within 0.35 in meaning, 2 terms matched, 3 needed this far in meaning')
+  expect(refusalRule({ ...candidate(1, 3, 12), distance: 0.6 })).toBe("not within 0.35 in meaning, 3 terms matched, 4 needed (a third of this prompt's 12)")
 })

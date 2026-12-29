@@ -53,22 +53,23 @@ The figures above are times. This test asks whether the memories added to a prom
 
 | Question | Score | 95% range |
 | --- | --- | --- |
-| Of the memories given, how many help? | 38.1% (111 of 291) | 33.5% to 42.8% |
-| Of the memories that would help, how many are given? | 56.3% (111 of 197) | 48.4% to 64.3% |
-| Of the prompts nothing would help, how many get nothing? | 83.3% (50 of 60) | 72.0% to 90.7% |
+| Of the memories given, how many help? | 56.9% (103 of 181) | 50.0% to 63.8% |
+| Of the memories that would help, how many are given? | 52.3% (103 of 197) | 44.3% to 60.3% |
+| Of the prompts nothing would help, how many get nothing? | 100% (60 of 60) | 94.0% to 100% |
 
 The result depends on how the prompt is worded:
 
 | Prompt | Memories given that help | Helpful memories given |
 | --- | --- | --- |
-| Uses the memory's own words | 36 of 94 | 36 of 38 |
-| Says it in other words | 9 of 17 | 9 of 79 |
-| Names a file | 23 of 53 | 23 of 28 |
-| Quotes an error message | 26 of 60 | 26 of 30 |
-| Asks about a fact that was later replaced | 17 of 49 | 17 of 22 |
+| Uses the memory's own words | 34 of 68 | 34 of 38 |
+| Says it in other words | 4 of 4 | 4 of 79 |
+| Names a file | 22 of 28 | 22 of 28 |
+| Quotes an error message | 26 of 48 | 26 of 30 |
+| Asks about a fact that was later replaced | 17 of 33 | 17 of 22 |
 
-- **Weakest point:** a prompt that says the same thing in other words gets 9 of the 79 memories that would help.
-- **Source:** `bun tools/recall-eval.ts` on 2026-12-29, with the ranking of commit `d7f6f47` and the local embedding model. CI runs it on Linux for each pull request and fails when one of the three scores drops below the stored one.
+- **Weakest point:** a prompt that says the same thing in other words gets 4 of the 79 memories that would help.
+- **Source:** `bun tools/recall-eval.ts` on 2026-12-29 with the local embedding model. CI runs it on Linux for each pull request and fails when one of the three scores drops below the stored one.
+- **0.8.0:** its rule let in a memory far from the prompt's meaning on two shared words, and now it takes three. The old rule scores 38.1%, 56.3% and 83.3% on the same prompts.
 - **Kept aside:** 40 of the prompts are scored apart and never used to tune the ranking.
 - **Limits:** the prompts and labels were written for this test, so the set is tidier than real use. It shows whether a change makes recall better or worse, and real prompts may score differently.
 - **Real prompts:** a first run on 200 real prompts, with Claude as the judge, has no published scores, because the check by hand did not confirm the judge's marks. [CONTRIBUTING.md](../CONTRIBUTING.md) shows how to run the test on your own memory.
