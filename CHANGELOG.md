@@ -1,5 +1,14 @@
 # kinfold
 
+## 0.9.1
+
+### Patch Changes
+
+- a26381a: On a Mac, `kinfold key show-recovery` now says that it is waiting for your approval in a dialog, which may be on another screen. Before, it printed nothing and looked stuck.
+  
+  `kinfold key recover`, `encrypt`, `decrypt` and `rekey` ask for the same approval and say so too. The line goes to stderr, apart from the command's output.
+- fc9d861: The dashboard runs on current versions of its page, table and icon packages. Its pages, lists and links work as before.
+
 ## 0.9.0
 
 ### Minor Changes
