@@ -1,5 +1,44 @@
 # kinfold
 
+## 0.9.0
+
+### Minor Changes
+
+- 510882c: `kinfold findings` and the dashboard's Privacy settings list the most serious findings first: known key formats such as `github_token`, then values that only look random. Before, the newest came first, so a few real keys could sit behind thousands of guesses.
+  
+  You can also list one type: `kinfold findings --type github_token`, or the new Type menu on the Privacy settings. Both say how many findings there are when the list is cut short.
+- c9a90fc: You can pause Kinfold. `kinfold pause`, or the switch on the dashboard's Overview page, stops saving and recall on this computer until you run `kinfold resume`; `kinfold pause --for 2h` ends by itself. What you do while paused is never saved, even after you resume.
+  
+  It works at once for every agent, also in open sessions and with the daemon stopped. `kinfold status` and the dashboard say it is paused and until when, and agents can still search when you ask them to.
+  
+  Also: with central memory, a pause stops only the device you run it on.
+- 44fc176: You can pin a memory. `kinfold pin <id>`, or Pin this memory in its panel on the dashboard's Memory page, gives it to agents first in every session of its project, however old it is. `kinfold unpin <id>` puts it back in the usual order.
+  
+  Before, session start only looked at a project's newest 600 memories, so an old rule could drop out.
+  
+  A project can have 10 pins. Retention never deletes a pinned memory, and no agent can replace one.
+  
+  Also: pins are part of a backup, and they go along when a device's memory is copied to a central hub. The database moves to a new version, so update a hub and its devices together.
+- fcb7859: You can now write memories yourself. `kinfold remember "Deploys go through the staging branch"` saves one for the project of the folder you are in, and the dashboard's Memory page has an Add a memory button.
+  
+  When a memory is wrong, `kinfold correct <id> "<what is true>"` or the Correct button in its panel replaces it with your version. The old one is kept, so `kinfold correct --undo <id>` brings it back.
+  
+  Agents are given your memories before their own at session start, and nothing an agent saves later can replace one you wrote. Before, a later memory backed by a tool's output could.
+
+### Patch Changes
+
+- e956999: The daemon answers on time when the computer is busy. On macOS and Windows it ran as background work, so other programs could hold up hooks, search and the dashboard for seconds. It now runs at the same priority as an ordinary app.
+  
+  `kinfold update` rewrites the LaunchAgent or scheduled task and restarts the daemon. Linux was not affected.
+- b4c7a37: The impact test gives a clearer answer to whether memory saves tokens:
+  
+  - It now notes whether there was memory to give for each prompt, and compares only those turns once it has 30 of each kind. Until then it compares every turn, as before, and the Impact page shows how far it is.
+  - It leaves out turns in Claude Code's own settings folder, where a plugin works rather than you. Sessions there no longer show a "tokens saved" figure.
+  - The Impact page shows the result for each project that has enough turns of its own.
+- 3bcfd8a: Prompts get fewer memories that don't help. A memory whose meaning is far from your prompt now needs three words in common with it instead of two. On Kinfold's own recall test, 57% of the memories given now help (38% before), and a prompt nothing would help gets nothing.
+  
+  The cost is a few helpful memories: 52% of them are given, down from 56%. Agents can still search for the rest. Nothing changes when meaning search is off or answers too late. `kinfold watch --debug` says when a memory was left out by this rule.
+
 ## 0.8.0
 
 ### Minor Changes
