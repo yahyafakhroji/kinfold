@@ -3,7 +3,8 @@
 //   kinfold backup ~/recall.kfb
 //   bun tools/recall-private.ts ~/recall.kfb
 // It asks for the recovery code, replays 200 of your prompts on a copy, asks
-// before it sends them to Claude to be judged, and then lets you check 40.
+// before it sends them to Claude to be judged, and then has you mark 41
+// of the memories yourself, to see whether the judge can be trusted.
 // Run it again to go on after a stop. The result, in <backup>-recall/run.json,
 // holds ids and marks and no text; the copy is removed on every way out.
 //   --model <name>   the judge, as the claude command names it (default sonnet)

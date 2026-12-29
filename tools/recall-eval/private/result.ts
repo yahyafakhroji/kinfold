@@ -7,15 +7,15 @@ import { existsSync, readFileSync } from 'node:fs'
 import { writeFileAtomic } from '../../../src/system/fs/atomic'
 import { DATA_FILE_MODE } from '../../../src/resources/store/data-dir'
 import { type Answer, report, scoreAnswers } from '../score'
+import { oneKeyText, onlyMark } from './hand-check'
 import type { Mark } from './judge'
 import type { ReplayedPrompt } from './replay'
 import { type Half, type LeftOut, orderOf, shuffled } from './sample'
 
-export const CHECKED_PROMPTS = 40
-/** Checking a whole pool of 40 for each prompt would take a person hours. */
-export const CHECKED_PER_PROMPT = 5
-/** Of each mark, so the check is not mostly easy unrelated ones. */
-const PER_MARK = 2
+/** What a person can mark with care in one sitting; the 200 asked for at first made them press one key. */
+export const CHECKED_MEMORIES = 41
+/** The judge's marks to check, over and over: 2 useful, 2 related and 1 unrelated, so the check is not mostly easy unrelated ones. */
+const MIX: readonly Mark[] = ['useful', 'related', 'useful', 'related', 'unrelated']
 export const AGREEMENT_NEEDED = 0.8
 
 export interface Check {
@@ -65,15 +65,44 @@ export function answersOf(run: SavedRun, half?: Half): Answer[] {
   }))
 }
 
-/** Which memories the person marks: some of each of the judge's marks per prompt, in an order that does not tell which. */
-export function pickChecks(run: SavedRun, prompts: number = CHECKED_PROMPTS): Check[] {
-  const judged = run.prompts.filter((prompt) => run.marks[prompt.id] !== undefined)
-  return shuffled(judged, (prompt) => orderOf(run.seed, 'check', prompt.id)).slice(0, prompts).flatMap((prompt) => {
-    const pool = shuffled(prompt.pool.map((memory, index) => ({ memory, mark: run.marks[prompt.id]![index]! })), ({ memory }) => orderOf(run.seed, 'pick', prompt.id, memory))
-    const some = (['useful', 'related', 'unrelated'] as const).flatMap((mark) => pool.filter((entry) => entry.mark === mark).slice(0, PER_MARK)).slice(0, CHECKED_PER_PROMPT)
-    const rest = pool.filter((entry) => !some.includes(entry)).slice(0, CHECKED_PER_PROMPT - some.length)
-    return shuffled([...some, ...rest], ({ memory }) => orderOf(run.seed, 'show', prompt.id, memory)).map(({ memory }) => ({ prompt: prompt.id, memory }))
-  })
+/**
+ * Which memories the person marks: MIX until there are enough, each from a
+ * prompt used least so far, at random by the run's seed. When a mark runs out,
+ * the others fill its place. They are shown prompt by prompt in another random
+ * order, which does not tell what the judge said.
+ */
+export function pickChecks(run: SavedRun, count: number = CHECKED_MEMORIES): Check[] {
+  const judged = run.prompts.flatMap((prompt) => prompt.pool.flatMap((memory, index) => {
+    const judge = run.marks[prompt.id]?.[index]
+    return judge === undefined ? [] : [{ prompt: prompt.id, memory, judge }]
+  }))
+  const open = new Set(shuffled(judged, ({ prompt, memory }) => orderOf(run.seed, 'pick', prompt, memory)))
+  const used = new Map<number, number>()
+  const usesOf = ({ prompt }: Check): number => used.get(prompt) ?? 0
+  const picked: Check[] = []
+  while (picked.length < count && open.size > 0) {
+    const wanted = [...open].filter(({ judge }) => judge === MIX[picked.length % MIX.length])
+    const next = (wanted.length > 0 ? wanted : [...open]).reduce((best, entry) => (usesOf(entry) < usesOf(best) ? entry : best))
+    open.delete(next)
+    used.set(next.prompt, usesOf(next) + 1)
+    picked.push({ prompt: next.prompt, memory: next.memory })
+  }
+  return shuffled([...used.keys()], (prompt) => orderOf(run.seed, 'check', prompt)).flatMap((prompt) => shuffled(picked.filter((check) => check.prompt === prompt), ({ memory }) => orderOf(run.seed, 'show', prompt, memory)))
+}
+
+/** An unfinished list from when 200 were asked for: every mark made stays, and open ones only fill up to 41. With no mark made it is picked anew. */
+export function withFewerChecks(run: SavedRun): SavedRun {
+  if (run.checks.length <= CHECKED_MEMORIES) return run
+  const marked = run.checks.filter((check) => check.mark !== undefined).length
+  if (marked === run.checks.length) return run
+  let room = marked === 0 ? 0 : Math.max(0, CHECKED_MEMORIES - marked)
+  return { ...run, checks: run.checks.filter((check) => check.mark !== undefined || room-- > 0) }
+}
+
+/** The mark a finished check holds and no other; null when the marks differ or some are missing. */
+export function oneKeyFor(run: SavedRun): Mark | null {
+  const marks = run.checks.flatMap((check) => check.mark ?? [])
+  return marks.length === run.checks.length ? onlyMark(marks) : null
 }
 
 interface Tally {
@@ -146,6 +175,8 @@ export function privateReport(run: SavedRun): PrivateReport {
     : `hand check: you agreed on ${agreed.agreed} of ${agreed.checked} (${(agreed.share * 100).toFixed(0)}%); of those the judge called useful ${tally(agreed.judgeUseful)}, of the others ${tally(agreed.judgeNot)}`
   const head = [...about(run), check]
   if (agreed.of === 0 || agreed.checked < agreed.of) return { ready: false, text: [...head, `The scores are shown when the hand check is done (${agreed.checked} of ${agreed.of} marked).`].join('\n') }
+  const only = oneKeyFor(run)
+  if (only !== null) return { ready: false, text: [...head, `${oneKeyText(only, agreed.of)} The scores are not shown. Run the same command again to mark them again.`].join('\n') }
   if (agreed.share! < AGREEMENT_NEEDED) return { ready: false, text: [...head, `Below ${AGREEMENT_NEEDED * 100}%, so the scores are not shown: the judge's instructions need fixing first.`].join('\n') }
   const halves = (['tuning', 'held back'] as const).flatMap((half) => ['', `${half} half: ${report(scoreAnswers(answersOf(run, half)))}`])
   return { ready: true, text: [...head, '', report(scoreAnswers(answersOf(run))), ...linesBySource(run), ...halves].join('\n') }

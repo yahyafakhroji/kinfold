@@ -17,7 +17,7 @@ import type { Meaning } from '../run'
 import { type CheckItem, handCheck } from './hand-check'
 import { INSTRUCTIONS_ID, type JudgedMemory, type ToJudge, judgeAll, judgePrompt } from './judge'
 import { keysOf, replay } from './replay'
-import { type SavedRun, pickChecks, privateReport, readRun, saveRun, waiting } from './result'
+import { type SavedRun, oneKeyFor, pickChecks, privateReport, readRun, saveRun, waiting, withFewerChecks } from './result'
 import { orderOf, pickPrompts } from './sample'
 
 export interface FlowDeps {
@@ -46,8 +46,9 @@ const isChecked = (run: SavedRun): boolean => run.checks.length > 0 && run.check
 
 /** The saved run, with the judge's marks dropped when they came from other instructions or another model. */
 function savedFor(deps: FlowDeps, path: string, backup: string): SavedRun | null {
-  const run = readRun(path)
-  if (run === null) return null
+  const read = readRun(path)
+  if (read === null) return null
+  const run = withFewerChecks(read)
   if (run.backup !== backup) throw new Error(`${path} belongs to another backup; move it away or name the backup it was made from`)
   if (run.judge.id === INSTRUCTIONS_ID && run.judge.model === deps.model) return run
   return { ...run, judge: { id: INSTRUCTIONS_ID, model: deps.model }, marks: {} }
@@ -145,12 +146,12 @@ async function check(deps: FlowDeps, db: Database, path: string, start: SavedRun
     const previous = previousOf.get(id) ?? null
     return { prompt: promptText(db, id), previous: previous === null ? null : promptText(db, previous), memories: entries.map((entry) => memoryOf(db, entry.memory)) }
   })
-  deps.out(`Your turn: ${open.length} memories over ${prompts.length} prompts, one key each. You are not told what the judge said.`)
+  deps.out(`Your turn: ${open.length} memories over ${prompts.length} prompts, one key each. q stops at any time and keeps your marks. You are not told what the judge said.`)
   await handCheck(deps.terminal, items, (item, place, mark) => {
     const marked = byPrompt[item]![place]!
     run = { ...run, checks: run.checks.map((entry) => (entry.prompt === marked.prompt && entry.memory === marked.memory ? { ...entry, mark } : entry)) }
     saveRun(path, run)
-  })
+  }, run.checks.flatMap((entry) => entry.mark ?? []))
   return run
 }
 
@@ -165,8 +166,12 @@ export async function runPrivate(deps: FlowDeps): Promise<number> {
   const header = readArchive(deps.backup)
   const backup = header.manifest.snapshot.sha256
   const path = join(deps.folder, 'run.json')
-  const saved = savedFor(deps, path, backup)
-  if (saved !== null && waiting(saved).length === 0 && isChecked(saved)) return finish(deps, saved)
+  let saved = savedFor(deps, path, backup)
+  if (saved !== null && waiting(saved).length === 0 && isChecked(saved)) {
+    const code = finish(deps, saved)
+    if (oneKeyFor(saved) === null || !await deps.confirm('Mark them again?')) return code
+    saved = { ...saved, checks: [] }
+  }
 
   const key = header.manifest.encrypted ? decodeRecoveryCode(await deps.askCode()) : null
   const copy = copyFolder(deps.folder)
